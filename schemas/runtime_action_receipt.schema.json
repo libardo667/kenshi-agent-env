@@ -1,5 +1,40 @@
 {
   "$defs": {
+    "ActivateUIControlAction": {
+      "additionalProperties": false,
+      "description": "Invoke an exact visible enabled MyGUI button control in an open window.\n\nAddresses the control by its MyGUI widget name and open window caption,\ndispatching its exact native `eventMouseButtonClick` handler without\nsynthesizing OS cursor coordinates.",
+      "properties": {
+        "kind": {
+          "const": "activate_ui_control",
+          "default": "activate_ui_control",
+          "title": "Kind",
+          "type": "string"
+        },
+        "widget_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Widget Name",
+          "type": "string"
+        },
+        "control_label": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Control Label",
+          "type": "string"
+        },
+        "window_name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Window Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "widget_name"
+      ],
+      "title": "ActivateUIControlAction",
+      "type": "object"
+    },
     "AdvisorAttribution": {
       "additionalProperties": false,
       "properties": {
@@ -1305,6 +1340,7 @@
             "set_speed",
             "close_active_interface",
             "confirm_character_editor",
+            "activate_ui_control",
             "select_dialogue_option",
             "survey_local_resources"
           ],
@@ -2382,6 +2418,9 @@
         },
         {
           "$ref": "#/$defs/ConfirmCharacterEditorAction"
+        },
+        {
+          "$ref": "#/$defs/ActivateUIControlAction"
         },
         {
           "$ref": "#/$defs/SelectDialogueOptionAction"

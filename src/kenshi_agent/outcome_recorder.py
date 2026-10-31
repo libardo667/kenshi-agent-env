@@ -151,6 +151,25 @@ class OutcomeRecorder:
         ]
 
     @staticmethod
+    def _open_window_controls_digest(
+        snapshot: TelemetrySnapshot,
+    ) -> list[tuple[object, ...]]:
+        if snapshot.ui.visible_controls is None:
+            return []
+        return [
+            (
+                control.window,
+                control.section,
+                control.role,
+                control.label,
+                control.enabled,
+                control.selected,
+            )
+            for control in snapshot.ui.visible_controls
+            if control.window and control.role in {"button", "text"}
+        ]
+
+    @staticmethod
     def _character_inventory_digest(
         character: CharacterState,
     ) -> list[tuple[str, int, str | None, bool | None]]:
@@ -162,10 +181,57 @@ class OutcomeRecorder:
     @staticmethod
     def _character_work_digest(
         character: CharacterState,
-    ) -> dict[str, object] | None:
-        if character.work is None:
-            return None
-        return character.work.model_dump(mode="json")
+    ) -> object:
+        return character.work
+
+    @classmethod
+    def _target_distance(
+        cls,
+        snapshot: TelemetrySnapshot,
+        target_id: str,
+    ) -> tuple[str, float] | None:
+        selected = cls._selected_character(snapshot)
+        selected_pos = selected.position if selected is not None else None
+        for entity in snapshot.nearby_entities:
+            if entity.id != target_id:
+                continue
+            if entity.distance is not None:
+                return (entity.name, entity.distance)
+            if entity.position is not None and selected_pos is not None:
+                return (
+                    entity.name,
+                    dist(
+                        (selected_pos.x, selected_pos.y, selected_pos.z),
+                        (entity.position.x, entity.position.y, entity.position.z),
+                    ),
+                )
+        for target in snapshot.world_targets:
+            if target.id != target_id:
+                continue
+            if target.distance is not None:
+                return (target.name, target.distance)
+            if target.position is not None and selected_pos is not None:
+                return (
+                    target.name,
+                    dist(
+                        (selected_pos.x, selected_pos.y, selected_pos.z),
+                        (target.position.x, target.position.y, target.position.z),
+                    ),
+                )
+        for member in snapshot.roster:
+            if member.id != target_id:
+                continue
+            if selected is not None and member.id == selected.id:
+                return None
+            if member.position is not None and selected_pos is not None:
+                return (
+                    member.name,
+                    dist(
+                        (selected_pos.x, selected_pos.y, selected_pos.z),
+                        (member.position.x, member.position.y, member.position.z),
+                    ),
+                )
+        return None
 
     @staticmethod
     def _resource_targets_digest(
@@ -259,8 +325,22 @@ class OutcomeRecorder:
         step_id: str,
         command_id: str | None = None,
     ) -> None:
+        semantic_status: str | None = None
+        target_id: str | None = None
+        if receipt.semantic is not None:
+            target_id = receipt.semantic.target_id
+        if receipt.native_acknowledgement is not None:
+            target_id = receipt.native_acknowledgement.target_id or target_id
+            semantic_status = receipt.native_acknowledgement.status.value
+        if target_id is None:
+            candidate_target = getattr(receipt.action, "target_id", None)
+            target_id = candidate_target if isinstance(candidate_target, str) else None
         visual_change = self._visual_change_fraction(before, after)
-        telemetry_changes = self._telemetry_changes_detailed(before.telemetry, after.telemetry)
+        telemetry_changes = self._telemetry_changes_detailed(
+            before.telemetry,
+            after.telemetry,
+            target_id=target_id,
+        )
         selected_before = self._selected_character(before.telemetry)
         selected_after = self._selected_character(after.telemetry)
         movement_distance = self._movement_distance(selected_before, selected_after)
@@ -277,16 +357,6 @@ class OutcomeRecorder:
             and contract.controller_verified
             and assessment is ActionOutcomeAssessment.CHANGED
         )
-        semantic_status: str | None = None
-        target_id: str | None = None
-        if receipt.semantic is not None:
-            target_id = receipt.semantic.target_id
-        if receipt.native_acknowledgement is not None:
-            target_id = receipt.native_acknowledgement.target_id or target_id
-            semantic_status = receipt.native_acknowledgement.status.value
-        if target_id is None:
-            candidate_target = getattr(receipt.action, "target_id", None)
-            target_id = candidate_target if isinstance(candidate_target, str) else None
         outcome = ActionOutcome(
             outcome_id=self._ledger.next_action_outcome_id(),
             run_id=self._run_id,
@@ -449,6 +519,8 @@ class OutcomeRecorder:
         cls,
         before: TelemetrySnapshot | None,
         after: TelemetrySnapshot | None,
+        *,
+        target_id: str | None = None,
     ) -> list[TelemetryChange]:
         if before is None or after is None:
             return []
@@ -504,6 +576,10 @@ class OutcomeRecorder:
                     f"{len(before.ui.open_inventories)} -> {len(after.ui.open_inventories)}"
                 )
             )
+        if cls._open_window_controls_digest(before) != cls._open_window_controls_digest(
+            after
+        ):
+            changes.append(TelemetryChange("open window controls changed"))
         if before.prospect_survey != after.prospect_survey and after.prospect_survey is not None:
             changes.append(
                 TelemetryChange(
@@ -533,6 +609,7 @@ class OutcomeRecorder:
             changed("alive", selected_before.alive, selected_after.alive)
             changed("conscious", selected_before.conscious, selected_after.conscious)
             changed("in combat", selected_before.in_combat, selected_after.in_combat)
+            changed("indoors", selected_before.indoors, selected_after.indoors)
             if cls._character_inventory_digest(selected_before) != cls._character_inventory_digest(
                 selected_after
             ):
@@ -572,6 +649,35 @@ class OutcomeRecorder:
                             decision_relevant=False,
                         )
                     )
+
+        roster_before = {c.id: c for c in before.roster}
+        roster_after = {c.id: c for c in after.roster}
+        selected_id = selected_after.id if selected_after is not None else None
+        for member_id in sorted(roster_before.keys() & roster_after.keys()):
+            if member_id == selected_id:
+                continue
+            member_before = roster_before[member_id]
+            member_after = roster_after[member_id]
+            if member_before.indoors != member_after.indoors:
+                changes.append(
+                    TelemetryChange(
+                        f"{member_after.name} indoors: "
+                        f"{member_before.indoors!r} -> {member_after.indoors!r}"
+                    )
+                )
+            if cls._character_inventory_digest(
+                member_before
+            ) != cls._character_inventory_digest(member_after):
+                changes.append(
+                    TelemetryChange(
+                        f"{member_after.name} inventory items: "
+                        f"{len(member_before.inventory)} -> {len(member_after.inventory)}"
+                    )
+                )
+            if cls._character_work_digest(member_before) != cls._character_work_digest(
+                member_after
+            ):
+                changes.append(TelemetryChange(f"{member_after.name} work state changed"))
 
         if cls._resource_targets_digest(before) != cls._resource_targets_digest(after):
             changes.append(TelemetryChange("natural resource state changed"))
@@ -621,6 +727,21 @@ class OutcomeRecorder:
                             decision_relevant=False,
                         )
                     )
+        if target_id is not None:
+            target_before = cls._target_distance(before, target_id)
+            target_after = cls._target_distance(after, target_id)
+            if target_before is not None and target_after is not None:
+                _, old_distance = target_before
+                target_name, new_distance = target_after
+                delta = new_distance - old_distance
+                if abs(delta) >= 0.5:
+                    direction = "farther" if delta > 0 else "closer"
+                    label = (
+                        f"distance to {target_name}: {old_distance:.2f} -> "
+                        f"{new_distance:.2f} ({abs(delta):.2f} {direction})"
+                    )
+                    if not any(change.label == label for change in changes):
+                        changes.append(TelemetryChange(label))
         return changes
 
     @classmethod
@@ -628,8 +749,17 @@ class OutcomeRecorder:
         cls,
         before: TelemetrySnapshot | None,
         after: TelemetrySnapshot | None,
+        *,
+        target_id: str | None = None,
     ) -> list[str]:
-        return [change.label for change in cls._telemetry_changes_detailed(before, after)]
+        return [
+            change.label
+            for change in cls._telemetry_changes_detailed(
+                before,
+                after,
+                target_id=target_id,
+            )
+        ]
 
     @staticmethod
     def _visual_change_fraction(before: Observation, after: Observation) -> float | None:

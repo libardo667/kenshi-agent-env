@@ -121,9 +121,9 @@ launch:
   # installs this reversible profile; launch only verifies an exact match.
   require_graphics_profile: true
   graphics_profile_file: graphics/iris-xe-stability-v3.yaml
-  # Calibration still requires the external 1920x1080 display. The supported
-  # launcher leaves the current topology intact unless --focus-display is used.
-  require_dual_display_topology: true
+  # Native-assisted live play is coordinate-independent and does not require a
+  # dual-display topology unless explicitly requested.
+  require_dual_display_topology: false
   monitor_gpu_tdr: true
   # Intel Iris Xe shares system RAM. Refuse a test while host headroom is
   # already below a conservative four-GiB boundary.

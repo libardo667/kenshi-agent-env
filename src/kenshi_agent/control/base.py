@@ -14,10 +14,7 @@ from ..core.operation import (
     MoveCursorAction,
     ScrollAction,
 )
-from ..core.transport import (
-    ActionReceipt,
-    CalibrationIdentity,
-)
+from ..core.transport import ActionReceipt
 
 PrimitiveInputAction = (
     KeyAction
@@ -95,23 +92,6 @@ class InputController(ABC):
 
         del button_text, control_id
         raise RuntimeError("This controller cannot route native dialog commands.")
-
-    def observed_calibration_identity(self) -> CalibrationIdentity:
-        """Report only calibration facts this backend can actually read.
-
-        Anything the backend cannot observe stays `None`. Callers treat a null
-        as unknown and refuse calibrated pointer input; they must never read it
-        as agreement with the expected profile.
-        """
-
-        try:
-            rect = self.client_rect()
-        except (OSError, RuntimeError, ValueError):
-            return CalibrationIdentity()
-        return CalibrationIdentity(
-            client_width=rect.width or None,
-            client_height=rect.height or None,
-        )
 
     @abstractmethod
     def focus_window(self) -> None:

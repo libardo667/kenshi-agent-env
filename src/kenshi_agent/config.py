@@ -15,7 +15,6 @@ from .core.operation import (
 )
 from .core.scenario import ScenarioAttestation
 from .core.telemetry import ScenarioIdentity
-from .core.transport import CalibrationIdentity
 
 _ENV_DEFAULT_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]*)\}")
 
@@ -317,11 +316,6 @@ class ControlsConfig(ConfigModel):
     # hold time as an ordinary controller knob.
     control_activation_hold_seconds: float = Field(default=0.12, ge=0.0, le=1.0)
 
-    def expected_calibration_identity(self) -> CalibrationIdentity:
-        return CalibrationIdentity(
-            client_width=self.calibrated_client_width,
-            client_height=self.calibrated_client_height,
-        )
     @field_validator("speed_keys")
     @classmethod
     def all_speeds_present(cls, value: dict[int, str]) -> dict[int, str]:

@@ -97,9 +97,14 @@
     <ClInclude Include="AtomicJsonWriter.h" />
     <ClInclude Include="GameplayCapabilities.generated.h" />
     <ClInclude Include="InventoryScreenSemantics.h" />
+    <ClInclude Include="NativeCommandDispatch.inl" />
+    <ClInclude Include="NativeCommandMonitor.inl" />
     <ClInclude Include="NativeCommandProtocol.h" />
     <ClInclude Include="NativeCommandTiming.h" />
     <ClInclude Include="NativeMovementSemantics.h" />
+    <ClInclude Include="NativeSessionState.inl" />
+    <ClInclude Include="NativeUiTelemetry.inl" />
+    <ClInclude Include="NativeWorldDiscovery.inl" />
     <ClInclude Include="ResourceProductionSemantics.h" />
     <ClInclude Include="RuntimeContextMenuSemantics.h" />
     <ClInclude Include="WorldTargetProtocol.h" />

@@ -85,6 +85,86 @@ def _planner_json(value: Any) -> str:
     # pragma: no mutate end
 
 
+def _strip_widget_prefix(widget_name: str | None) -> str | None:
+    if not widget_name:
+        return None
+    if "_" in widget_name:
+        prefix, suffix = widget_name.split("_", 1)
+        if prefix and suffix and all(
+            ch in "0123456789ABCDEFabcdef," for ch in prefix
+        ):
+            return suffix
+    return widget_name
+
+
+def _project_open_windows(visible_controls: Any) -> list[dict[str, Any]]:
+    """Project open UI windows and their semantic controls without pointer bounds."""
+
+    if not isinstance(visible_controls, list):
+        return []
+    windows: dict[str, dict[str, Any]] = {}
+    for raw in visible_controls:
+        if not isinstance(raw, dict):
+            continue
+        window_name = raw.get("window")
+        if not isinstance(window_name, str) or not window_name:
+            continue
+        role = raw.get("role")
+        if role not in {"text", "button"}:
+            continue
+        entry = windows.setdefault(
+            window_name,
+            {"window": window_name, "texts": [], "controls": []},
+        )
+        label = raw.get("label") if isinstance(raw.get("label"), str) else ""
+        section = (
+            raw.get("section")
+            if isinstance(raw.get("section"), str) and raw.get("section")
+            else None
+        )
+        if role == "text":
+            if not label or label == window_name:
+                continue
+            rendered = (
+                f"{section}: {label}"
+                if section and section != label and not label.startswith(section)
+                else label
+            )
+            if rendered not in entry["texts"]:
+                entry["texts"].append(rendered)
+        elif role == "button":
+            control_name = (
+                _strip_widget_prefix(
+                    raw.get("widget_name")
+                    if isinstance(raw.get("widget_name"), str)
+                    else None
+                )
+                or label
+            )
+            button_info: dict[str, Any] = {
+                "control": control_name,
+                "enabled": bool(raw.get("enabled", True)),
+            }
+            if label and _strip_widget_prefix(label) != control_name:
+                button_info["label"] = label
+            if section:
+                button_info["section"] = section
+            if raw.get("selected") is not None:
+                button_info["selected"] = bool(raw.get("selected"))
+            entry["controls"].append(button_info)
+
+    projected: list[dict[str, Any]] = []
+    for entry in windows.values():
+        window_payload: dict[str, Any] = {"window": entry["window"]}
+        if entry["texts"]:
+            window_payload["texts"] = entry["texts"]
+        if entry["controls"]:
+            window_payload["controls"] = entry["controls"]
+        if len(window_payload) > 1:
+            projected.append(window_payload)
+    return projected
+
+
 def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Remove deterministic runtime mechanics from the playing-model view."""
 
@@ -94,6 +174,9 @@ def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     telemetry["capabilities"] = []
     ui = telemetry.get("ui")
     if isinstance(ui, dict) and ui.get("visible_controls") is not None:
+        open_windows = _project_open_windows(ui.get("visible_controls"))
+        if open_windows:
+            ui["open_windows"] = open_windows
         ui["visible_controls"] = []
     native = telemetry.get("controller_commands")
     if isinstance(native, dict):

@@ -1023,6 +1023,7 @@
             "set_speed",
             "close_active_interface",
             "confirm_character_editor",
+            "activate_ui_control",
             "select_dialogue_option",
             "survey_local_resources"
           ],
@@ -2390,9 +2391,26 @@
         },
         "section": {
           "default": "",
-          "maxLength": 80,
+          "maxLength": 200,
           "title": "Section",
           "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selected"
         },
         "role": {
           "enum": [

@@ -913,7 +913,9 @@ class VisibleUIControl(StrictModel):
     # cell count or visual movement: inventory capacity is rectangular, and
     # ARRANGE may shuffle icons without changing whether the item fits.
     selected_inventory_accepts_item: bool | None = None
-    section: str = Field(default="", max_length=80)
+    section: str = Field(default="", max_length=200)
+    enabled: bool = True
+    selected: bool | None = None
     # `item` is an inventory or shop grid cell. It carries no caption of its
     # own, so its label is an ordinal from the deterministic export walk and
     # what it actually holds must be read from the tooltip after hovering it.
@@ -1141,6 +1143,7 @@ NATIVE_COMMANDS_ALLOWING_EMPTY_SELECTION: frozenset[str] = frozenset(
         "shift_into_body",
         "close_active_interface",
         "confirm_character_editor",
+        "activate_ui_control",
         "select_dialogue_option",
         "continue_game",
         "load_game",
@@ -1202,6 +1205,8 @@ NATIVE_COMMANDS_NAMING_A_TARGET: frozenset[str] = frozenset(
         "shift_into_body",
         # Names the exact character on the other side of the open dialogue.
         "select_dialogue_option",
+        # Names the exact visible MyGUI control to activate.
+        "activate_ui_control",
     }
 )
 
@@ -1337,6 +1342,7 @@ NativeWireCommand = Literal[
     # retain the narrower compatibility verb.
     "close_active_interface",
     "confirm_character_editor",
+    "activate_ui_control",
     "select_dialogue_option",
     "survey_local_resources",
 ]

@@ -59,6 +59,7 @@ class ReplayOperationPort:
         )
 
     approach_dialogue_target = _execute
+    activate_ui_control = _execute
     close_active_interface = _execute
     confirm_character_editor = _execute
     exit_current_building = _execute

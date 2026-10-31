@@ -1,0 +1,1704 @@
+    void AppendVector3(std::ostringstream& json, const Ogre::Vector3& vector)
+    {
+        json << "{\"x\":" << vector.x
+             << ",\"y\":" << vector.y
+             << ",\"z\":" << vector.z << "}";
+    }
+
+    bool TryGetScreenPosition(
+        PlayerInterface* player,
+        const Ogre::Vector3& position,
+        float& x,
+        float& y)
+    {
+        CameraClass* cameraClass = player != NULL ? player->getCamera() : NULL;
+        Ogre::Camera* camera = cameraClass != NULL ? cameraClass->camera : NULL;
+        if (camera == NULL)
+            return false;
+
+        UtilityT utility;
+        utility.cachedViewMatrix = camera->getViewMatrix();
+        if (!utility.worldToScreenRel(position, x, y))
+            return false;
+        return x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f;
+    }
+
+    bool TryGetCameraBearing(
+        PlayerInterface* player,
+        const Ogre::Vector3& position,
+        float& bearingDegrees)
+    {
+        CameraClass* cameraClass = player != NULL ? player->getCamera() : NULL;
+        Ogre::Camera* camera = cameraClass != NULL ? cameraClass->camera : NULL;
+        if (camera == NULL)
+            return false;
+
+        const Ogre::Matrix4& viewMatrix = camera->getViewMatrix();
+        const float* view = reinterpret_cast<const float*>(&viewMatrix);
+        const float cameraX =
+            view[0] * position.x +
+            view[1] * position.y +
+            view[2] * position.z +
+            view[3];
+        const float cameraZ =
+            view[8] * position.x +
+            view[9] * position.y +
+            view[10] * position.z +
+            view[11];
+        const float radians =
+            static_cast<float>(std::atan2(cameraX, -cameraZ));
+        bearingDegrees =
+            radians * static_cast<float>(180.0 / 3.14159265358979323846);
+        return true;
+    }
+
+    const char* GetDisposition(Character* observer, Character* target)
+    {
+        if (observer == NULL || target == NULL)
+            return "unknown";
+        if (observer->isEnemy(target, false))
+            return "hostile";
+        if (observer->isAlly(target, false))
+            return "friendly";
+        return "neutral";
+    }
+
+    float Distance(const Ogre::Vector3& a, const Ogre::Vector3& b)
+    {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        const float dz = a.z - b.z;
+        return static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz));
+    }
+
+    // The authorization fact for an approach order is "this is a valid current
+    // dialogue target", not "this is a vendor". Kenshi's PLAYER_TALK_TO order
+    // works on any non-hostile character with dialogue, so requiring a vendor
+    // list and squad leadership excluded ordinary people for no safety reason.
+    // Vendor status remains a separate, narrower question (IsConfirmedVendor)
+    // for callers that genuinely mean commerce.
+    bool IsValidDialogueTarget(Character* selected, Character* target)
+    {
+        if (selected == NULL ||
+            target == NULL ||
+            !target->isValid() ||
+            target == selected ||
+            target->isPlayerCharacter() ||
+            target->isAnimal() != NULL ||
+            target->isUnconcious() ||
+            selected->isEnemy(target, false))
+        {
+            return false;
+        }
+
+        return target->hasDialogue();
+    }
+
+    bool IsConfirmedVendor(Character* selected, Character* target)
+    {
+        if (!IsValidDialogueTarget(selected, target))
+            return false;
+
+        ActivePlatoon* platoon = target->getPlatoon();
+        return platoon != NULL &&
+               platoon->getHasVendorList() &&
+               platoon->getSquadLeader() == target;
+    }
+
+    bool TryGetExactSelection(
+        PlayerInterface* player,
+        std::string& selectedId,
+        hand& selectedHandle)
+    {
+        selectedId.clear();
+        if (player == NULL || player->selectedCharacters.size() != 1)
+            return false;
+        ogre_unordered_set<hand>::type::const_iterator it =
+            player->selectedCharacters.begin();
+        Character* selected = it->getCharacter();
+        if (selected == NULL ||
+            !selected->isValid() ||
+            !selected->isPlayerCharacter() ||
+            !SameCharacterIdentity(*it, player->selectedCharacter))
+        {
+            return false;
+        }
+        selectedId = StableEntityId(selected);
+        if (selectedId.empty())
+            return false;
+        selectedHandle = *it;
+        return true;
+    }
+
+    // Why an exact selection basis could not be resolved, in the plug-in's own
+    // words. This was one token - "selection_mismatch" - for six unrelated
+    // conditions, so a live cancellation said only that something about the
+    // selection was wrong and never which thing.
+    //
+    // The one that matters most is `selection_size_differs`. Telemetry exports
+    // `selected_character_ids` by *filtering* player->selectedCharacters: an
+    // entry with no stable id, or that is not a player character, or that is
+    // absent from the current squad, is skipped. This check compares against
+    // the raw, unfiltered set. Python can only ever authorize what it was
+    // shown, so a hidden member makes the two authorities disagree about what
+    // "the selection" is, permanently and with nothing changing.
+    //
+    // Refusing is still correct - newPlayerTaskSelectedCharacters delivers to
+    // the raw set, so a hidden member would receive an order nobody authorized.
+    // What was wrong was being unable to say so. `selected_character_ids_withheld`
+    // now carries the hidden entries, and this names the exact condition.
+    const char* const SELECTION_BASIS_OK = NULL;
+
+    const char* ResolveExactSelectionBasis(
+        PlayerInterface* player,
+        const std::vector<std::string>& expectedIds,
+        std::string& primaryId,
+        hand& primaryHandle,
+        std::vector<hand>& selectedHandles)
+    {
+        primaryId.clear();
+        selectedHandles.clear();
+        if (player == NULL)
+            return "selection_player_absent";
+        if (expectedIds.empty())
+            return "selection_none_authorized";
+        if (player->selectedCharacters.size() != expectedIds.size())
+            return "selection_size_differs";
+
+        std::set<std::string> expected(
+            expectedIds.begin(),
+            expectedIds.end());
+        if (expected.size() != expectedIds.size())
+            return "selection_authorized_duplicate";
+
+        std::set<std::string> observed;
+        for (ogre_unordered_set<hand>::type::const_iterator it =
+                 player->selectedCharacters.begin();
+             it != player->selectedCharacters.end();
+             ++it)
+        {
+            Character* selected = it->getCharacter();
+            if (selected == NULL || !selected->isValid())
+                return "selection_member_invalid";
+            if (!selected->isPlayerCharacter())
+                return "selection_member_not_player_character";
+            const std::string id = StableEntityId(selected);
+            if (id.empty())
+                return "selection_member_unidentified";
+            if (expected.find(id) == expected.end())
+                return "selection_member_unauthorized";
+            if (!observed.insert(id).second)
+                return "selection_member_duplicate";
+            selectedHandles.push_back(*it);
+            if (SameCharacterIdentity(*it, player->selectedCharacter))
+            {
+                primaryId = id;
+                primaryHandle = *it;
+            }
+        }
+        if (observed != expected)
+            return "selection_incomplete";
+        if (primaryId.empty())
+            return "selection_primary_absent";
+        return SELECTION_BASIS_OK;
+    }
+
+    bool TryGetExactSelectionBasis(
+        PlayerInterface* player,
+        const std::vector<std::string>& expectedIds,
+        std::string& primaryId,
+        hand& primaryHandle,
+        std::vector<hand>& selectedHandles)
+    {
+        return ResolveExactSelectionBasis(
+                   player,
+                   expectedIds,
+                   primaryId,
+                   primaryHandle,
+                   selectedHandles) == SELECTION_BASIS_OK;
+    }
+
+    bool IsKnownMapDestination(TownBase* town)
+    {
+        return town != NULL &&
+               town->isValid() &&
+               town->isTown() != NULL &&
+               town->isDiscovered() &&
+               !town->isDead();
+    }
+
+    struct KnownMapDestinationSnapshot
+    {
+        std::string id;
+        std::string name;
+        float distance;
+        bool hasGates;
+    };
+
+    bool KnownMapDestinationNearestFirst(
+        const KnownMapDestinationSnapshot& left,
+        const KnownMapDestinationSnapshot& right)
+    {
+        if (left.distance != right.distance)
+            return left.distance < right.distance;
+        return left.id < right.id;
+    }
+
+    void CollectKnownMapDestinations(
+        const std::vector<KenshiAgentTelemetry::NativeMovementPosition>&
+            selectedPositions,
+        std::vector<KnownMapDestinationSnapshot>& destinations)
+    {
+        destinations.clear();
+        if (selectedPositions.empty() ||
+            shou == NULL ||
+            shou->townList == NULL)
+            return;
+
+        lektor<RootObject*>& towns = shou->townList->getAllTowns();
+        for (lektor<RootObject*>::iterator it = towns.begin();
+             it != towns.end();
+             ++it)
+        {
+            RootObject* root = *it;
+            if (root == NULL)
+                continue;
+            const hand& handle = root->getHandle();
+            TownBase* town = handle.getTown();
+            if (!IsKnownMapDestination(town))
+                continue;
+            const std::string id = StableEntityId(handle);
+            const std::string name = town->getKnownName();
+            if (id.empty() || name.empty())
+                continue;
+            KnownMapDestinationSnapshot snapshot;
+            snapshot.id = id;
+            snapshot.name = name;
+            const Ogre::Vector3 townPosition = town->getPosition();
+            float farthestX = selectedPositions[0].x;
+            float farthestZ = selectedPositions[0].z;
+            KenshiAgentTelemetry::HasGroupReachedDestination(
+                selectedPositions,
+                townPosition.x,
+                townPosition.z,
+                farthestX,
+                farthestZ);
+            const float dx = farthestX - townPosition.x;
+            const float dz = farthestZ - townPosition.z;
+            snapshot.distance = std::sqrt(dx * dx + dz * dz);
+            snapshot.hasGates = town->hasGates();
+            destinations.push_back(snapshot);
+        }
+        std::sort(
+            destinations.begin(),
+            destinations.end(),
+            KnownMapDestinationNearestFirst);
+    }
+
+    TownBase* FindExactKnownMapDestination(
+        const std::string& targetId,
+        bool& exactIdentityFound)
+    {
+        exactIdentityFound = false;
+        if (targetId.empty() ||
+            shou == NULL ||
+            shou->townList == NULL)
+        {
+            return NULL;
+        }
+
+        lektor<RootObject*>& towns = shou->townList->getAllTowns();
+        for (lektor<RootObject*>::iterator it = towns.begin();
+             it != towns.end();
+             ++it)
+        {
+            RootObject* root = *it;
+            if (root == NULL)
+                continue;
+            const hand& handle = root->getHandle();
+            if (StableEntityId(handle) != targetId)
+                continue;
+            exactIdentityFound = true;
+            TownBase* town = handle.getTown();
+            return IsKnownMapDestination(town) ? town : NULL;
+        }
+        return NULL;
+    }
+
+    bool TryResolveActiveCameraDestination(
+        float& destinationX,
+        float& destinationZ)
+    {
+        if (g_activeNativeCommand.hasFixedDestination)
+        {
+            destinationX = g_activeNativeCommand.destinationX;
+            destinationZ = g_activeNativeCommand.destinationZ;
+            return true;
+        }
+        if (g_activeNativeCommand.isContextAction)
+        {
+            if (g_activeNativeCommand.expectedTask == FIRST_AID_ORDER)
+            {
+                Character* target =
+                    g_activeNativeCommand.targetHandle.getCharacter();
+                if (target == NULL || !target->isValid())
+                    return false;
+                const Ogre::Vector3 position = target->getPosition();
+                destinationX = position.x;
+                destinationZ = position.z;
+                return true;
+            }
+            Building* target =
+                g_activeNativeCommand.targetHandle.getBuilding();
+            if (target == NULL || !target->isValid())
+                return false;
+            const Ogre::Vector3 position = target->getPosition();
+            destinationX = position.x;
+            destinationZ = position.z;
+            return true;
+        }
+        Character* target =
+            g_activeNativeCommand.targetHandle.getCharacter();
+        if (target == NULL || !target->isValid())
+            return false;
+        const Ogre::Vector3 position = target->getPosition();
+        destinationX = position.x;
+        destinationZ = position.z;
+        return true;
+    }
+
+    void MaintainCameraFollowForActiveCommand(PlayerInterface* player)
+    {
+        std::string selectedId;
+        hand selectedHandle;
+        std::vector<hand> selectedHandles;
+        const bool exactSelectionResolved =
+            g_activeNativeCommand.selectedCharacterIds.size() > 1
+                ? TryGetExactSelectionBasis(
+                    player,
+                    g_activeNativeCommand.selectedCharacterIds,
+                    selectedId,
+                    selectedHandle,
+                    selectedHandles)
+                : TryGetExactSelection(player, selectedId, selectedHandle);
+        const bool selectionIdentityMatches =
+            exactSelectionResolved &&
+            selectedId == g_activeNativeCommand.selectedCharacterId &&
+            SameHandleIdentity(
+                selectedHandle,
+                g_activeNativeCommand.selectedHandle);
+        if (!KenshiAgentTelemetry::ShouldMaintainCameraFollow(
+                g_activeNativeCommand.active,
+                exactSelectionResolved,
+                selectionIdentityMatches))
+        {
+            return;
+        }
+
+        CameraClass* camera = player->getCamera();
+        if (camera == NULL)
+            return;
+        camera->followObject(selectedHandle);
+
+        Character* selected = selectedHandle.getCharacter();
+        float destinationX = 0.0f;
+        float destinationZ = 0.0f;
+        if (selected == NULL ||
+            !selected->isValid() ||
+            !TryResolveActiveCameraDestination(
+                destinationX,
+                destinationZ))
+        {
+            return;
+        }
+        const Ogre::Vector3 origin = selected->getPosition();
+        Ogre::Vector3 motion = Ogre::Vector3::ZERO;
+        CharMovement* movement = selected->getMovement();
+        if (movement != NULL)
+            motion = movement->getCurrentMotion();
+        const Ogre::Vector3 cameraPosition = camera->getCameraPos();
+        const Ogre::Vector3 cameraCenter = camera->getCenter();
+        KenshiAgentTelemetry::NativeTrailingCameraPose pose;
+        if (!KenshiAgentTelemetry::TryComputeTrailingCameraPose(
+                origin.x,
+                origin.z,
+                destinationX,
+                destinationZ,
+                motion.x,
+                motion.z,
+                Distance(cameraPosition, cameraCenter),
+                pose))
+        {
+            return;
+        }
+        const Ogre::Quaternion orientation(
+            pose.w,
+            pose.x,
+            pose.y,
+            pose.z);
+        camera->manuallySetOrientationAndZoom(
+            orientation,
+            pose.zoom);
+    }
+
+    Character* FindExactDialogueTarget(
+        PlayerInterface* player,
+        const std::string& targetId,
+        bool& exactIdentityFound)
+    {
+        exactIdentityFound = false;
+        Character* selected =
+            player != NULL ? player->selectedCharacter.getCharacter() : NULL;
+        if (ou == NULL ||
+            selected == NULL ||
+            !selected->isValid() ||
+            targetId.empty())
+        {
+            return NULL;
+        }
+
+        lektor<RootObject*> nearbyCharacters;
+        const Ogre::Vector3 selectedPosition = selected->getPosition();
+        ou->getCharactersWithinSphere(
+            nearbyCharacters,
+            selectedPosition,
+            NEARBY_CHARACTER_RADIUS,
+            0.0f,
+            30.0f,
+            MAX_NEARBY_CHARACTERS,
+            0,
+            selected);
+
+        for (lektor<RootObject*>::iterator it = nearbyCharacters.begin();
+             it != nearbyCharacters.end();
+             ++it)
+        {
+            Character* candidate = reinterpret_cast<Character*>(*it);
+            if (candidate == NULL || !candidate->isValid())
+                continue;
+            if (StableEntityId(candidate) != targetId)
+                continue;
+            exactIdentityFound = true;
+            return IsValidDialogueTarget(selected, candidate) ? candidate : NULL;
+        }
+        return NULL;
+    }
+
+    Character* FindExactSquadMember(
+        PlayerInterface* player,
+        const std::string& targetId,
+        bool& exactIdentityFound)
+    {
+        exactIdentityFound = false;
+        if (player == NULL || targetId.empty())
+            return NULL;
+        const lektor<Character*>& characters =
+            player->getAllPlayerCharacters();
+        for (unsigned int index = 0; index < characters.size(); ++index)
+        {
+            Character* candidate = characters[index];
+            if (candidate == NULL ||
+                !candidate->isValid() ||
+                !candidate->isPlayerCharacter())
+            {
+                continue;
+            }
+            if (StableEntityId(candidate) != targetId)
+                continue;
+            exactIdentityFound = true;
+            return candidate;
+        }
+        return NULL;
+    }
+
+    // Same exact-identity lookup as the dialogue target, without requiring the
+    // character be talkable. Movement was only ever ordered toward someone the
+    // agent could hold a conversation with, so inside a building containing two
+    // people that was the entire reachable world: it sold what it could, asked
+    // both for work, noticed it was repeating itself, and had no action that
+    // could take it anywhere else.
+    Character* FindExactNearbyCharacter(
+        PlayerInterface* player,
+        const std::string& targetId,
+        bool& exactIdentityFound)
+    {
+        exactIdentityFound = false;
+        Character* selected =
+            player != NULL ? player->selectedCharacter.getCharacter() : NULL;
+        if (ou == NULL ||
+            selected == NULL ||
+            !selected->isValid() ||
+            targetId.empty())
+        {
+            return NULL;
+        }
+
+        lektor<RootObject*> nearbyCharacters;
+        const Ogre::Vector3 selectedPosition = selected->getPosition();
+        ou->getCharactersWithinSphere(
+            nearbyCharacters,
+            selectedPosition,
+            NEARBY_CHARACTER_RADIUS,
+            0.0f,
+            30.0f,
+            MAX_NEARBY_CHARACTERS,
+            0,
+            selected);
+
+        for (lektor<RootObject*>::iterator it = nearbyCharacters.begin();
+             it != nearbyCharacters.end();
+             ++it)
+        {
+            Character* candidate = reinterpret_cast<Character*>(*it);
+            if (candidate == NULL || !candidate->isValid())
+                continue;
+            if (StableEntityId(candidate) != targetId)
+                continue;
+            exactIdentityFound = true;
+            return candidate;
+        }
+        return NULL;
+    }
+
+    NaturalResourceAssessment InspectNaturalResource(Building* candidate)
+    {
+        const bool candidateValid =
+            candidate != NULL && candidate->isValid();
+        const bool isMine =
+            candidateValid &&
+            candidate->getSpecialFunction() == BF_MINE;
+        const bool isNaturalMine =
+            candidateValid &&
+            candidate->getSpecialFunction() == BF_MINE_NATURAL;
+        const bool defaultTaskOperatesMachinery =
+            (isMine || isNaturalMine) &&
+            candidate->getDefaultTask() == OPERATE_MACHINERY;
+        return AssessNaturalResource(
+            candidateValid,
+            isMine,
+            isNaturalMine,
+            defaultTaskOperatesMachinery);
+    }
+
+    // Resolve one order name from the same source-derived vocabulary used to
+    // label Kenshi's context-menu values. The wire names an order the way the
+    // telemetry advertised it: the
+    // vocabulary name, lowercased. Resolving here keeps raw task numbers off
+    // the wire, so a command stays readable in a run bundle a year from now.
+    bool ResolveAdvertisedTaskName(const std::string& name, TaskType& resolved)
+    {
+        if (name.empty())
+            return false;
+        unsigned int vocabularyCount = 0;
+        const KenshiAgentTelemetry::TaskTypeVocabularyEntry* vocabulary =
+            KenshiAgentTelemetry::TaskTypeVocabulary(vocabularyCount);
+        for (unsigned int index = 0; index < vocabularyCount; ++index)
+        {
+            std::string candidate = vocabulary[index].name;
+            for (size_t offset = 0; offset < candidate.size(); ++offset)
+            {
+                candidate[offset] = static_cast<char>(
+                    std::tolower(
+                        static_cast<unsigned char>(candidate[offset])));
+            }
+            if (candidate == name)
+            {
+                resolved = static_cast<TaskType>(vocabulary[index].value);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The name Kenshi's own vocabulary gives a task value, or empty.
+    //
+    // The context menu answers in raw ints. A value with no vocabulary entry is
+    // reported by number rather than dropped: an order this build has never
+    // heard of is exactly the discovery the probe exists to make.
+    std::string TaskTypeVocabularyName(int value)
+    {
+        unsigned int vocabularyCount = 0;
+        const KenshiAgentTelemetry::TaskTypeVocabularyEntry* vocabulary =
+            KenshiAgentTelemetry::TaskTypeVocabulary(vocabularyCount);
+        for (unsigned int index = 0; index < vocabularyCount; ++index)
+        {
+            if (vocabulary[index].value == value)
+                return vocabulary[index].name;
+        }
+        std::ostringstream unknown;
+        unknown << "UNKNOWN_TASK_" << value;
+        return unknown.str();
+    }
+
+    // Restores the probe flag however the probe leaves.
+    struct ContextMenuProbeGuard
+    {
+        ContextMenuProbeGuard() { g_contextMenuProbeActive = true; }
+        ~ContextMenuProbeGuard() { g_contextMenuProbeActive = false; }
+    };
+
+    // Ask Kenshi which orders apply to a target, by having it build the menu it
+    // would build for a right-click and then not drawing it.
+    //
+    // This replaced three failed attempts at a side-effect-free predicate, and
+    // the reason all three failed is that none of them was asking this
+    // question:
+    //
+    //   `isOrderValidForSelection` returned true for all 291 vocabulary
+    //   entries measured live, so it discriminates nothing.
+    //
+    //   `getPlayerTaskProbability` is an odds-getter. Against a cannibal it
+    //   returned exactly KIDNAP_ORDER and STEALTH_KNOCKOUT -- the two orders
+    //   Kenshi renders a success percentage beside -- while the game's own menu
+    //   on that same cannibal offered ATTACK_ENEMIES and FOCUSED_MELEE_ATTACK
+    //   and neither of those. It reports false for any order with no odds to
+    //   display, so it hides attacking and looting alike.
+    //
+    //   `Character::checkPlayerOrderForProblems` is not a query at all. Called
+    //   speculatively it made Kenshi float "I don't have a medkit" over a
+    //   character -- the game's response to an *attempted* first aid order. It
+    //   crashed world load twice, and answered "no problem" for 285 of 291.
+    //
+    // The menu is not a fourth proxy. It is the definition: what it lists is
+    // what a player sees, so an agent offered those orders is offered the human
+    // move set rather than one this plug-in invented.
+    //
+    // Two guards keep the probe from being felt. It refuses to run while a menu
+    // is already open, because building one would replace what the player is
+    // looking at; and it calls through `g_originalContextMenuShow` rather than
+    // our own hook, so the record of which target the *player* opened a menu on
+    // is never overwritten by a probe.
+    bool ProbeMenuOrders(
+        PlayerInterface* player,
+        RootObject* target,
+        std::vector<KenshiAgentTelemetry::AdvertisedTask>& advertised)
+    {
+        if (!g_contextMenuProbeInstalled ||
+            g_originalContextMenuShow == NULL ||
+            player == NULL ||
+            target == NULL ||
+            !target->isValid())
+        {
+            return false;
+        }
+        ContextMenu& menu = player->contextMenu;
+        if (menu.isVisible() || g_contextMenuProbeActive)
+            return false;
+
+        {
+            ContextMenuProbeGuard guard;
+            g_originalContextMenuShow(&menu, true, target);
+            for (unsigned int index = 0; index < menu.orders.size(); ++index)
+            {
+                const int value = menu.orders[index];
+                KenshiAgentTelemetry::MergeAdvertisedTask(
+                    advertised,
+                    KenshiAgentTelemetry::AdvertisedTask(
+                        value,
+                        TaskTypeVocabularyName(value),
+                        KenshiAgentTelemetry::AdvertisedTaskSource::MENU));
+            }
+            g_originalContextMenuShow(&menu, false, target);
+        }
+        return true;
+    }
+
+    bool HasAdvertisedTask(
+        const std::vector<KenshiAgentTelemetry::AdvertisedTask>& advertised,
+        TaskType expected)
+    {
+        for (unsigned int index = 0; index < advertised.size(); ++index)
+        {
+            if (advertised[index].value == static_cast<int>(expected))
+                return true;
+        }
+        return false;
+    }
+
+    // One completed prospecting survey, held until the next replaces it.
+    //
+    // Read from Kenshi's own Prospecting window rather than from the terrain
+    // field underneath it. An earlier attempt sampled ZoneManager::getResource
+    // directly and crashed: it needs an AreaBiomeGroup that nothing reachable
+    // provides. It was also the wrong target - the window is what a player
+    // sees, so reading it is faithful by construction instead of by
+    // reimplementation.
+    //
+    // Captions are reported verbatim. The window builds each line from a
+    // resource name and a value, but exposes only the button, so the exact
+    // split is unproven; inventing a parse would be asserting a format nobody
+    // has confirmed. The agent gets what the window says.
+    std::string StripColourTags(const std::string& value);
+
+    struct ProspectReading
+    {
+        std::string label;
+        std::string value;
+    };
+
+    // Kenshi_ProspectingWindowResourceLine.layout, shipped in the game's own
+    // data/gui/layout directory, defines each line exactly:
+    //
+    //   Root (PanelEmpty)
+    //     CheckboxButton (Button)  - the resource name
+    //     ValueText      (TextBox) - the reading
+    //
+    // So the reading is found by name rather than by collecting every caption
+    // and guessing which one it is. MyGUI prefixes layout-loaded widget names,
+    // so match the declared suffix rather than the bare name.
+    const char* PROSPECT_VALUE_WIDGET_SUFFIX = "ValueText";
+
+    bool WidgetNameEndsWith(MyGUI::Widget* widget, const char* suffix)
+    {
+        if (widget == NULL)
+            return false;
+        const std::string name = widget->getName();
+        const std::string wanted(suffix);
+        return name.size() >= wanted.size() &&
+               name.compare(
+                   name.size() - wanted.size(),
+                   wanted.size(),
+                   wanted) == 0;
+    }
+
+    std::string FindProspectLineValue(MyGUI::Widget* panel)
+    {
+        if (panel == NULL)
+            return std::string();
+        for (size_t index = 0; index < panel->getChildCount(); ++index)
+        {
+            MyGUI::Widget* child = panel->getChildAt(index);
+            if (!WidgetNameEndsWith(child, PROSPECT_VALUE_WIDGET_SUFFIX))
+                continue;
+            MyGUI::TextBox* textBox = child->castType<MyGUI::TextBox>(false);
+            if (textBox == NULL)
+                continue;
+            return StripColourTags(textBox->getCaption().asUTF8());
+        }
+        return std::string();
+    }
+
+    struct ProspectSurveyRecord
+    {
+        bool valid;
+        bool windowVisible;
+        std::string commandId;
+        double centerX;
+        double centerZ;
+        double skill;
+        std::string surveyedName;
+        std::vector<ProspectReading> readings;
+
+        ProspectSurveyRecord()
+            : valid(false), windowVisible(false),
+              centerX(0.0), centerZ(0.0), skill(0.0)
+        {
+        }
+    };
+
+    ProspectSurveyRecord g_prospectSurvey;
+
+    bool BeginProspectSurvey(Character* surveyor, const std::string& commandId)
+    {
+        if (surveyor == NULL || !surveyor->isValid())
+            return false;
+        ProspectingWindow* window = ProspectingWindow::getSingleton();
+        if (window == NULL)
+            return false;
+
+        CharStats* stats = surveyor->getStats();
+        const float skill = stats != NULL ? stats->science : 0.0f;
+        const Ogre::Vector3 position = surveyor->getPosition();
+
+        g_prospectSurvey = ProspectSurveyRecord();
+        g_prospectSurvey.commandId = commandId;
+        g_prospectSurvey.centerX = position.x;
+        g_prospectSurvey.centerZ = position.z;
+        g_prospectSurvey.skill = skill;
+        g_prospectSurvey.surveyedName = surveyor->getName();
+
+        // The same call the game's own prospecting button ends in. It starts a
+        // timed progress lifecycle; it does not mean the result rows exist
+        // yet. The monitor waits for the concrete result window instead of
+        // calling `_show` early and leaving Kenshi's scheduled show behind.
+        window->showT(position, skill, surveyor->getName());
+        return true;
+    }
+
+    bool CaptureVisibleProspectSurvey(ProspectingWindow* window)
+    {
+        if (window == NULL ||
+            window->window == NULL ||
+            !window->window->getVisible())
+        {
+            return false;
+        }
+        g_prospectSurvey.readings.clear();
+        const unsigned int lineCount =
+            static_cast<unsigned int>(window->lines.size());
+        for (unsigned int index = 0; index < lineCount; ++index)
+        {
+            ProspectingWindow::ResourceLinePanel* line = window->lines[index];
+            if (line == NULL || line->button == NULL)
+                continue;
+            ProspectReading reading;
+            reading.label = StripColourTags(line->button->getCaption().asUTF8());
+            if (reading.label.empty())
+                continue;
+            // ResourceLinePanel::getWidget is declared but not exported, so
+            // reach the line's Root panel through the button's parent instead -
+            // MyGUI's own symbol, and the same widget either way.
+            reading.value = FindProspectLineValue(line->button->getParent());
+            g_prospectSurvey.readings.push_back(reading);
+        }
+        // Historical fact: the concrete result widget was visible when these
+        // rows were read. Current obstruction is exported independently as
+        // ui.prospecting_window_open.
+        g_prospectSurvey.windowVisible = true;
+        g_prospectSurvey.valid = true;
+        return true;
+    }
+
+    void AppendProspectSurvey(std::ostringstream& json)
+    {
+        if (!g_prospectSurvey.valid)
+        {
+            json << "null";
+            return;
+        }
+        json << "{";
+        json << "\"command_id\":\"" << g_prospectSurvey.commandId << "\",";
+        json << "\"center\":{\"x\":" << g_prospectSurvey.centerX
+             << ",\"z\":" << g_prospectSurvey.centerZ << "},";
+        json << "\"skill\":" << g_prospectSurvey.skill << ",";
+        json << "\"surveyed_name\":\""
+             << JsonEscape(g_prospectSurvey.surveyedName) << "\",";
+        json << "\"window_visible\":"
+             << JsonBool(g_prospectSurvey.windowVisible) << ",";
+        json << "\"readings\":[";
+        for (unsigned int index = 0;
+             index < g_prospectSurvey.readings.size();
+             ++index)
+        {
+            if (index > 0)
+                json << ",";
+            json << "{\"label\":\""
+                 << JsonEscape(g_prospectSurvey.readings[index].label)
+                 << "\",\"value\":\""
+                 << JsonEscape(g_prospectSurvey.readings[index].value)
+                 << "\"}";
+        }
+        json << "]}";
+    }
+
+    // Kenshi's own name for a task value, from the generated vocabulary.
+    // A bare integer would make every consumer keep its own copy of the enum.
+    const char* TaskTypeName(int value)
+    {
+        unsigned int count = 0;
+        const KenshiAgentTelemetry::TaskTypeVocabularyEntry* vocabulary =
+            KenshiAgentTelemetry::TaskTypeVocabulary(count);
+        for (unsigned int index = 0; index < count; ++index)
+        {
+            if (vocabulary[index].value == value)
+                return vocabulary[index].name;
+        }
+        return "UNKNOWN";
+    }
+
+    // Four channels Kenshi keeps apart, exported apart.
+    //
+    // An ordinary order, a Job, a permajob, and the AI's current goal are
+    // different things with different lifetimes, and the controller previously
+    // read none of them. That blindness had teeth: an `operate` order was
+    // accepted and retained by Kenshi while the controller reported it failed
+    // and retried it eight times, and a character with a retained mining Job
+    // walked out of a trade conversation because the Job pulled him back to the
+    // node. Neither was visible in telemetry.
+    //
+    // Nothing here infers one channel from another. A mining animation is not
+    // evidence of a Job, and an entry in the Jobs list is not evidence of an
+    // ordinary order. Each is reported from its own accessor or not at all.
+    const unsigned int MAX_EXPORTED_TASK_ENTRIES = 8;
+
+    struct TaskExportEntry
+    {
+        Tasker* task;
+        int position;
+
+        TaskExportEntry(Tasker* taskValue, int positionValue)
+            : task(taskValue), position(positionValue)
+        {
+        }
+    };
+
+    void AppendTaskEntry(
+        std::ostringstream& json,
+        Tasker* task,
+        int position)
+    {
+        json << "{";
+        if (task == NULL)
+        {
+            json << "\"task_value\":null,\"task_name\":null,";
+            json << "\"subject_id\":null,\"description\":null,";
+            json << "\"position\":";
+            if (position >= 0)
+                json << position;
+            else
+                json << "null";
+            json << "}";
+            return;
+        }
+        const int value = static_cast<int>(task->key());
+        json << "\"task_value\":" << value << ",";
+        json << "\"task_name\":\"" << TaskTypeName(value) << "\",";
+        const std::string subjectId = StableEntityId(task->subject);
+        json << "\"subject_id\":";
+        if (!subjectId.empty())
+            json << "\"" << JsonEscape(subjectId) << "\"";
+        else
+            json << "null";
+        json << ",";
+        json << "\"description\":\""
+             << JsonEscape(task->getDescription()) << "\",";
+        json << "\"position\":";
+        if (position >= 0)
+            json << position;
+        else
+            json << "null";
+        json << "}";
+    }
+
+    // Serialize one bounded channel with a single non-contradictory statement
+    // about completeness. `knownTotal` is exact or null; the sample length is
+    // never substituted for an unknown queue total.
+    void AppendTaskCollection(
+        std::ostringstream& json,
+        const char* key,
+        const std::vector<TaskExportEntry>& tasks,
+        bool wholeListKnown,
+        bool totalKnown,
+        unsigned int knownTotal)
+    {
+        const unsigned int sampled = static_cast<unsigned int>(tasks.size());
+        const unsigned int retained =
+            sampled < MAX_EXPORTED_TASK_ENTRIES
+                ? sampled
+                : MAX_EXPORTED_TASK_ENTRIES;
+        const bool complete =
+            wholeListKnown && totalKnown && retained == knownTotal;
+        json << "\"" << key << "\":{\"items\":[";
+        for (unsigned int index = 0; index < retained; ++index)
+        {
+            if (index > 0)
+                json << ",";
+            AppendTaskEntry(json, tasks[index].task, tasks[index].position);
+        }
+        json << "],";
+        json << "\"completeness\":\""
+             << (complete ? "complete" : "truncated") << "\",";
+        json << "\"known_total\":";
+        if (totalKnown)
+            json << knownTotal;
+        else
+            json << "null";
+        json << "}";
+    }
+
+    void AppendCharacterWorkState(std::ostringstream& json, Character* character)
+    {
+        AI* ai = character != NULL ? character->getAI() : NULL;
+        AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+        if (tasks == NULL)
+        {
+            // No task system reachable. Absent, not empty - an empty order list
+            // and an unreadable one are different facts.
+            json << "\"work\":null";
+            return;
+        }
+
+        json << "\"work\":{";
+
+        // Ordinary orders: the queue a player fills by right-clicking.
+        //
+        // Read through the game's own accessors rather than by walking
+        // ActionDeque::list. That member is a std::deque in a decompiled
+        // header, and iterating it means trusting that this plug-in's idea of
+        // std::deque's internal layout matches the one Kenshi was built with.
+        // getFirstTask/getSecondTask/getLastTask are exported functions and
+        // cost nothing but completeness, which the collection reports
+        // honestly. Any queue whose exact total cannot be established is
+        // marked truncated rather than guessed at.
+        std::vector<TaskExportEntry> orders;
+        Tasker* firstOrder = tasks->orders.getFirstTask();
+        if (firstOrder != NULL)
+            orders.push_back(TaskExportEntry(firstOrder, 0));
+        Tasker* secondOrder = tasks->orders.getSecondTask();
+        if (secondOrder != NULL && secondOrder != firstOrder)
+            orders.push_back(TaskExportEntry(secondOrder, 1));
+        Tasker* lastOrder = tasks->orders.getLastTask();
+        if (lastOrder != NULL && lastOrder != firstOrder && lastOrder != secondOrder)
+            orders.push_back(TaskExportEntry(lastOrder, -1));
+        json << "\"has_player_orders\":"
+             << JsonBool(tasks->hasPlayerOrders()) << ",";
+        // The accessors reach the head and the tail, never the middle, and
+        // ActionDeque exports no size(). A queue of two or more is therefore
+        // reported as "at least these, proven" - never as a total, which is
+        // the misreport that makes a bounded list look like a short one.
+        const bool ordersFullyKnown =
+            tasks->orders.isEmpty() || tasks->orders.isOnlyOne();
+        AppendTaskCollection(
+            json,
+            "ordinary_orders",
+            orders,
+            ordersFullyKnown,
+            ordersFullyKnown,
+            static_cast<unsigned int>(orders.size()));
+        json << ",";
+
+        // Jobs: the repeating assignments the Jobs panel lists, with their own
+        // enabled switch. A character can hold Jobs while they are switched off.
+        std::vector<TaskExportEntry> jobs;
+        for (unsigned int index = 0; index < tasks->jobs.size(); ++index)
+            jobs.push_back(TaskExportEntry(tasks->jobs[index], index));
+        json << "\"jobs_enabled\":" << JsonBool(tasks->isJobsEnabled()) << ",";
+        AppendTaskCollection(
+            json,
+            "jobs",
+            jobs,
+            true,
+            true,
+            static_cast<unsigned int>(jobs.size()));
+        json << ",";
+
+        // Permajobs: a separate list with its own slot API and its own clear.
+        std::vector<TaskExportEntry> permajobs;
+        for (unsigned int index = 0; index < tasks->permajobs.size(); ++index)
+            permajobs.push_back(TaskExportEntry(tasks->permajobs[index], index));
+        AppendTaskCollection(
+            json,
+            "permanent_jobs",
+            permajobs,
+            true,
+            true,
+            static_cast<unsigned int>(permajobs.size()));
+        json << ",";
+
+        // Current activity: what the AI settled on doing, which is neither an
+        // order nor a Job and must not be read as either.
+        const TaskMatch& goal = tasks->getCurrentGoal();
+        const int goalValue = static_cast<int>(goal.key());
+        json << "\"current_activity\":";
+        if (goalValue == static_cast<int>(NULL_TASK))
+        {
+            json << "null";
+        }
+        else
+        {
+            const std::string subjectId = StableEntityId(goal.subject);
+            json << "{";
+            json << "\"task_value\":" << goalValue << ",";
+            json << "\"task_name\":\"" << TaskTypeName(goalValue) << "\",";
+            json << "\"subject_id\":";
+            if (!subjectId.empty())
+                json << "\"" << JsonEscape(subjectId) << "\"";
+            else
+                json << "null";
+            json << ",\"description\":null,\"position\":null";
+            json << "}";
+        }
+
+        json << "}";
+    }
+
+    // Which object categories were examined last snapshot, so the next one
+    // continues rather than restarting and starving the tail of the list.
+    unsigned int g_discoveryCategoryCursor = 0;
+
+    // The object's own declared type, not the type we happened to query with.
+    //
+    // getObjectsWithinSphere does not honour its itemType argument for most
+    // values: measured live, one object came back under 22 different category
+    // labels depending only on which query found it. Labelling from the query
+    // parameter produced confident fiction. getDataType() is the object
+    // answering for itself.
+    const char* ObjectCategoryName(RootObject* object)
+    {
+        if (object == NULL)
+            return "UNKNOWN";
+        const int declared = static_cast<int>(object->getDataType());
+        unsigned int count = 0;
+        const KenshiAgentTelemetry::ItemTypeVocabularyEntry* categories =
+            KenshiAgentTelemetry::ItemTypeVocabulary(count);
+        for (unsigned int index = 0; index < count; ++index)
+        {
+            if (categories[index].value == declared)
+                return categories[index].name;
+        }
+        return "UNKNOWN";
+    }
+
+    // Ask Kenshi, for every object category it declares and every object near
+    // the selection, what the selection may order that object to do.
+    //
+    // This is the full-discovery pass. The earlier world-target export asked
+    // two curated questions - resources and injured teammates - and so could
+    // only ever confirm what had already been written down. Here the category
+    // list, the task list, and the answers all come from the game; the
+    // plug-in contributes only bounds.
+    //
+    // Nothing here authorizes anything. It reports what exists so the
+    // operation registry has something truthful to route.
+    void AppendDiscoveredObjects(
+        std::ostringstream& json,
+        PlayerInterface* player,
+        GameWorld* ou,
+        RootObject* selected,
+        const Ogre::Vector3& selectedPosition,
+        bool& complete)
+    {
+        // Reported, not assumed. Each category scan is bounded, and a scan that
+        // filled its budget has not seen the category -- it has stopped looking
+        // at it. Saying so is what lets an agent tell an empty world from an
+        // exhausted budget.
+        complete = true;
+        unsigned int categoryCount = 0;
+        const KenshiAgentTelemetry::ItemTypeVocabularyEntry* categories =
+            KenshiAgentTelemetry::ItemTypeVocabulary(categoryCount);
+        if (categoryCount == 0)
+            return;
+
+        unsigned int probes = 0;
+        bool first = true;
+        std::set<std::string> emitted;
+        for (unsigned int step = 0;
+             step < DISCOVERY_CATEGORIES_PER_SNAPSHOT && step < categoryCount;
+             ++step)
+        {
+            const unsigned int categoryIndex =
+                (g_discoveryCategoryCursor + step) % categoryCount;
+            // A query hint only. Kenshi does not filter reliably on it, so
+            // it decides which objects this pass happens to reach, never what
+            // they are; each object reports its own type below.
+            const KenshiAgentTelemetry::ItemTypeVocabularyEntry& category =
+                categories[categoryIndex];
+
+            // Both bands the world-target scan already uses. Discovery that
+            // only saw the near band was structurally blind to objects the
+            // rest of the system routes on - the iron resource at 1687 units
+            // was in world_targets and absent from discovery.
+            lektor<RootObject*> found;
+            ou->getObjectsWithinSphere(
+                found,
+                selectedPosition,
+                WORLD_CONTEXT_TARGET_RADIUS,
+                static_cast<itemType>(category.value),
+                MAX_DISCOVERED_PER_CATEGORY,
+                selected);
+            if (static_cast<int>(found.size()) >= MAX_DISCOVERED_PER_CATEGORY)
+                complete = false;
+
+            for (lektor<RootObject*>::iterator it = found.begin();
+                 it != found.end();
+                 ++it)
+            {
+                if (!KenshiAgentTelemetry::IsWithinTargetProbeBudget(
+                        probes,
+                        MAX_DISCOVERY_PROBES_PER_SNAPSHOT))
+                {
+                    break;
+                }
+                RootObject* object = *it;
+                if (object == NULL || object == selected)
+                    continue;
+                const std::string objectId = StableEntityId(object->getHandle());
+                if (objectId.empty() || emitted.count(objectId) != 0)
+                    continue;
+                emitted.insert(objectId);
+                ++probes;
+
+                std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
+                const bool advertisedTasksProbed =
+                    ProbeMenuOrders(player, object, advertised);
+
+                if (!first)
+                    json << ",";
+                first = false;
+                json << "{";
+                json << "\"id\":\"" << objectId << "\",";
+                json << "\"name\":\"" << JsonEscape(object->getName()) << "\",";
+                json << "\"category\":\"" << ObjectCategoryName(object) << "\",";
+                json << "\"distance\":"
+                     << Distance(object->getPosition(), selectedPosition) << ",";
+                KenshiAgentTelemetry::AppendAdvertisedTasks(
+                    json,
+                    advertisedTasksProbed,
+                    advertised);
+                json << "}";
+            }
+        }
+        // Characters are not reachable through getObjectsWithinSphere at all.
+        // Measured live: 25 characters stood within the scan radius while the
+        // object scan returned zero of them across six full category cycles.
+        // Kenshi keeps them in a separate index with its own accessor, so the
+        // richest target class in the game would have been silently absent
+        // from discovery - the exact failure this scan exists to prevent.
+        lektor<RootObject*> nearbyCharacters;
+        ou->getCharactersWithinSphere(
+            nearbyCharacters,
+            selectedPosition,
+            NEARBY_CHARACTER_RADIUS,
+            0.0f,
+            30.0f,
+            MAX_DISCOVERED_CHARACTERS,
+            0,
+            selected);
+        if (static_cast<int>(nearbyCharacters.size()) >= MAX_DISCOVERED_CHARACTERS)
+            complete = false;
+        for (lektor<RootObject*>::iterator it = nearbyCharacters.begin();
+             it != nearbyCharacters.end();
+             ++it)
+        {
+            if (!KenshiAgentTelemetry::IsWithinTargetProbeBudget(
+                    probes,
+                    MAX_DISCOVERY_PROBES_PER_SNAPSHOT))
+            {
+                break;
+            }
+            RootObject* object = *it;
+            if (object == NULL || object == selected)
+                continue;
+            const std::string objectId = StableEntityId(object->getHandle());
+            if (objectId.empty() || emitted.count(objectId) != 0)
+                continue;
+            emitted.insert(objectId);
+            ++probes;
+
+            std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
+            const bool advertisedTasksProbed =
+                ProbeMenuOrders(player, object, advertised);
+
+            if (!first)
+                json << ",";
+            first = false;
+            json << "{";
+            json << "\"id\":\"" << objectId << "\",";
+            json << "\"name\":\"" << JsonEscape(object->getName()) << "\",";
+            json << "\"category\":\"" << ObjectCategoryName(object) << "\",";
+            json << "\"distance\":"
+                 << Distance(object->getPosition(), selectedPosition) << ",";
+            KenshiAgentTelemetry::AppendAdvertisedTasks(
+                json,
+                advertisedTasksProbed,
+                advertised);
+            json << "}";
+        }
+
+        g_discoveryCategoryCursor =
+            (g_discoveryCategoryCursor + DISCOVERY_CATEGORIES_PER_SNAPSHOT) %
+            categoryCount;
+    }
+
+    void PopulateNaturalResourceState(
+        Building* target,
+        NaturalResourceTargetSnapshot& snapshot);
+
+    void AppendNaturalResourceCandidates(
+        PlayerInterface* player,
+        lektor<RootObject*>& buildings,
+        const Ogre::Vector3& selectedPosition,
+        std::vector<NaturalResourceTargetSnapshot>& candidates,
+        std::map<std::string, RootObject*>& candidateObjects)
+    {
+        for (lektor<RootObject*>::iterator it = buildings.begin();
+             it != buildings.end();
+             ++it)
+        {
+            Building* target = reinterpret_cast<Building*>(*it);
+            const NaturalResourceAssessment resource =
+                InspectNaturalResource(target);
+            if (!resource.structurallyRecognized)
+                continue;
+            const std::string targetId =
+                StableEntityId(target->getHandle());
+            if (targetId.empty())
+                continue;
+
+            const Ogre::Vector3 targetPosition = target->getPosition();
+            NaturalResourceTargetSnapshot snapshot;
+            snapshot.id = targetId;
+            snapshot.name = target->getName();
+            snapshot.positionX = targetPosition.x;
+            snapshot.positionY = targetPosition.y;
+            snapshot.positionZ = targetPosition.z;
+            snapshot.distance =
+                Distance(targetPosition, selectedPosition);
+            snapshot.miningResourceLevel =
+                target->getMiningResourceLevel();
+            PopulateNaturalResourceState(target, snapshot);
+            float screenX = 0.0f;
+            float screenY = 0.0f;
+            snapshot.hasScreenPosition =
+                target->getVisible() &&
+                TryGetScreenPosition(
+                    player,
+                    targetPosition,
+                    screenX,
+                    screenY);
+            if (snapshot.hasScreenPosition)
+            {
+                snapshot.screenX = screenX;
+                snapshot.screenY = screenY;
+            }
+            candidateObjects[targetId] = *it;
+            candidates.push_back(snapshot);
+        }
+    }
+
+    Building* FindExactNaturalResource(
+        PlayerInterface* player,
+        const std::string& targetId)
+    {
+        Character* selected =
+            player != NULL ? player->selectedCharacter.getCharacter() : NULL;
+        if (ou == NULL ||
+            selected == NULL ||
+            !selected->isValid() ||
+            targetId.empty())
+        {
+            return NULL;
+        }
+
+        lektor<RootObject*> nearBuildings;
+        ou->getObjectsWithinSphere(
+            nearBuildings,
+            selected->getPosition(),
+            NEAR_WORLD_CONTEXT_TARGET_RADIUS,
+            BUILDING,
+            MAX_NEAR_WORLD_CONTEXT_BUILDINGS,
+            selected);
+        for (lektor<RootObject*>::iterator it = nearBuildings.begin();
+             it != nearBuildings.end();
+             ++it)
+        {
+            Building* candidate = reinterpret_cast<Building*>(*it);
+            if (candidate == NULL || !candidate->isValid())
+                continue;
+            if (StableEntityId(candidate->getHandle()) == targetId)
+                return candidate;
+        }
+
+        lektor<RootObject*> outerBuildings;
+        ou->getObjectsWithinSphere(
+            outerBuildings,
+            selected->getPosition(),
+            WORLD_CONTEXT_TARGET_RADIUS,
+            BUILDING,
+            MAX_OUTER_WORLD_CONTEXT_BUILDINGS,
+            selected);
+        for (lektor<RootObject*>::iterator it = outerBuildings.begin();
+             it != outerBuildings.end();
+             ++it)
+        {
+            Building* candidate = reinterpret_cast<Building*>(*it);
+            if (candidate == NULL || !candidate->isValid())
+                continue;
+            if (StableEntityId(candidate->getHandle()) != targetId)
+                continue;
+            return candidate;
+        }
+        return NULL;
+    }
+
+    // One stable id to one engine handle, without caring what kind of thing it
+    // names.
+    //
+    // Every lookup beside this one is typed -- `FindExactNaturalResource`,
+    // `FindExactSquadMember`, `FindExactNearbyCharacter` -- and each was written
+    // for the one operation that needed it. That is why opening an inventory
+    // could only ever open a mining crate: `open_context_inventory` resolves
+    // through the natural-resource finder, so a looted body was unreachable by
+    // construction rather than by policy.
+    //
+    // Kenshi does not have this problem. `ForgottenGUI::showInventory` takes a
+    // `hand`, `inventoryWindowsOpen` is keyed by `hand`, and
+    // `newPlayerTaskSelectedCharacters` takes a `hand`. The engine's own
+    // vocabulary for "a thing" is the handle, so a bridge that speaks in
+    // typed finders is speaking a narrower language than the game it bridges.
+    //
+    // Searched nearest-population first: the squad, then nearby characters,
+    // then the object bands the world scan already walks.
+    bool FindExactOwnerHandle(
+        PlayerInterface* player,
+        const std::string& targetId,
+        hand& ownerHandle)
+    {
+        if (player == NULL || targetId.empty())
+            return false;
+        Character* selected = player->selectedCharacter.getCharacter();
+        if (selected == NULL || !selected->isValid())
+            return false;
+
+        bool exactIdentityFound = false;
+        Character* squadMember =
+            FindExactSquadMember(player, targetId, exactIdentityFound);
+        if (squadMember != NULL && squadMember->isValid())
+        {
+            ownerHandle = squadMember->getHandle();
+            return true;
+        }
+        Character* nearby =
+            FindExactNearbyCharacter(player, targetId, exactIdentityFound);
+        if (nearby != NULL && nearby->isValid())
+        {
+            ownerHandle = nearby->getHandle();
+            return true;
+        }
+        if (StableEntityId(selected) == targetId)
+        {
+            ownerHandle = selected->getHandle();
+            return true;
+        }
+        Building* building = FindExactNaturalResource(player, targetId);
+        if (building != NULL && building->isValid())
+        {
+            ownerHandle = building->getHandle();
+            return true;
+        }
+
+        if (ou == NULL)
+            return false;
+        const Ogre::Vector3 selectedPosition = selected->getPosition();
+        const float radii[2] =
+        {
+            NEAR_WORLD_CONTEXT_TARGET_RADIUS,
+            WORLD_CONTEXT_TARGET_RADIUS
+        };
+        const int limits[2] =
+        {
+            MAX_NEAR_WORLD_CONTEXT_BUILDINGS,
+            MAX_OUTER_WORLD_CONTEXT_BUILDINGS
+        };
+        unsigned int categoryCount = 0;
+        const KenshiAgentTelemetry::ItemTypeVocabularyEntry* categories =
+            KenshiAgentTelemetry::ItemTypeVocabulary(categoryCount);
+        for (unsigned int band = 0; band < 2; ++band)
+        {
+            for (unsigned int index = 0; index < categoryCount; ++index)
+            {
+                lektor<RootObject*> found;
+                ou->getObjectsWithinSphere(
+                    found,
+                    selectedPosition,
+                    radii[band],
+                    static_cast<itemType>(categories[index].value),
+                    limits[band],
+                    selected);
+                for (lektor<RootObject*>::iterator it = found.begin();
+                     it != found.end();
+                     ++it)
+                {
+                    RootObject* candidate = *it;
+                    if (candidate == NULL || !candidate->isValid())
+                        continue;
+                    if (StableEntityId(candidate->getHandle()) != targetId)
+                        continue;
+                    ownerHandle = candidate->getHandle();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool HasExactContextGoal(
+        Character* selected,
+        TaskType expectedTask,
+        const hand& targetHandle)
+    {
+        if (selected == NULL || !selected->isValid())
+            return false;
+        AI* ai = selected->getAI();
+        AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+        if (tasks == NULL)
+            return false;
+        const TaskMatch& goal = tasks->getCurrentGoal();
+        return goal.key() == expectedTask &&
+               SameHandleIdentity(goal.subject, targetHandle);
+    }
+
+    bool HasExactContextGoal(Character* selected)
+    {
+        return HasExactContextGoal(
+            selected,
+            g_activeNativeCommand.expectedTask,
+            g_activeNativeCommand.targetHandle);
+    }
+
+    // Whether Kenshi is holding nothing at all for this character.
+    //
+    // An order that does not take leaves the character idle, and the position
+    // stall detector then reports it ten seconds later as `movement_stalled` --
+    // blaming the pathfinder for an order the engine dropped. Measured across
+    // five stalls in one live run, every one of them had `hasPlayerOrders`
+    // false, an empty ordinary-order collection and null activity: nobody was stuck,
+    // nobody was walking, there was simply no order left to carry out.
+    bool HoldsNoOrderAtAll(Character* character)
+    {
+        if (character == NULL || !character->isValid())
+            return false;
+        AI* ai = character->getAI();
+        AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+        if (tasks == NULL)
+            return false;
+        return !tasks->hasPlayerOrders() &&
+               tasks->getCurrentGoal().key() == NULL_TASK;
+    }
+
+    bool TryGetInventorySectionQuantity(
+        Building* target,
+        const std::string& sectionName,
+        int& quantity)
+    {
+        quantity = 0;
+        if (target == NULL || !target->isValid())
+            return false;
+        Inventory* inventory = target->getInventory();
+        if (inventory == NULL)
+            return false;
+        InventorySection* section = inventory->getSection(sectionName);
+        if (section == NULL)
+            return false;
+        const Ogre::vector<InventorySection::SectionItem>::type& items =
+            section->getItems();
+        for (size_t index = 0; index < items.size(); ++index)
+        {
+            Item* item = items[index].item;
+            if (item == NULL || !item->isValid() || item->quantity <= 0)
+                continue;
+            quantity += item->quantity;
+        }
+        return true;
+    }
+
+    // Populate the engine-owned resource state that distinguishes an order
+    // recipient from an accepted operator.
+    //
+    // `newPlayerTaskSelectedCharacters` only places work on the selected
+    // characters. Kenshi accepts a character into a machine separately:
+    // `UseableStuff::tryOperate` inserts its handle into `currentOperators`
+    // only while that set is below `numOperatorsMax`. These fields are the
+    // acceptance boundary. Selection size, task queues, current activity, and
+    // animation are deliberately absent from this read.
+    void PopulateNaturalResourceState(
+        Building* target,
+        NaturalResourceTargetSnapshot& snapshot)
+    {
+        snapshot.operatorCapacityKnown = false;
+        snapshot.currentOperatorsComplete = false;
+        snapshot.currentOperatorIds.clear();
+        snapshot.outputInventoryComplete = false;
+        snapshot.outputInventory.clear();
+        if (target == NULL || !target->isValid())
+            return;
+
+        UseableStuff* useable = target->getUseableStuff();
+        if (useable != NULL && useable->numOperatorsMax >= 0)
+        {
+            snapshot.operatorCapacityKnown = true;
+            snapshot.operatorCapacity = useable->numOperatorsMax;
+            snapshot.currentOperatorsComplete = true;
+            std::set<std::string> seenOperatorIds;
+            typedef std::set<hand, std::less<hand>,
+                Ogre::STLAllocator<hand, Ogre::GeneralAllocPolicy > >
+                OperatorSet;
+            for (OperatorSet::const_iterator it =
+                     useable->currentOperators.begin();
+                 it != useable->currentOperators.end();
+                 ++it)
+            {
+                Character* current = it->getCharacter();
+                const std::string operatorId = StableEntityId(current);
+                if (operatorId.empty() ||
+                    !seenOperatorIds.insert(operatorId).second)
+                {
+                    snapshot.currentOperatorsComplete = false;
+                    continue;
+                }
+                snapshot.currentOperatorIds.push_back(operatorId);
+            }
+            std::sort(
+                snapshot.currentOperatorIds.begin(),
+                snapshot.currentOperatorIds.end());
+            if (snapshot.currentOperatorIds.size() >
+                static_cast<unsigned int>(snapshot.operatorCapacity))
+            {
+                snapshot.currentOperatorsComplete = false;
+            }
+        }
+
+        Inventory* inventory = target->getInventory();
+        InventorySection* output =
+            inventory != NULL ? inventory->getSection("out") : NULL;
+        if (output == NULL)
+            return;
+        snapshot.outputInventoryComplete = true;
+        const Ogre::vector<InventorySection::SectionItem>::type& items =
+            output->getItems();
+        for (size_t index = 0; index < items.size(); ++index)
+        {
+            if (snapshot.outputInventory.size() >= MAX_RESOURCE_OUTPUT_ITEMS)
+            {
+                snapshot.outputInventoryComplete = false;
+                break;
+            }
+            Item* item = items[index].item;
+            if (item == NULL || !item->isValid())
+            {
+                snapshot.outputInventoryComplete = false;
+                continue;
+            }
+            NaturalResourceTargetSnapshot::OutputItem outputItem;
+            outputItem.name = item->getName();
+            outputItem.quantity = item->quantity;
+            outputItem.itemType = static_cast<int>(item->getItemType());
+            snapshot.outputInventory.push_back(outputItem);
+        }
+    }
+
+    // True only when Kenshi's accepted-operator set intersects the exact
+    // command recipients. A queued order or a selected character is not an
+    // operator and is intentionally unable to make this true.
+    bool HasSelectedResourceOperator(
+        Building* target,
+        const std::vector<std::string>& selectedCharacterIds)
+    {
+        if (target == NULL || !target->isValid() ||
+            selectedCharacterIds.empty())
+        {
+            return false;
+        }
+        UseableStuff* useable = target->getUseableStuff();
+        if (useable == NULL)
+            return false;
+        typedef std::set<hand, std::less<hand>,
+            Ogre::STLAllocator<hand, Ogre::GeneralAllocPolicy > > OperatorSet;
+        for (OperatorSet::const_iterator it =
+                 useable->currentOperators.begin();
+             it != useable->currentOperators.end();
+             ++it)
+        {
+            const std::string operatorId = StableEntityId(it->getCharacter());
+            if (!operatorId.empty() &&
+                std::find(
+                    selectedCharacterIds.begin(),
+                    selectedCharacterIds.end(),
+                    operatorId) != selectedCharacterIds.end())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+

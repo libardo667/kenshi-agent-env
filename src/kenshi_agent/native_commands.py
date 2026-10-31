@@ -45,6 +45,9 @@ NATIVE_CLOSE_INTERFACE_WIRE_COMMAND: Literal["close_active_interface"] = (
 NATIVE_CONFIRM_CHARACTER_EDITOR_WIRE_COMMAND: Literal["confirm_character_editor"] = (
     "confirm_character_editor"
 )
+NATIVE_ACTIVATE_UI_CONTROL_WIRE_COMMAND: Literal["activate_ui_control"] = (
+    "activate_ui_control"
+)
 NATIVE_DIALOGUE_OPTION_WIRE_COMMAND: Literal["select_dialogue_option"] = (
     "select_dialogue_option"
 )

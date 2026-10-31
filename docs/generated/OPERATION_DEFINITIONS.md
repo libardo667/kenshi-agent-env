@@ -12,13 +12,14 @@ Internal-only definitions are controller phases or runtime operations;
 they still bind through this registry but are not planner-visible offers.
 
 ```text
-definitions             26
-adapter operation kinds  26
-adapter routes           26
+definitions             27
+adapter operation kinds  27
+adapter routes           27
 adapters                 13
 ownership proof         PASS
 
 DEFINITIONS
+  activate_ui_control                 resources.activate_ui_control                           ActivateUIControlAction [native_and_composite]
   approach_dialogue_target            dialogue.approach_dialogue_target                       ApproachDialogueTargetAction [dialogue_targets]
   close_active_interface              resources.close_active_interface                        CloseActiveInterfaceAction [interface_exit]
   confirm_character_editor            resources.confirm_character_editor                      ConfirmCharacterEditorAction [character_editor]

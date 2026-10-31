@@ -94,6 +94,17 @@
   },
   "entries": [
     {
+      "operation_kind": "activate_ui_control",
+      "proof_status": "unit_proven",
+      "artifact_refs": ["tests/test_affordances.py"],
+      "evidence": [
+        "NativeUiTelemetry exports visible open-window buttons and checkboxes with enabled, selected, window, and section metadata",
+        "NativeCommandDispatch resolves the exact visible enabled MyGUI::Button by widget_name and invokes eventMouseButtonClick without desktop input",
+        "tests/test_affordances.py proves only enabled open-window controls are offered while planner_context projects both enabled and disabled open-window controls"
+      ],
+      "note": "Unit-proven across affordance enumeration, binding, planner projection, and native dispatch contract."
+    },
+    {
       "operation_kind": "approach_dialogue_target",
       "proof_status": "unproven",
       "evidence": [],

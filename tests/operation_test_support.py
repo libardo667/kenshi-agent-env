@@ -33,6 +33,7 @@ from kenshi_agent.world_state import WorldStateStore
 
 _EXACT_METHODS = frozenset(
     {
+        "activate_ui_control",
         "approach_dialogue_target",
         "close_active_interface",
         "confirm_character_editor",

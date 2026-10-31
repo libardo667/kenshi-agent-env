@@ -28,6 +28,8 @@ from pathlib import Path
 
 import pytest
 
+from kenshi_agent.tooling.native_provenance import read_native_plugin_source
+
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "kenshi_agent"
 NATIVE = (
     Path(__file__).resolve().parents[1]
@@ -194,7 +196,7 @@ def test_the_native_plugin_holds_no_selection_cardinality_exception() -> None:
     disagreeing authority - in the layer hardest to change.
     """
 
-    source = NATIVE.read_text(encoding="utf-8", errors="replace")
+    source = read_native_plugin_source(NATIVE)
     offenders = [
         line.strip()
         for line in source.splitlines()
@@ -291,7 +293,7 @@ def test_the_survey_has_a_complete_dispatch_route() -> None:
         / "GameplayCapabilities.json"
     ).read_text()
     assert "control.survey_local_resources" in manifest
-    native_source = NATIVE.read_text(encoding="utf-8", errors="replace")
+    native_source = read_native_plugin_source(NATIVE)
     assert '"survey_local_resources"' in native_source
     # 7. The reading is not terminal while Kenshi can still render the window
     #    on its next GUI update. Native monitoring closes the concrete widget

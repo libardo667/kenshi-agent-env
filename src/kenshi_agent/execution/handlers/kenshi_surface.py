@@ -26,6 +26,7 @@ from ...core.observation import Observation
 from ...core.operation import (
     GAME_SPEED_MULTIPLIER_BY_GEAR,
     Action,
+    ActivateUIControlAction,
     ConfirmCharacterEditorAction,
     ControlMode,
     KeyAction,
@@ -1740,6 +1741,35 @@ class KenshiControlSurface:
 
         if wire_command == native_commands.NATIVE_CLOSE_INTERFACE_WIRE_COMMAND:
             # Game-wide UI state; there is no world target to re-resolve.
+            return None
+        if wire_command == native_commands.NATIVE_ACTIVATE_UI_CONTROL_WIRE_COMMAND:
+            if not isinstance(action, ActivateUIControlAction):
+                return "Native UI control activation requires its typed operation."
+            controls = telemetry.ui.visible_controls or []
+            matches = [
+                control
+                for control in controls
+                if control.widget_name == action.widget_name
+                and control.role == "button"
+                and control.enabled
+                and bool(control.window)
+            ]
+            if len(matches) != 1:
+                return (
+                    "The exact offered UI control is no longer visible or "
+                    "enabled at issue time."
+                )
+            control = matches[0]
+            display_label = (
+                control.layout_widget_name
+                if control.label == control.widget_name and control.layout_widget_name
+                else control.label
+            )
+            if (
+                action.control_label is not None
+                and display_label != action.control_label
+            ):
+                return "The exact offered UI control caption changed before issue time."
             return None
         if wire_command == native_commands.NATIVE_CONFIRM_CHARACTER_EDITOR_WIRE_COMMAND:
             if not isinstance(action, ConfirmCharacterEditorAction):

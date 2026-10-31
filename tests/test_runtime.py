@@ -417,6 +417,103 @@ def test_telemetry_changes_name_nutrition_by_its_model_facing_meaning() -> None:
     assert not any(label.startswith("hunger") for label in labels)
 
 
+def test_telemetry_changes_report_building_exit_targeted_route_and_squadmate_state() -> None:
+    before = TelemetrySnapshot.model_validate(
+        {
+            "roster": [
+                {
+                    "id": "char-puhat",
+                    "name": "Puhat",
+                    "indoors": True,
+                    "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+                },
+                {
+                    "id": "char-swiff",
+                    "name": "Swiff",
+                    "indoors": True,
+                    "position": {"x": 20.0, "y": 0.0, "z": 0.0},
+                    "inventory": [],
+                },
+            ],
+            "primary_character_id": "char-puhat",
+            "selected_character_ids": ["char-puhat"],
+            "nearby_entities": [
+                {
+                    "id": "npc-hobbs",
+                    "name": "Hobbs",
+                    "kind": "character",
+                    "is_animal": False,
+                    "has_vendor_list": False,
+                    "is_squad_leader": False,
+                    "has_dialogue": True,
+                    "distance": 40.0,
+                }
+            ],
+        }
+    )
+    after = TelemetrySnapshot.model_validate(
+        {
+            "roster": [
+                {
+                    "id": "char-puhat",
+                    "name": "Puhat",
+                    "indoors": False,
+                    "position": {"x": 15.0, "y": 0.0, "z": 0.0},
+                },
+                {
+                    "id": "char-swiff",
+                    "name": "Swiff",
+                    "indoors": False,
+                    "position": {"x": 20.0, "y": 0.0, "z": 0.0},
+                    "inventory": [
+                        {
+                            "name": "Dried Gristle Flaps",
+                            "quantity": 1,
+                            "section": "main",
+                            "equipped": False,
+                        }
+                    ],
+                },
+            ],
+            "primary_character_id": "char-puhat",
+            "selected_character_ids": ["char-puhat"],
+            "nearby_entities": [
+                {
+                    "id": "npc-hobbs",
+                    "name": "Hobbs",
+                    "kind": "character",
+                    "is_animal": False,
+                    "has_vendor_list": False,
+                    "is_squad_leader": False,
+                    "has_dialogue": True,
+                    "distance": 25.0,
+                }
+            ],
+        }
+    )
+
+    untargeted = OutcomeRecorder._telemetry_changes(before, after)
+    assert "indoors: True -> False" in untargeted
+    assert "Swiff indoors: True -> False" in untargeted
+    assert "Swiff inventory items: 0 -> 1" in untargeted
+    assert not any(label.startswith("distance to Hobbs") for label in untargeted)
+
+    targeted_npc = OutcomeRecorder._telemetry_changes(
+        before,
+        after,
+        target_id="npc-hobbs",
+    )
+    assert "distance to Hobbs: 40.00 -> 25.00 (15.00 closer)" in targeted_npc
+
+    targeted_squadmate = OutcomeRecorder._telemetry_changes(
+        before,
+        after,
+        target_id="char-swiff",
+    )
+    assert "distance to Swiff: 20.00 -> 5.00 (15.00 closer)" in targeted_squadmate
+
+
+
 def test_a_recorded_outcome_remembers_the_game_session_it_happened_in(
     tmp_path: Path,
 ) -> None:

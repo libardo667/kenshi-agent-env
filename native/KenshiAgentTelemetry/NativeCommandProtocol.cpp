@@ -186,6 +186,7 @@ namespace KenshiAgentTelemetry
         return command == "shift_into_body" ||
                command == "close_active_interface" ||
                command == "confirm_character_editor" ||
+               command == "activate_ui_control" ||
                command == "select_dialogue_option" ||
                NativeCommandControlsTime(command) ||
                NativeCommandDrivesTitleScreen(command);
@@ -212,6 +213,7 @@ namespace KenshiAgentTelemetry
                // than as three hand-written whitelists.
                command == "perform_character_order" ||
                command == "select_dialogue_option" ||
+               command == "activate_ui_control" ||
                command == "produce_resource_output" ||
                // One inventory-model transfer between two open inventories,
                // wherever they came from. Capacity and the project's explicit

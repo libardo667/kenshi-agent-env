@@ -43,6 +43,24 @@ GENERATED_HEADER = (
 PROTOCOL_PATTERN = re.compile(
     r'const\s+char\s*\*\s*PROTOCOL_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"'
 )
+LOCAL_INL_INCLUDE_PATTERN = re.compile(
+    r'^[ \t]*#include\s+"(Native[A-Za-z0-9_]+\.inl)"[ \t]*\r?$',
+    re.MULTILINE,
+)
+
+
+def read_native_plugin_source(source: Path = SOURCE) -> str:
+    """Read the plug-in translation unit, expanding modular .inl sections."""
+
+    raw = source.read_text(encoding="utf-8", errors="replace")
+
+    def _expand(match: re.Match[str]) -> str:
+        included = source.parent / match.group(1)
+        if not included.exists():
+            return match.group(0)
+        return included.read_text(encoding="utf-8", errors="replace").rstrip("\r\n")
+
+    return LOCAL_INL_INCLUDE_PATTERN.sub(_expand, raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +98,7 @@ def _sha256(path: Path) -> str:
 def declared_protocol_version(source: Path = SOURCE) -> str:
     """The protocol the source says it speaks."""
 
-    match = PROTOCOL_PATTERN.search(source.read_text(encoding="utf-8", errors="replace"))
+    match = PROTOCOL_PATTERN.search(read_native_plugin_source(source))
     if match is None:
         raise ValueError(f"no PROTOCOL_VERSION declaration found in {source}")
     return match.group(1)
@@ -183,7 +201,9 @@ def assess_native_provenance(
 
     return NativeProvenance(
         declared_protocol=declared,
-        source_sha256=_sha256(source),
+        source_sha256=hashlib.sha256(
+            read_native_plugin_source(source).encode("utf-8")
+        ).hexdigest(),
         built_path=built,
         built_sha256=built_hash,
         installed_path=installed,

@@ -80,6 +80,7 @@
         "set_speed",
         "close_active_interface",
         "confirm_character_editor",
+        "activate_ui_control",
         "select_dialogue_option",
         "survey_local_resources"
       ],

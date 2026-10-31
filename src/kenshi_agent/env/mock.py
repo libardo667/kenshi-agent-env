@@ -243,6 +243,7 @@ class MockOperationPort:
     transfer_item = _record
     open_trade_window = _record
     close_active_interface = _record
+    activate_ui_control = _record
     confirm_character_editor = _record
     select_dialogue_option = _record
     select_squad_member_exact = _record

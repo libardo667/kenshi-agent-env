@@ -49,7 +49,7 @@ def test_manifest_has_exact_categories_sorted_rows_and_linkage() -> None:
     )
     assert all(row.semantic_effects for row in manifest.capabilities)
     assert Counter(row.kind for row in manifest.capabilities) == Counter(
-        action=26,
+        action=27,
         sensing=27,
         representation=13,
         memory=1,
@@ -57,7 +57,7 @@ def test_manifest_has_exact_categories_sorted_rows_and_linkage() -> None:
         recovery=1,
     )
     assert Counter(row.evidence_state for row in manifest.capabilities) == Counter(
-        proven=23,
+        proven=24,
         unproven=45,
         unsupported=1,
     )

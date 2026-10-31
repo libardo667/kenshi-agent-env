@@ -3,9 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from kenshi_agent.operation_definitions import NATIVE_WALK_DESTINATION_REACHED_RESULT
+from kenshi_agent.tooling.native_provenance import read_native_plugin_source
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_SOURCE = REPO_ROOT / "native" / "KenshiAgentTelemetry" / "KenshiAgentTelemetry.cpp"
+
+
+def _plugin_source() -> str:
+    return read_native_plugin_source(PLUGIN_SOURCE)
 PROTOCOL_SOURCE = (
     REPO_ROOT
     / "native"
@@ -24,14 +29,14 @@ PLUGIN_PROJECT = (
 
 
 def test_native_plugin_does_not_export_unvalidated_raw_getting_eaten_byte() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "character->isGettingEaten" not in source
     assert "getting-eaten state" in source
 
 
 def test_native_plugin_exports_nearby_character_and_ui_signals() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "getCharactersWithinSphere" in source
     assert "ShopTraderConstructorHook" in source
@@ -73,7 +78,7 @@ def test_native_plugin_exports_nearby_character_and_ui_signals() -> None:
 
 
 def test_native_modal_signal_includes_standalone_message_boxes() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "const bool modalMessageOpen = gui != NULL && gui->hasModalMessage();" in source
     assert "dialogueOpen || inventoryOpen || modalMessageOpen" in source
@@ -81,7 +86,7 @@ def test_native_modal_signal_includes_standalone_message_boxes() -> None:
 
 
 def test_native_plugin_uses_session_scoped_validated_handle_identity() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "identity_session_id" in source
     assert "CreateProcessGeneration()" in source
@@ -112,7 +117,7 @@ def test_native_plugin_uses_session_scoped_validated_handle_identity() -> None:
 
 
 def test_native_plugin_requires_causal_exact_target_command_requests() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "native_command.request.json" in source
     assert "ProcessNativeCommandRequest" in source
@@ -137,7 +142,7 @@ def test_native_plugin_requires_causal_exact_target_command_requests() -> None:
 
 
 def test_native_plugin_publishes_plural_records_and_keeps_clock_control_independent() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "PublishedNativeCommandRecord" not in source
     assert source.count("AppendNativeCommandRecords(json);") == 2
@@ -160,7 +165,7 @@ def test_native_plugin_publishes_plural_records_and_keeps_clock_control_independ
 
 
 def test_native_character_editor_confirmation_uses_exact_game_owned_control() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
     confirmation = source[
         source.index("if (isConfirmCharacterEditor)") : source.index(
             "if (isCloseActiveInterface)"
@@ -178,7 +183,7 @@ def test_native_character_editor_confirmation_uses_exact_game_owned_control() ->
 
 
 def test_native_trade_window_refuses_remote_or_nonprimary_pair_before_rendering() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
     trade = source[
         source.index("if (isTradeWindow)") : source.index("if (isTransfer)")
     ]
@@ -192,7 +197,7 @@ def test_native_trade_window_refuses_remote_or_nonprimary_pair_before_rendering(
 
 
 def test_native_plugin_exports_food_chain_authoritative_ui_and_time_sources() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "#include <kenshi/gui/ToolTip.h>" in source
     assert "getTimeStamp_inGameHours().getTotalMinutes()" in source
@@ -209,7 +214,7 @@ def test_native_plugin_exports_food_chain_authoritative_ui_and_time_sources() ->
 
 
 def test_native_plugin_exports_bounded_visible_semantic_ui_controls() -> None:
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "#include <mygui/MyGUI_Gui.h>" in source
     assert "#include <kenshi/gui/TitleScreen.h>" in source
@@ -280,7 +285,7 @@ def test_native_plugin_exports_bounded_visible_semantic_ui_controls() -> None:
 
 
 def test_native_sampler_recovers_from_transient_write_and_cpp_failures() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     writer = ATOMIC_WRITER_SOURCE.read_text(encoding="utf-8")
 
     assert "SamplingGuard samplingGuard(g_sampling);" in plugin
@@ -300,7 +305,7 @@ def test_native_approach_authorizes_any_valid_dialogue_target() -> None:
     approach action exists to remove.
     """
 
-    source = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    source = _plugin_source()
 
     assert "IsValidDialogueTarget" in source
     # The approach command and its continued-ownership check both use the
@@ -347,7 +352,7 @@ def test_request_key_allowlists_are_counted_not_restated() -> None:
 
 
 def test_targetless_direction_uses_the_shared_native_protocol_module() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     protocol = PROTOCOL_SOURCE.read_text(encoding="utf-8")
     project = PLUGIN_PROJECT.read_text(encoding="utf-8")
 
@@ -366,7 +371,7 @@ def test_targetless_direction_uses_the_shared_native_protocol_module() -> None:
 
 
 def test_parameterless_building_exit_resolves_a_native_outdoor_door_point() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     protocol = PROTOCOL_SOURCE.read_text(encoding="utf-8")
 
     # Parameterless commands are the ones the shared classifier recognises
@@ -383,7 +388,7 @@ def test_parameterless_building_exit_resolves_a_native_outdoor_door_point() -> N
 
 
 def test_native_movement_pause_timing_uses_the_shared_conformance_module() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     tests = (
         PLUGIN_SOURCE.parent / "NativeCommandProtocolTests.cpp"
     ).read_text(encoding="utf-8")
@@ -399,7 +404,7 @@ def test_native_movement_pause_timing_uses_the_shared_conformance_module() -> No
 
 
 def test_native_direction_completion_uses_the_shared_conformance_module() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     tests = (
         PLUGIN_SOURCE.parent / "NativeCommandProtocolTests.cpp"
     ).read_text(encoding="utf-8")
@@ -415,7 +420,7 @@ def test_native_direction_completion_uses_the_shared_conformance_module() -> Non
 
 
 def test_native_movement_stall_uses_the_shared_conformance_module() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     tests = (
         PLUGIN_SOURCE.parent / "NativeCommandProtocolTests.cpp"
     ).read_text(encoding="utf-8")
@@ -429,7 +434,7 @@ def test_native_movement_stall_uses_the_shared_conformance_module() -> None:
 
 
 def test_native_resource_production_releases_only_command_owned_work() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     tests = (
         PLUGIN_SOURCE.parent / "NativeCommandProtocolTests.cpp"
     ).read_text(encoding="utf-8")
@@ -448,7 +453,7 @@ def test_native_resource_production_releases_only_command_owned_work() -> None:
 
 
 def test_native_group_travel_requires_every_selected_member_at_each_leg() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     tests = (
         PLUGIN_SOURCE.parent / "NativeCommandProtocolTests.cpp"
     ).read_text(encoding="utf-8")
@@ -465,7 +470,7 @@ def test_native_group_travel_requires_every_selected_member_at_each_leg() -> Non
 
 
 def test_native_map_distance_uses_the_farthest_selected_member() -> None:
-    plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+    plugin = _plugin_source()
     collector = plugin.split("void CollectKnownMapDestinations", 1)[1].split(
         "TownBase* FindExactKnownMapDestination",
         1,

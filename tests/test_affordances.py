@@ -1252,3 +1252,114 @@ def test_adapter_declarations_guard_every_emitted_offer(
 
     with pytest.raises(RuntimeError, match="emitted undeclared operation"):
         offered_affordances(observation)
+
+
+def test_open_window_ui_controls_are_projected_and_authorable_when_enabled() -> None:
+    import json
+
+    from kenshi_agent.core.telemetry import NormalizedPointerBounds, VisibleUIControl
+    from kenshi_agent.planner_context import render_planner_payload
+
+    bounds = NormalizedPointerBounds(min_x=0.4, min_y=0.3, max_x=0.6, max_y=0.7)
+    observation = _observation(
+        capabilities=["ui.visible_controls", "control.close_active_interface"],
+        ui=UIState(
+            active_screen="message_box",
+            modal_open=True,
+            visible_controls=[
+                VisibleUIControl(
+                    label="Pay Bounty",
+                    role="text",
+                    bounds=bounds,
+                    widget_name="0,000,000,0A1,3DE,D10_CaptionTextBox",
+                    window="Pay Bounty",
+                ),
+                VisibleUIControl(
+                    label="0/1",
+                    role="text",
+                    bounds=bounds,
+                    widget_name="0,000,000,0A1,3DE,D10_CharacterCountTextBox",
+                    window="Pay Bounty",
+                ),
+                VisibleUIControl(
+                    label="Ruka",
+                    role="text",
+                    bounds=bounds,
+                    widget_name="0,000,000,0D5,3E1,230_NameTextBox",
+                    window="Pay Bounty",
+                    section="Ruka (c.2,000)",
+                ),
+                VisibleUIControl(
+                    label="0,000,000,0D5,3E1,230_CheckBox",
+                    role="button",
+                    bounds=bounds,
+                    widget_name="0,000,000,0D5,3E1,230_CheckBox",
+                    window="Pay Bounty",
+                    section="Ruka (c.2,000)",
+                    enabled=True,
+                    selected=False,
+                ),
+                VisibleUIControl(
+                    label="CONFIRM",
+                    role="button",
+                    bounds=bounds,
+                    widget_name="0,000,000,0A1,3DE,D10_ConfirmButton",
+                    window="Pay Bounty",
+                    enabled=False,
+                ),
+                VisibleUIControl(
+                    label="CANCEL",
+                    role="button",
+                    bounds=bounds,
+                    widget_name="0,000,000,0A1,3DE,D10_CancelButton",
+                    window="Pay Bounty",
+                    enabled=True,
+                ),
+            ],
+        ),
+    )
+
+    projected = json.loads(render_planner_payload(observation))
+    assert projected["telemetry"]["ui"]["visible_controls"] == []
+    assert projected["telemetry"]["ui"]["open_windows"] == [
+        {
+            "window": "Pay Bounty",
+            "texts": ["0/1", "Ruka (c.2,000): Ruka"],
+            "controls": [
+                {
+                    "control": "CheckBox",
+                    "section": "Ruka (c.2,000)",
+                    "enabled": True,
+                    "selected": False,
+                },
+                {
+                    "control": "ConfirmButton",
+                    "label": "CONFIRM",
+                    "enabled": False,
+                },
+                {
+                    "control": "CancelButton",
+                    "label": "CANCEL",
+                    "enabled": True,
+                },
+            ],
+        }
+    ]
+
+    offers = offered_affordances(observation)
+    ui_offers = [
+        offer
+        for offer in offers
+        if offer.operation_kind == "activate_ui_control"
+    ]
+    assert [offer.target.target_id for offer in ui_offers if offer.target] == [
+        "0,000,000,0D5,3E1,230_CheckBox",
+        "0,000,000,0A1,3DE,D10_CancelButton",
+    ]
+    assert "Ruka (c.2,000)" in ui_offers[0].description
+
+    bound_checkbox = bind_affordance(selection_for(ui_offers[0]), observation)
+    assert bound_checkbox.operation.kind == "activate_ui_control"
+    assert bound_checkbox.operation.widget_name == "0,000,000,0D5,3E1,230_CheckBox"
+    assert bound_checkbox.operation.window_name == "Pay Bounty"
+

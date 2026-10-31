@@ -245,7 +245,14 @@ def test_recipient_cardinality_is_never_decided_by_command_name() -> None:
         source = inspect.getsource(validator)
         assert "requires exactly one selected character" not in source
 
+    from kenshi_agent.tooling.native_provenance import read_native_plugin_source
+
     native = pathlib.Path(__file__).resolve().parents[1] / "native" / "KenshiAgentTelemetry"
     for name in ("NativeCommandProtocol.cpp", "KenshiAgentTelemetry.cpp"):
-        source = (native / name).read_text(encoding="utf-8", errors="replace")
+        path = native / name
+        source = (
+            read_native_plugin_source(path)
+            if name == "KenshiAgentTelemetry.cpp"
+            else path.read_text(encoding="utf-8", errors="replace")
+        )
         assert "allowsGroupSelection" not in source, name

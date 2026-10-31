@@ -14,6 +14,8 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .native_provenance import read_native_plugin_source
+
 ROOT = Path(__file__).resolve().parents[3]
 RESEARCH_ROOT = ROOT / "game_sources" / "research"
 REQUIRED_FILES = frozenset(
@@ -169,13 +171,12 @@ def _validate_repository_call_site(site: RepositoryCallSite) -> str | None:
     path = ROOT / site.path
     if not path.is_file():
         return f"call site path does not exist: {site.path}"
-    raw = path.read_bytes()
     # `source_sha256` identifies the exact source blob that was inspected when
     # the evidence package was authored. It is provenance, not a demand that
     # today's mutable checkout remain byte-identical forever. Current-source
     # continuity is instead proved by the stable enclosing-function and
     # contained-expression anchors below; line numbers remain informational.
-    source = raw.decode("utf-8")
+    source = read_native_plugin_source(path)
     function_index = source.find(site.enclosing_function)
     if function_index < 0:
         return (

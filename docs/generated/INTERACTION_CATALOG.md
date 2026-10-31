@@ -15,22 +15,23 @@ evidence appears only through the proof manifest, and unproven group cases
 remain unproven even when their intended contract is implemented.
 
 ```text
-operations               26
-planner-visible          26
+operations               27
+planner-visible          27
 internal-only             0
-native commands          19
-manifest entries         28
+native commands          20
+manifest entries         29
 coverage proof          PASS
 
 PROOF STATUS
   source_proven      9
-  unit_proven        1
+  unit_proven        2
   live_proven       11
   unproven           7
   withheld           0
 
 INTERACTION CONTRACT (resolved from the sole operation registry)
   operation                           kind               recipients          selection        milestone               proof
+  activate_ui_control                 global_ui          none                none             world_outcome_observed  unit_proven
   approach_dialogue_target            ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   close_active_interface              global_ui          none                none             world_outcome_observed  live_proven
   confirm_character_editor            global_ui          none                none             world_outcome_observed  unit_proven
@@ -63,6 +64,7 @@ INTERACTION CONTRACT (resolved from the sole operation registry)
 
 EXECUTION AND ROUTING
   operation                           exec               playback                 native cmd                 visibility
+  activate_ui_control                 atomic_handler     any                      activate_ui_control        native_and_composite
   approach_dialogue_target            monitored_option   running_for_progress     approach_confirmed_vendor  dialogue_targets
   close_active_interface              atomic_handler     any                      close_active_interface     interface_exit
   confirm_character_editor            atomic_handler     paused_transaction       confirm_character_editor   character_editor
@@ -91,6 +93,7 @@ EXECUTION AND ROUTING
   wait                                atomic_handler     running_for_progress     -                          runtime
 
 NATIVE COMMAND ROUTES
+  activate_ui_control          -> activate_ui_control
   approach_confirmed_vendor    -> approach_dialogue_target (vestigial name)
   close_active_interface       -> close_active_interface
   confirm_character_editor     -> confirm_character_editor

@@ -357,6 +357,20 @@ class ConfirmCharacterEditorAction(StrictModel):
     kind: Literal["confirm_character_editor"] = "confirm_character_editor"
 
 
+class ActivateUIControlAction(StrictModel):
+    """Invoke an exact visible enabled MyGUI button control in an open window.
+
+    Addresses the control by its MyGUI widget name and open window caption,
+    dispatching its exact native `eventMouseButtonClick` handler without
+    synthesizing OS cursor coordinates.
+    """
+
+    kind: Literal["activate_ui_control"] = "activate_ui_control"
+    widget_name: str = Field(min_length=1, max_length=200)
+    control_label: str = Field(default="", max_length=200)
+    window_name: str = Field(default="", max_length=200)
+
+
 class SelectDialogueOptionAction(StrictModel):
     """Choose one exact reply from the currently open conversation.
 
@@ -774,6 +788,7 @@ AtomicRuntimeOperation: TypeAlias = (
     | OpenTradeWindowAction
     | CloseActiveInterfaceAction
     | ConfirmCharacterEditorAction
+    | ActivateUIControlAction
     | SelectDialogueOptionAction
     | TransferItemAction
 )
@@ -818,6 +833,7 @@ SEMANTIC_ACTION_KINDS: frozenset[str] = frozenset(
         "open_trade_window",
         "close_active_interface",
         "confirm_character_editor",
+        "activate_ui_control",
         "select_dialogue_option",
         "transfer_item",
         "respond_to_immediate_threat",

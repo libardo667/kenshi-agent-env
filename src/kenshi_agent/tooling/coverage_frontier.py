@@ -32,6 +32,8 @@ from pathlib import Path
 
 from .context_action_parity import CONTEXT_ACTION_DECISIONS, WITNESSES_PATH, load_witnesses
 from .context_action_vocabulary import load_task_types
+from .native_provenance import SOURCE as NATIVE_PLUGIN_SOURCE
+from .native_provenance import read_native_plugin_source
 
 NATIVE_ROOT = Path(__file__).resolve().parents[3] / "native" / "KenshiAgentTelemetry"
 
@@ -103,7 +105,11 @@ class CoverageFrontier:
 
 
 def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    if not path.exists():
+        return ""
+    if path == NATIVE_PLUGIN_SOURCE:
+        return read_native_plugin_source(path)
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _hardcoded_surfaces() -> tuple[HardcodedSurface, ...]:
