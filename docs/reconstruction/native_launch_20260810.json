@@ -132,12 +132,12 @@
   ],
   "native_artifacts": {
     "pre_cutover": {
-      "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-launch\\pre-cutover\\KenshiAgentTelemetry.dll",
+      "path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-launch\\pre-cutover\\KenshiAgentTelemetry.dll",
       "sha256": "f68f63889ad29bcb63a267bdbd746f56f200357dda193e58fee608223fa68913",
       "size": 425472
     },
     "native_launch_final": {
-      "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-launch\\native-launch-final\\KenshiAgentTelemetry.dll",
+      "path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-launch\\native-launch-final\\KenshiAgentTelemetry.dll",
       "sha256": "c8e3da7572b2074db55c941acd1ff26bdc4d302a6b8c8f62bd20b10e9b55e083",
       "size": 430080
     },
@@ -147,7 +147,7 @@
       "size": 430080
     },
     "native_conformance_exe": {
-      "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
+      "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
       "sha256": "c0138500b6105beebda3e95eab920ba8495d707db272ae1ee69611aa9e7c3ab2",
       "size": 311808,
       "result": "Native protocol fixtures and semantics passed."

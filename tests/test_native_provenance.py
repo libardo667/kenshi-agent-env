@@ -12,6 +12,8 @@ checkout with no Kenshi installation.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 from kenshi_agent.tooling.native_provenance import (
@@ -118,3 +120,17 @@ def test_binary_strings_finds_embedded_text(tmp_path: Path) -> None:
     found = binary_strings(dll)
 
     assert "control.example_capability" in found
+
+
+def test_provenance_cli_requires_explicit_build_and_compares_paths(tmp_path: Path) -> None:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "check_native_provenance.py"
+    strings = [declared_protocol_version(), *sorted(_capabilities())]
+    installed = _fake_dll(tmp_path / "installed mod.dll", strings)
+    built = _fake_dll(tmp_path / "my build.dll", strings)
+    command = [sys.executable, str(script), "--installed", str(installed)]
+    missing = subprocess.run(command, capture_output=True, text=True)
+    assert missing.returncode == 2 and "--built" in missing.stderr
+    command.extend(["--built", str(built)])
+    subprocess.run(command, check=True)
+    _fake_dll(built, [*strings, "different build"])
+    assert subprocess.run(command).returncode == 1

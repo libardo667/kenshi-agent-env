@@ -28,20 +28,20 @@
   },
   "binary_identity": {
     "pre_change": {
-      "dll_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\pre-change\\KenshiAgentTelemetry.dll",
+      "dll_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\pre-change\\KenshiAgentTelemetry.dll",
       "dll_sha256": "033cf6e489816644f5310eb38d90ffc4e625e4812f8ed41d79aac05d58e4dfdd",
       "dll_size_bytes": 435712,
-      "pdb_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\pre-change\\KenshiAgentTelemetry.pdb",
+      "pdb_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\pre-change\\KenshiAgentTelemetry.pdb",
       "pdb_sha256": "9976a2e536e838ecc635ed2b29504b38fd9f686475530ab185c1c5ddaa2fd4d6",
       "pdb_size_bytes": 11127808
     },
     "live_candidate": {
-      "dll_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\replacement\\KenshiAgentTelemetry.dll",
+      "dll_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\replacement\\KenshiAgentTelemetry.dll",
       "installed_path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll",
       "dll_sha256": "76310e286fc4caf833ee865e0c68c01c25f4382cbbbc39db92e5640050b08f62",
       "dll_size_bytes": 436736,
       "built_preserved_installed_equal": true,
-      "pdb_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\replacement\\KenshiAgentTelemetry.pdb",
+      "pdb_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\replacement\\KenshiAgentTelemetry.pdb",
       "pdb_sha256": "9787a2082b3e1172902920e8750737a205be8aaca4f10a51b4c89034dcde1ff7",
       "pdb_size_bytes": 11127808,
       "native_conformance_exe_sha256": "3f15a37919e1223034c4e4783833d34286a0f803073d3411758da22f21406a97",
@@ -50,8 +50,8 @@
     },
     "commands": {
       "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_native.ps1",
-      "reinstall_live_candidate": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\replacement\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
-      "rollback_pre_change": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\pre-change\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
+      "reinstall_live_candidate": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\replacement\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
+      "rollback_pre_change": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-native-mining-local-trade\\pre-change\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
     }
   },
   "entities": {

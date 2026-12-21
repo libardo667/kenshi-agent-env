@@ -25,3 +25,4 @@ runs/*
 native/**/x64/
 native/**/Debug/
 native/**/Release/
+/.claude/settings.local.json

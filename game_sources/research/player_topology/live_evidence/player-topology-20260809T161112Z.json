@@ -11,7 +11,7 @@
     "protocol_version": "1.19.0",
     "binary_provenance": {
       "built_dll": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
         "sha256": "2dfee3ca27a3a2494b31386cff06e9db2ad02e38e7d3d6079fec0fb2234436bc",
         "size_bytes": 413696
       },
@@ -21,7 +21,7 @@
         "size_bytes": 413696
       },
       "native_conformance_exe": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
         "sha256": "90582667c5d94adb0eee26a44cd4ff97db10ef257ec3b5474d244fd827592dc6",
         "size_bytes": 280576,
         "result": "Native protocol fixtures and semantics passed."
@@ -220,7 +220,7 @@
       "source_path": "runs/dev-snapshots/20260809T161112.316592Z-topology-loaded-baseline",
       "manifest_evidence": "Hep and Paste existed in Nameless_0; both selected; Paste primary despite being second in roster order.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -248,7 +248,7 @@
       "source_path": "runs/dev-snapshots/20260809T161408.900557Z-topology-management-before-add",
       "manifest_evidence": "Observed SQUADS UI, one 2/20 row, and advertised ADD SQUAD control.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -276,7 +276,7 @@
       "source_path": "runs/dev-snapshots/20260809T161445.707262Z-topology-management-after-add",
       "manifest_evidence": "Later frame showed an empty Nameless_1 row; raw player topology still correctly exported one nonempty platoon.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -304,7 +304,7 @@
       "source_path": "runs/dev-snapshots/20260809T161552.058259Z-topology-multiplatoon-authored",
       "manifest_evidence": "Later engine state showed Hep in Nameless_0 and Paste in Nameless_1. It also contradicted the prior character-handle stability assumption and triggered the registry fix.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -332,7 +332,7 @@
       "source_path": "runs/dev-snapshots/20260809T162444.517008Z-topology-post-relaunch-loaded",
       "manifest_evidence": "The first quicksave restored two named platoons and membership across process restart.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -360,7 +360,7 @@
       "source_path": "runs/dev-snapshots/20260809T162520.232464Z-topology-after-tab-to-second",
       "manifest_evidence": "After Tab, active changed Nameless_0 to Nameless_1 while primary Paste and the complete two-character selection remained distinct.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -388,7 +388,7 @@
       "source_path": "runs/dev-snapshots/20260809T162552.297401Z-topology-after-select-hep",
       "manifest_evidence": "Later than native acknowledgement cmd-b906de94681f459db00b387c8c13c3eb: active Nameless_0, primary Hep, selected [Hep], selection complete.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -416,7 +416,7 @@
       "source_path": "runs/dev-snapshots/20260809T162635.081535Z-topology-identity-before-move",
       "manifest_evidence": "Pre-move Paste ID ended a990f200 and membership was Nameless_1.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -444,7 +444,7 @@
       "source_path": "runs/dev-snapshots/20260809T162714.701375Z-topology-identity-after-move-first",
       "manifest_evidence": "After moving Paste to Nameless_0, Paste retained the exact same full session-scoped ID ending a990f200.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -472,7 +472,7 @@
       "source_path": "runs/dev-snapshots/20260809T162812.785980Z-topology-identity-restored-second",
       "manifest_evidence": "After moving Paste back to Nameless_1, the same full session-scoped ID ending a990f200 remained.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -500,7 +500,7 @@
       "source_path": "runs/dev-snapshots/20260809T162915.781593Z-topology-final-after-tab",
       "manifest_evidence": "Final sequence Tab changed active Nameless_0 to Nameless_1 without changing primary Hep or selected [Hep].",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -528,7 +528,7 @@
       "source_path": "runs/dev-snapshots/20260809T162949.914050Z-topology-final-before-save",
       "manifest_evidence": "Later than acknowledgement cmd-89fd0b2b0c404ecbba3cd56f3580015d: active Nameless_1, primary Paste, selected [Paste], selection complete.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -556,7 +556,7 @@
       "source_path": "runs/dev-snapshots/20260809T163048.002989Z-topology-final-after-save",
       "manifest_evidence": "Post-save engine state paired with changed quicksave files.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -584,7 +584,7 @@
       "source_path": "runs/dev-snapshots/20260809T163123.691121Z-topology-final-mutated-before-load",
       "manifest_evidence": "Deliberate post-save mutation: active Nameless_0, primary Hep, selected [Hep], selection complete.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -612,7 +612,7 @@
       "source_path": "runs/dev-snapshots/20260809T163203.330907Z-topology-final-quickload-transition",
       "manifest_evidence": "F9 advanced identity session 2 to 3; both platoons and membership reappeared; primary and selected Paste were restored. Kenshi reset active to Nameless_0 rather than persisting saved Nameless_1.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -640,7 +640,7 @@
       "source_path": "runs/dev-snapshots/20260809T163316.354260Z-topology-final-disposition-paused",
       "manifest_evidence": "Sequence 1096: loaded, paused, modal_open false, active_command_id null, two complete platoons, primary Paste, selected [Paste].",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}

@@ -31,15 +31,15 @@
       "built_staged_installed_and_preserved_dll": {
         "size_bytes": 430080,
         "sha256": "aecc380c672eeeda9203227cbe483ac5313736e3d5a52d8d9e681b6075aa00c1",
-        "preserved_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\replacement-final\\KenshiAgentTelemetry.dll"
+        "preserved_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\replacement-final\\KenshiAgentTelemetry.dll"
       },
       "matching_pdb": {
         "size_bytes": 11127808,
         "sha256": "077052e0574f4d6bc885db0af878e08e7512acc74d4065b69b6aff12b7524545",
-        "preserved_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\replacement-final\\KenshiAgentTelemetry.pdb"
+        "preserved_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\replacement-final\\KenshiAgentTelemetry.pdb"
       },
       "native_conformance": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
         "size_bytes": 311808,
         "sha256": "0572c5eafb0801846a8db3fe5280f0158a478da6a33582ad560e12d224364daf",
         "result": "Native protocol fixtures and semantics passed."
@@ -209,9 +209,9 @@
   ],
   "artifact_commands": {
     "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_native.ps1",
-    "install_current_build": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
-    "reinstall_preserved_replacement": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\replacement-final\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
-    "rollback_pre_fix": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\pre-fix\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
+    "install_current_build": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
+    "reinstall_preserved_replacement": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\replacement-final\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
+    "rollback_pre_fix": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-prospecting-render-closure\\pre-fix\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
   },
   "final_disposition": {
     "live_result": "Passed. Kenshi's timed Prospecting lifecycle populated a real result record, native code captured the rows, closed the concrete widget, and restored pause before terminal resource_survey_published. A later native PLAYER_TALK_TO reached the exact Barman dialogue without a Prospecting overlay, and native close plus pause returned to a clean world screen.",

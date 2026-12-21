@@ -1,11 +1,14 @@
 # Kenshi Agent Environment
 
-A language model picks an action from a live game. Between that choice and
-execution, the target can move or disappear. The runtime checks the choice
-against fresh world state before sending it to the native Kenshi mod. It then
-records the receipt and what a later observation showed.
+Kenshi Agent Environment lets a language model choose actions in a live game.<br>
+It’s for engineers testing how agents act when the world changes between observation and execution.<br>
+With [uv](https://docs.astral.sh/uv/), run `uv run --frozen --extra dev pytest tests/test_action_evidence.py` without installing the game.
 
-Those are separate questions. Was the action accepted? Did the world change?
+A target can move or disappear while the model decides. The runtime rechecks
+the chosen action against fresh state before sending it to the native mod.
+Agents acting in the physical world face the same risk of acting on stale observations.
+
+The run log helps answer three questions. Was the action accepted? Did the world change?
 Does the log contain enough evidence to tell? You can exercise the reporting
 path [without installing the game](#inspect-one-run-without-the-game).
 
@@ -37,6 +40,16 @@ cannot certify live gameplay. See the [sample report](docs/generated/REPORTING_S
 
 The named runs below document behavior observed on their recorded builds.
 Recheck live integration on your own build before relying on it.
+In the published evidence, `%LOCALAPPDATA%` replaces personal Windows path
+prefixes, including those in recorded commands. Substitute your own paths
+before use. The capability manifest hashes the redacted copies where referenced.
+Recorded binary hashes are unchanged.
+
+To compare your own build with the installed mod, pass both DLL paths.
+
+```bash
+uv run --frozen python scripts/check_native_provenance.py --built "<build DLL>" --installed "<installed DLL>"
+```
 
 The model does not write key presses, screen coordinates, native commands, or retry
 loops. Gameplay actions offered to the model go through the native mod and do not use
@@ -130,10 +143,6 @@ raw hashes, and the excluded interrupted attempts.
 
 There are still important limits:
 
-- `controller_commands.commands` is plural at both producer and consumer. The
-  temporary one-record producer bridge carried a deletion deadline of
-  **2026-09-20** and was removed early on **2026-08-10**; the bounded retained
-  registry is now emitted directly.
 - Some group behavior is still unproven, including group dialogue participation,
   mixed-building exits, threat-response scope, and delayed map-travel continuation
   after changing selection.
@@ -142,8 +151,18 @@ There are still important limits:
 - `close_active_interface` is planner-visible when fresh telemetry proves a blocking
   Prospecting, dialogue, modal, inventory, stats, or management interface.
 
-The exact Protocol 2.0 ownership and retired producer bridge are recorded in the
+For command ownership and protocol history, see the
 [Protocol 2.0 world-model decision](docs/PROTOCOL_2_WORLD_MODEL_DECISION.md).
+
+## How it was built
+
+I’m Levi Banks. I designed the boundary between choosing an action and
+executing it, and decided what a run must show before I count an effect.
+Claude Code and Codex wrote most of the code. The agent discussions are
+private. The [integration record](https://github.com/libardo667/evogen/blob/main/docs/INTEGRATION_CHECKPOINT.md)
+records reviewer objections to the Kenshi adapter and how they were tested.
+`./dev verify-portable` checks the reporting logic. A live result still
+needs observations from the game.
 
 ## How a run works
 
