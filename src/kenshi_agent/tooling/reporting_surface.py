@@ -15,11 +15,15 @@ asserted here.
 
 from __future__ import annotations
 
+import argparse
 import json
+import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from .action_evidence import ActionEvidenceSummary, is_command_evidence, summarize_action_evidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,10 +47,10 @@ class PostMortemQuestion:
 # Ordered by how often the absence actually cost something.
 POST_MORTEM_QUESTIONS: tuple[PostMortemQuestion, ...] = (
     PostMortemQuestion(
-        question="What did the agent choose, and did it work?",
-        event_type="affordance_receipt",
-        probe="receipt.affordance",
-        why_it_matters="The minimum account of a run: every decision and its outcome.",
+        question="What outcomes were recorded for the issued commands?",
+        event_type="action_outcome",
+        probe="action",
+        why_it_matters="Command receipts need corresponding later outcome evidence.",
     ),
     PostMortemQuestion(
         question="Why did a chosen operation fail?",
@@ -156,6 +160,7 @@ class ReportingSurface:
     total_events: int
     event_counts: tuple[tuple[str, int], ...]
     coverage: tuple[QuestionCoverage, ...]
+    action_evidence: ActionEvidenceSummary = field(default_factory=ActionEvidenceSummary)
 
     @property
     def answered(self) -> int:
@@ -184,15 +189,18 @@ class ReportingSurface:
 
 
 def _events(path: Path) -> Iterable[dict[str, Any]]:
-    with path.open(encoding="utf-8", errors="replace") as handle:
-        for line in handle:
+    with path.open(encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
             line = line.strip()
             if not line:
                 continue
             try:
-                yield json.loads(line)
-            except ValueError:
-                continue
+                record = json.loads(line)
+            except ValueError as exc:
+                raise ValueError(f"Invalid event at line {number}") from exc
+            if not isinstance(record, dict) or not isinstance(record.get("event_type"), str):
+                raise ValueError(f"Expected an event object at line {number}")
+            yield record
 
 
 def assess_reporting_surface(bundle: Path) -> ReportingSurface:
@@ -203,19 +211,33 @@ def assess_reporting_surface(bundle: Path) -> ReportingSurface:
         question.probe: False for question in POST_MORTEM_QUESTIONS
     }
     total = 0
+    action_records = []
     for event in _events(bundle):
         total += 1
         name = str(event.get("event_type", "?"))
         counts[name] = counts.get(name, 0) + 1
+        if is_command_evidence(event):
+            action_records.append(event)
         payload = event.get("payload")
         if not isinstance(payload, dict):
             continue
         for question in POST_MORTEM_QUESTIONS:
             if question.event_type != name or probes_seen[question.probe]:
                 continue
+            if question.probe == "telemetry.controller_commands":
+                telemetry = payload.get("telemetry")
+                native = (
+                    telemetry.get("controller_commands") if isinstance(telemetry, dict) else None
+                )
+                if not isinstance(native, dict) or native.get("available") is False:
+                    continue
+                if native.get("available") is not True and not native.get("commands"):
+                    continue
             if resolve_probe(payload, question.probe):
                 probes_seen[question.probe] = True
 
+    action_evidence = summarize_action_evidence(action_records)
+    probes_seen["action"] = action_evidence.command_coverage_complete
     coverage = tuple(
         QuestionCoverage(
             question=question,
@@ -229,6 +251,7 @@ def assess_reporting_surface(bundle: Path) -> ReportingSurface:
         total_events=total,
         event_counts=tuple(sorted(counts.items())),
         coverage=coverage,
+        action_evidence=action_evidence,
     )
 
 
@@ -240,6 +263,22 @@ def render_reporting_surface(surface: ReportingSurface) -> list[str]:
         f"events                {surface.total_events:6d}",
         f"observation share     {surface.observation_share:6.1%}",
         f"questions answered    {surface.answered:3d} of {len(surface.coverage)}",
+        "",
+        "COMMAND OUTCOME EVIDENCE",
+        f"command receipts       {surface.action_evidence.command_receipts}",
+        f"command outcomes       {surface.action_evidence.command_outcomes}",
+        f"consistent pairs       {surface.action_evidence.consistent_pairs}",
+        f"only world events      {surface.action_evidence.commands_without_pairs}",
+        f"missing outcomes       {surface.action_evidence.missing_outcomes}",
+        f"orphan outcomes        {surface.action_evidence.orphan_outcomes}",
+        f"ambiguous commands     {surface.action_evidence.ambiguous_commands}",
+        f"incomplete pairs       {surface.action_evidence.incomplete_pairs}",
+        f"inconsistent pairs     {surface.action_evidence.inconsistent_pairs}",
+        f"uncorrelated receipts  {surface.action_evidence.uncorrelated_receipts}",
+        f"uncorrelated outcomes  {surface.action_evidence.uncorrelated_outcomes}",
+        f"recorded assessments   {surface.action_evidence.assessments}",
+        "controller verified    "
+        f"{surface.action_evidence.recorded_controller_verified_outcomes} (as logged)",
         "",
         "POST-MORTEM COVERAGE",
     ]
@@ -256,3 +295,32 @@ def render_reporting_surface(surface: ReportingSurface) -> list[str]:
             lines.append(f"  {entry.question.question}")
             lines.append(f"    {entry.question.why_it_matters}")
     return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Inspect a single raw run log offline.")
+    parser.add_argument("events", type=Path)
+    parser.add_argument("--json", action="store_true", help="Emit command counts only.")
+    parser.add_argument(
+        "--require-pairs", action="store_true",
+        help="Exit 1 unless command IDs have complete, consistent evidence.",
+    )
+    args = parser.parse_args(argv)
+    try:
+        report = assess_reporting_surface(args.events)
+    except (OSError, ValueError) as exc:
+        print(f"Cannot read run evidence: {exc}", file=sys.stderr)
+        return 2
+    evidence = report.action_evidence
+    if args.json:
+        from dataclasses import asdict
+
+        print(json.dumps({**asdict(evidence), "command_coverage_complete":
+                          evidence.command_coverage_complete}, sort_keys=True))
+    else:
+        print("\n".join(render_reporting_surface(report)))
+    return int(args.require_pairs and not evidence.command_coverage_complete)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

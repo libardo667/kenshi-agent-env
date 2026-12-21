@@ -1,11 +1,42 @@
 # Kenshi Agent Environment
 
-Kenshi Agent Environment lets a language model play a supervised game of Kenshi.
+A language model picks an action from a live game. Between that choice and
+execution, the target can move or disappear. The runtime checks the choice
+against fresh world state before sending it to the native Kenshi mod. It then
+records the receipt and what a later observation showed.
 
-A native mod reads the game state and performs gameplay actions. The Python runtime
-captures screenshots, builds a list of actions that are valid right now, asks the
-model to choose from that list, checks the choice against fresh game state, and
-records what happened.
+Those are separate questions. Was the action accepted? Did the world change?
+Does the log contain enough evidence to tell? You can exercise the reporting
+path [without installing the game](#inspect-one-run-without-the-game).
+
+## Inspect one run without the game
+
+A controller can acknowledge a command and advance the world clock while nothing
+changes for the agent. Compare the receipt with the later observation before
+drawing conclusions about the action. The portable checks use the real mock
+runner and remove, duplicate, contradict and reorder events in temporary logs.
+
+```bash
+uv run --frozen --extra dev pytest tests/test_action_evidence.py
+uv run --frozen python -m kenshi_agent.tooling.reporting_surface tests/fixtures/run_bundles/live_reporting_surface/events.jsonl
+```
+
+The included live-run excerpt contains one matching pair. It records a change
+without claiming controller verification. Substitute a run’s own `events.jsonl`
+to investigate it.
+
+Append `--json --require-pairs` for aggregate command counts and an exit status.
+Zero means every command ID in this log has one consistent receipt and later
+outcome. One indicates missing, ambiguous or incomplete evidence, including
+an empty set of commands. Two indicates an unreadable or malformed event stream.
+Events without a command ID, including runtime-only stops, have separate counts.
+A `no_op` can be a consistent pair. This checks recorded observations and
+cannot certify live gameplay. See the [sample report](docs/generated/REPORTING_SURFACE.md).
+
+## Live operation and recorded evidence
+
+The named runs below document behavior observed on their recorded builds.
+Recheck live integration on your own build before relying on it.
 
 The model does not write key presses, screen coordinates, native commands, or retry
 loops. Gameplay actions offered to the model go through the native mod and do not use
@@ -18,8 +49,6 @@ the native side cannot be trusted to stop itself.
 
 This is experimental software for supervised runs with disposable saves. It is not
 a general-purpose Kenshi bot.
-
-## What works today
 
 The current action set covers:
 

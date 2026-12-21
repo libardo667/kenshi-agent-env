@@ -7,6 +7,8 @@ from pathlib import Path
 from statistics import fmean, median
 from typing import TypedDict
 
+from ..action_evidence import ActionEvidenceSummary, is_command_evidence, summarize_action_evidence
+
 
 class _MetricValues(TypedDict):
     control_mode: str | None
@@ -218,6 +220,7 @@ class LogMetrics:
     native_command_completion_percentage: float | None = None
     safety_cleanup_success_percentage: float | None = None
     option_success_percentage: float | None = None
+    action_evidence: ActionEvidenceSummary = field(default_factory=ActionEvidenceSummary)
 
 
 def _json_lines(path: Path) -> list[str]:
@@ -343,9 +346,12 @@ def evaluate_log(path: Path) -> LogMetrics:
         "steps_completed": None,
         "stop_reason": None,
     }
+    action_records = []
     for line in _json_lines(path):
         record = json.loads(line)
         event_type = record.get("event_type")
+        if is_command_evidence(record):
+            action_records.append(record)
         payload = record.get("payload") or {}
         if event_type == "run_started":
             control_mode = payload.get("control_mode")
@@ -679,6 +685,7 @@ def evaluate_log(path: Path) -> LogMetrics:
     option_success_percentage = (
         100.0 * values["options_succeeded"] / terminal_options if terminal_options else None
     )
+    action_evidence = summarize_action_evidence(action_records)
     planner_latencies = strategic_planner_latencies or decision_planner_latencies
     if not planner_latencies:
         return LogMetrics(
@@ -699,6 +706,7 @@ def evaluate_log(path: Path) -> LogMetrics:
             native_command_completion_percentage=(native_completion_percentage),
             safety_cleanup_success_percentage=safety_cleanup_success_percentage,
             option_success_percentage=option_success_percentage,
+            action_evidence=action_evidence,
         )
     ordered = sorted(planner_latencies)
     p95_index = max(0, ceil(len(ordered) * 0.95) - 1)
@@ -723,6 +731,7 @@ def evaluate_log(path: Path) -> LogMetrics:
         native_command_completion_percentage=native_completion_percentage,
         safety_cleanup_success_percentage=safety_cleanup_success_percentage,
         option_success_percentage=option_success_percentage,
+        action_evidence=action_evidence,
     )
 
 
