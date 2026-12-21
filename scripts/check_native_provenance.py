@@ -12,9 +12,6 @@ from kenshi_agent.tooling.native_provenance import (
     render_native_provenance,
 )
 
-DEFAULT_BUILT = Path(
-    "/mnt/c/Users/levib/AppData/Local/KenshiAgent/build/native/bin/KenshiAgentTelemetry.dll"
-)
 DEFAULT_INSTALLED = Path(
     "/mnt/c/Program Files (x86)/Steam/steamapps/common/Kenshi/mods/"
     "KenshiAgentTelemetry/KenshiAgentTelemetry.dll"
@@ -22,7 +19,7 @@ DEFAULT_INSTALLED = Path(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--built", type=Path, default=DEFAULT_BUILT)
+    parser.add_argument("--built", type=Path, required=True, help="Path to the built DLL")
     parser.add_argument("--installed", type=Path, default=DEFAULT_INSTALLED)
     args = parser.parse_args()
 

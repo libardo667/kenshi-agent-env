@@ -159,7 +159,7 @@
     ],
     "note": "A git tag alone does not restore a working system from Slice 2 onward. Rolling Python back without reinstalling the matching plug-in leaves a version mismatch across the telemetry boundary. The work is ordinary, not blocked.",
     "archive": {
-      "path": "C:/Users/levib/AppData/Local/KenshiAgent/backups/native/20260805-pre-coverage-probe/KenshiAgentTelemetry.dll",
+      "path": "%LOCALAPPDATA%/KenshiAgent/backups/native/20260805-pre-coverage-probe/KenshiAgentTelemetry.dll",
       "sha256": "9cec38fafd0906a47651773af95112a613ef1673ab5550d54ffd973503c11f0e",
       "verified_after_copy": true,
       "restore": "Copy back over the mods/KenshiAgentTelemetry path above; no other file changes."

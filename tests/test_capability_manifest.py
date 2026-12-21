@@ -208,6 +208,17 @@ def test_native_header_projection_is_byte_stable(tmp_path: Path) -> None:
     fresh = export_gameplay_capabilities_header(CAPABILITY_MANIFEST, tmp_path)
     committed = ROOT / "native" / "KenshiAgentTelemetry" / "GameplayCapabilities.generated.h"
     assert fresh.read_bytes() == committed.read_bytes()
+
+
+def test_native_header_matches_historical_projection() -> None:
+    shallow = subprocess.check_output(
+        ["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT, text=True
+    ).strip()
+    if shallow == "true" and subprocess.run(
+        ["git", "cat-file", "-e", G13_PARENT_COMMIT], cwd=ROOT, capture_output=True
+    ).returncode:
+        pytest.skip("Shallow clone lacks the G13 baseline. Fetch full history for this comparison.")
+    committed = ROOT / "native" / "KenshiAgentTelemetry" / "GameplayCapabilities.generated.h"
     parent = subprocess.run(
         ["git", "show", f"{G13_PARENT_COMMIT}:native/KenshiAgentTelemetry/GameplayCapabilities.generated.h"],
         cwd=ROOT, capture_output=True, check=True,
