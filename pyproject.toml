@@ -22,7 +22,7 @@ dev = [
   "openai>=2.0,<3",
   "pytest>=8,<10",
   "ruff>=0.9,<1",
-  "mypy>=1.14,<2",
+  "mypy>=1.14,<3",
   "types-PyYAML>=6,<7",
 ]
 evogen = [
