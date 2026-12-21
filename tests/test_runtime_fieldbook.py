@@ -10,7 +10,7 @@ from typing import Any
 from operation_test_support import one_step_plan, operation_port
 
 from kenshi_agent.campaign import CampaignScope, CampaignScopeOrigin
-from kenshi_agent.config import MockConfig, SafetyConfig
+from kenshi_agent.config import MockConfig, PlanningConfig, SafetyConfig
 from kenshi_agent.core.continuity import (
     AppendFieldbookEntryOperation,
     CreateFieldbookProjectOperation,
@@ -53,6 +53,10 @@ def runtime_for(
         environment=environment,
         operation_port=operation_port(environment),
         planner=planner,
+        # This fixture indexes calls by completed fieldbook operations. An
+        # unrelated pump revision can correctly reject a plan between those calls.
+        # test_continuous_runtime exercises that stale-plan rejection separately.
+        planning_config=PlanningConfig(observation_pump_enabled=False),
         policy=OperationPolicy(
             SafetyConfig(
                 allow_action_kinds=[

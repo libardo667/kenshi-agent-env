@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from kenshi_agent.tooling.action_evidence import ActionEvidenceSummary
 from kenshi_agent.tooling.evals import (
     LogMetrics,
     PlanLifecycle,
@@ -741,6 +742,11 @@ def test_evaluate_log_conserves_every_recognized_event_into_exact_metrics(
         native_command_completion_percentage=50.0,
         safety_cleanup_success_percentage=50.0,
         option_success_percentage=25.0,
+        action_evidence=ActionEvidenceSummary(
+            command_receipts=2,
+            uncorrelated_receipts=1,
+            missing_outcomes=2,
+        ),
     )
 
 
