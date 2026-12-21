@@ -79,9 +79,9 @@ The current action set covers:
 - reading a local resource survey;
 - pausing, restoring normal game speed, operation-gated stationary acceleration,
   bounded observation waits, and stopping a run;
-- electively shifting into an eligible nearby body; the operation is authorable
-  with an empty roster, while live end-to-end recovery after true total party
-  loss remains unproven; and
+- switching the player's control to an eligible nearby character by choice
+  (the "body shift" operation); this can be planned even when the squad is empty, but
+  recovering live after losing the whole squad has not been shown end to end; and
 - using campaign memory, the fieldbook, and the read-only strategy advisor.
 
 The current 2.0 telemetry contract separately exports the complete player
