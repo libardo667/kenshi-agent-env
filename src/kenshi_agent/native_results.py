@@ -22,9 +22,9 @@ _MEANINGS: dict[str, str] = {
         "set up."
     ),
     "item_partly_transferred": (
-        "Only some of them fitted. The rest stayed where they were, and the "
-        "receiving inventory has no space for more until something is moved out. "
-        "Somebody else may have room."
+        "Only some of them moved. The rest stayed where they were, most likely "
+        "because the receiving inventory has no space for more until something is "
+        "moved out. Somebody else may have room."
     ),
     "not_that_many": (
         "There are fewer of these goods there than were asked for, so nothing "

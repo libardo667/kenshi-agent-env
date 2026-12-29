@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <string>
 
 namespace KenshiAgentTelemetry
 {
@@ -117,14 +118,15 @@ namespace KenshiAgentTelemetry
         return move;
     }
 
-    // What makes two items interchangeable to whoever is trading them: the same
-    // kind at the same prices. A worse-made sword of the same kind is not.
-    template <class DataT>
+    // What makes two items interchangeable to whoever is trading them: exactly
+    // the facts the agent is shown. A choice of "two of these" must never bring
+    // something that is listed under another name or price.
     struct Goods
     {
         template <class ItemT>
         explicit Goods(const ItemT& item)
-            : data(item.getGameData()),
+            : name(item.getName()),
+              type(static_cast<int>(item.getItemType())),
               sellValue(item.getValueSingle(true)),
               baseValue(item.getValueSingle(false))
         {
@@ -133,19 +135,21 @@ namespace KenshiAgentTelemetry
         template <class ItemT>
         bool Include(const ItemT* item) const
         {
-            return item != NULL && item->quantity > 0 &&
-                item->getGameData() == data &&
+            return item != NULL && item->isValid() && item->quantity > 0 &&
+                static_cast<int>(item->getItemType()) == type &&
                 item->getValueSingle(true) == sellValue &&
-                item->getValueSingle(false) == baseValue;
+                item->getValueSingle(false) == baseValue &&
+                item->getName() == name;
         }
 
-        DataT* data;
+        std::string name;
+        int type;
         int sellValue;
         int baseValue;
     };
 
-    template <class SectionT, class DataT>
-    int CountGoods(const SectionT& section, const Goods<DataT>& goods)
+    template <class SectionT>
+    int CountGoods(const SectionT& section, const Goods& goods)
     {
         int count = 0;
         for (size_t index = 0; index < section.getItems().size(); ++index)
@@ -156,6 +160,19 @@ namespace KenshiAgentTelemetry
         return count;
     }
 
+    template <class ItemT, class SectionT>
+    ItemT* FindGoods(const SectionT* section, const Goods& goods)
+    {
+        if (section == NULL)
+            return NULL;
+        for (size_t index = 0; index < section->getItems().size(); ++index)
+        {
+            if (goods.Include(section->getItems()[index].item))
+                return section->getItems()[index].item;
+        }
+        return NULL;
+    }
+
     // Move `quantity` of the same goods out of one section, starting with the
     // slot that was named.
     //
@@ -164,14 +181,15 @@ namespace KenshiAgentTelemetry
     // the agent that had to make them sold one and forgot the rest.
     //
     // An item belongs to the destination once it has moved, or no longer exists
-    // because it joined a stack there, so the next one is looked up afresh.
-    template <class InventoryT, class SectionT, class ItemT, class DataT>
+    // because it joined a stack there. So the next one is looked up afresh, and
+    // so is the section, in case the inventory was rebuilt around the change.
+    template <class InventoryT, class ItemT>
     ItemMove MoveGoods(
         InventoryT& source,
         InventoryT& destination,
-        const SectionT& section,
+        const std::string& sectionName,
         ItemT* named,
-        const Goods<DataT>& goods,
+        const Goods& goods,
         int quantity)
     {
         ItemMove total;
@@ -183,7 +201,7 @@ namespace KenshiAgentTelemetry
                 source,
                 destination,
                 item,
-                goods.data,
+                item->getGameData(),
                 wanted < item->quantity ? wanted : item->quantity);
             total.arrived += move.arrived;
             if (std::strcmp(move.result, "item_transferred") != 0)
@@ -195,14 +213,7 @@ namespace KenshiAgentTelemetry
                     : move.result;
                 return total;
             }
-            item = NULL;
-            for (size_t index = 0;
-                 item == NULL && index < section.getItems().size();
-                 ++index)
-            {
-                if (goods.Include(section.getItems()[index].item))
-                    item = section.getItems()[index].item;
-            }
+            item = FindGoods<ItemT>(source.getSection(sectionName), goods);
         }
         total.result = total.arrived == quantity
             ? "item_transferred"

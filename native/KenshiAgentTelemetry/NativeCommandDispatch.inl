@@ -1847,8 +1847,9 @@
             // operation this replaces already knew that a click receipt is
             // never enough.
             // Read before anything moves, for the price and the proof.
-            const KenshiAgentTelemetry::Goods<GameData> goods(*item);
-            if (goods.data == NULL)
+            const KenshiAgentTelemetry::Goods goods(*item);
+            GameData* const itemKind = item->getGameData();
+            if (itemKind == NULL)
             {
                 RejectNativeCommand(request, "item_kind_unknown");
                 return;
@@ -1969,7 +1970,7 @@
                     return;
                 }
             }
-            if (!destinationInventory->hasRoomForItem(goods.data))
+            if (!destinationInventory->hasRoomForItem(itemKind))
             {
                 RejectNativeCommand(request, "no_room");
                 return;
@@ -1978,7 +1979,7 @@
                 KenshiAgentTelemetry::MoveGoods(
                     *sourceInventory,
                     *destinationInventory,
-                    *section,
+                    request.sectionName,
                     item,
                     goods,
                     request.quantity);

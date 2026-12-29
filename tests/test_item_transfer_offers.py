@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from kenshi_agent.affordance_sources import _item_transfer_offers
 from kenshi_agent.affordances import (
     AffordanceChoiceError,
     AffordanceSelection,
@@ -36,6 +37,7 @@ from kenshi_agent.core.telemetry import (
     TelemetrySnapshot,
     UIState,
     Vec3,
+    WorldTarget,
 )
 from kenshi_agent.core.transport import NativeCommandRequest
 from kenshi_agent.core.world import WorldStateRevision
@@ -348,6 +350,45 @@ def test_an_open_shop_says_what_each_costs_and_what_the_payer_has() -> None:
     # Nobody pays for what is handed over or looted.
     for trader in (None, "Somebody Else"):
         assert not any("cats" in text for text in described(trader).values())
+
+
+@pytest.mark.parametrize("deposit", [False, True])
+def test_only_a_deposit_is_free_beside_an_open_shop(deposit: bool) -> None:
+    """The mod prices an owner who is not a person, unless it is a deposit."""
+
+    container = _inventory(
+        "entity-container",
+        "Container",
+        player_owned=False,
+        sections=_carried(_priced("Raw Iron", 0, quantity=1, sells_for=95, costs=380)),
+    ).model_copy(update={"owner_kind": "building"})
+    observation = _observation([_miner(), container])
+    assert observation.telemetry is not None
+    telemetry = observation.telemetry.model_copy(
+        update={
+            "ui": observation.telemetry.ui.model_copy(
+                update={"shop_trader_name": "Barman"}
+            ),
+            "world_targets": [
+                WorldTarget.model_construct(
+                    id="entity-container", kind="natural_resource", name="Iron Resource"
+                )
+            ]
+            if deposit
+            else [],
+        }
+    )
+
+    described = [
+        offer.description
+        for offer in _item_transfer_offers(
+            observation.model_copy(update={"telemetry": telemetry})
+        )
+        if offer.operation_arguments["source_owner_id"] == "entity-container"
+    ]
+
+    assert len(described) == 1
+    assert ("'Fish' pays 380 cats" in described[0]) is not deposit
 
 
 def test_affordance_set_keeps_transfer_mechanics_private() -> None:

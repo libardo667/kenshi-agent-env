@@ -444,9 +444,13 @@ namespace
     struct FakeItem
     {
         explicit FakeItem(int count, int value = 100)
-            : quantity(count), price(value), kind(&FAKE_KIND)
+            : quantity(count), price(value), type(1), name("Raw Iron"),
+              kind(&FAKE_KIND)
         {
         }
+        bool isValid() const { return true; }
+        std::string getName() const { return name; }
+        int getItemType() const { return type; }
         const int* getGameData() const { return kind; }
         int getValueSingle(bool isPlayer) const
         {
@@ -454,6 +458,8 @@ namespace
         }
         int quantity;
         int price;
+        int type;
+        std::string name;
         const int* kind;
     };
 
@@ -512,6 +518,11 @@ namespace
             item->quantity -= howMany;
             taken.quantity = howMany;
             return returnCopyIfSomeLeft ? &taken : NULL;
+        }
+
+        FakeSection* getSection(const std::string& name)
+        {
+            return name == "pack" ? &pack : NULL;
         }
 
         bool tryAddItem(FakeItem* item, int quantity)
@@ -743,6 +754,7 @@ namespace
     int TestGoodsAreGatheredFromEverySlotThatHoldsThem()
     {
         using namespace KenshiAgentTelemetry;
+        for (int differs = 0; differs < 3; ++differs)
         for (int first = 0; first <= 2; ++first)
         for (int second = 1; second <= 2; ++second)
         for (int third = 0; third <= 2; ++third)
@@ -751,22 +763,28 @@ namespace
         {
             FakeInventory source(first, 20);
             FakeInventory destination(1, 1 + space);
-            // The same kind at another price lies between them.
-            FakeItem worse(3, 60);
+            // Between them lies one thing that differs in a single fact.
+            FakeItem other(3);
+            if (differs == 0)
+                other.price = 60;
+            else if (differs == 1)
+                other.name = "Iron Plates";
+            else
+                other.type = 2;
             FakeItem named(second);
             FakeItem last(third);
-            FakeItem* const others[] = { &worse, &named, &last };
+            FakeItem* const others[] = { &other, &named, &last };
             for (int slot = 0; slot < 3; ++slot)
             {
                 FakeSection::SectionItem entry;
                 entry.item = others[slot];
                 source.pack.items.push_back(entry);
             }
-            const Goods<const int> goods(named);
+            const Goods goods(named);
             if (CountGoods(source.pack, goods) != first + second + third)
                 return Fail("goods in several slots were not counted together");
             const ItemMove move = MoveGoods(
-                source, destination, source.pack, &named, goods, asked);
+                source, destination, "pack", &named, goods, asked);
             const int expected = asked < space ? asked : space;
             const char* result = expected == asked
                 ? "item_transferred"
@@ -781,7 +799,7 @@ namespace
             if (move.arrived != expected ||
                 destination.stack.quantity != 1 + expected ||
                 left != first + second + third - expected ||
-                worse.quantity != 3 || source.dropped != 0 || !namedFirst ||
+                other.quantity != 3 || source.dropped != 0 || !namedFirst ||
                 std::string(move.result) != result)
             {
                 std::ostringstream detail;
@@ -794,6 +812,21 @@ namespace
             }
         }
 
+        // What reads the same is the same, also when Kenshi keeps two records
+        // of it: the agent sees one choice of two, and must get two.
+        {
+            FakeInventory shop(1, 20);
+            FakeInventory buyer(0, 20);
+            FakeItem twin(1);
+            twin.kind = &OTHER_FAKE_KIND;
+            FakeSection::SectionItem entry;
+            entry.item = &twin;
+            shop.pack.items.push_back(entry);
+            const Goods goods(shop.stack);
+            if (CountGoods(shop.pack, goods) != 2)
+                return Fail("goods that read the same were counted apart");
+        }
+
         // Counts that do not add up are never called a partial success.
         FakeInventory source(1, 20);
         FakeInventory destination(0, 20);
@@ -803,8 +836,8 @@ namespace
         entry.item = &named;
         source.pack.items.push_back(entry);
         if (std::string(MoveGoods(
-                source, destination, source.pack, &named,
-                Goods<const int>(named), 2).result) != "item_count_changed")
+                source, destination, "pack", &named,
+                Goods(named), 2).result) != "item_count_changed")
         {
             return Fail("invented goods passed as a transfer");
         }

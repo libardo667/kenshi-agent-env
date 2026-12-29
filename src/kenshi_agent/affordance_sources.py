@@ -42,7 +42,6 @@ from .core.telemetry import (
     OpenInventory,
     TaskEntry,
     TelemetrySnapshot,
-    UIState,
     WorldTarget,
     inventory_owner_distance_from_primary,
     inventory_owner_is_within_trade_authoring_distance,
@@ -1212,17 +1211,28 @@ def _different_goods(section: InventorySectionView) -> list[InventorySlotItem]:
 
 
 def _shop_price(
-    ui: UIState,
+    telemetry: TelemetrySnapshot,
     source: OpenInventory,
     destination: OpenInventory,
     item: InventorySlotItem,
 ) -> str:
-    """What an open shop charges or pays for one, and what the payer has."""
+    """What the mod charges or pays for one, and what the payer has.
 
-    if source.player_owned == destination.player_owned:
+    While a shop is open the mod prices whatever passes between the squad and
+    the shopkeeper, or an owner who is not a person, unless that is a deposit.
+    """
+
+    trader = telemetry.ui.shop_trader_name
+    if trader is None or source.player_owned == destination.player_owned:
         return ""
-    keeper = destination if source.player_owned else source
-    if keeper.owner_kind != "character" or keeper.owner_name != ui.shop_trader_name:
+    other = destination if source.player_owned else source
+    if other.owner_kind == "character":
+        if other.owner_name != trader:
+            return ""
+    elif any(
+        target.id == other.owner_id and target.kind == "natural_resource"
+        for target in telemetry.world_targets
+    ):
         return ""
     price = item.item_sell_value if source.player_owned else item.item_base_value
     return (
@@ -1313,7 +1323,7 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                             f"{source.owner_name!r} "
                             f"({'worn, ' if section.equipped else ''}in "
                             f"{section.name!r}) to {destination.owner_name!r}."
-                            + _shop_price(telemetry.ui, source, destination, item)
+                            + _shop_price(telemetry, source, destination, item)
                         ),
                         operation_kind="transfer_item",
                         target=AffordanceTarget(
