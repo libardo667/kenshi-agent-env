@@ -1235,6 +1235,127 @@
         json << "}";
     }
 
+    const char* MachineFunctionName(BuildingFunction function)
+    {
+        switch (function)
+        {
+        case BF_ANY: return "any";
+        case BF_MINE: return "mine";
+        case BF_MINE_NATURAL: return "natural_mine";
+        case BF_RESOURCE_STORAGE: return "resource_storage";
+        case BF_RESEARCH: return "research";
+        case BF_REFINERY: return "refinery";
+        case BF_GENERATOR: return "generator";
+        case BF_BED: return "bed";
+        case BF_TRAINING: return "training";
+        case BF_CAGE: return "cage";
+        case BF_SHOP: return "shop";
+        case BF_CRAFTING: return "crafting";
+        case BF_CORPSE_DISPOSAL: return "corpse_disposal";
+        case BF_TURRET: return "turret";
+        case BF_GENERAL_STORAGE: return "general_storage";
+        case BF_ITEM_FURNACE: return "item_furnace";
+        case BF_LIGHT: return "light";
+        case BF_TABLE: return "table";
+        case BF_CHAIR: return "chair";
+        case BF_BATTERY: return "battery";
+        case BF_THRONE: return "throne";
+        case BF_SKELETON_BED: return "skeleton_bed";
+        case BF_RAIN_COLLECTOR: return "rain_collector";
+        case BF_STEERING: return "steering";
+        case BF_ENGINE: return "engine";
+        case BF_LIQUID_TANK: return "liquid_tank";
+        default: return "other";
+        }
+    }
+
+    // Copy what Kenshi's own panel says about one machine.
+    //
+    // `getUseableStuff` and `getProductionBuilding` are the engine's typed
+    // views of a building and answer NULL for anything else, so nothing here
+    // casts a building to a class it might not be.
+    void PopulateMachine(
+        Building* building,
+        KenshiAgentTelemetry::MachineSnapshot& machine)
+    {
+        machine = KenshiAgentTelemetry::MachineSnapshot();
+        if (building == NULL || !building->isValid())
+            return;
+        UseableStuff* useable = building->getUseableStuff();
+        if (useable == NULL)
+            return;
+        machine.present = true;
+        machine.function = MachineFunctionName(building->getSpecialFunction());
+        machine.needsOperating = useable->needsOperating;
+        machine.needsWorkNow = !useable->dontNeedWorkRightNow();
+        machine.operatorCapacity = std::max(0, useable->numOperatorsMax);
+        machine.currentOperatorsComplete = true;
+        typedef std::set<hand, std::less<hand>,
+            Ogre::STLAllocator<hand, Ogre::GeneralAllocPolicy > > OperatorSet;
+        for (OperatorSet::const_iterator it =
+                 useable->currentOperators.begin();
+             it != useable->currentOperators.end();
+             ++it)
+        {
+            const std::string operatorId = StableEntityId(it->getCharacter());
+            if (operatorId.empty())
+                machine.currentOperatorsComplete = false;
+            else
+                machine.currentOperatorIds.push_back(operatorId);
+        }
+        machine.powerWanted = useable->howMuchPowerDoYouWantMax();
+        machine.powerOn = useable->isPowerOn();
+        machine.hasPower = useable->hasPower();
+
+        ProductionBuilding* production = building->getProductionBuilding();
+        if (production == NULL)
+            return;
+        machine.produces = true;
+        switch (production->productionState)
+        {
+        case ProductionBuilding::PRODUCTION_STARVED:
+            machine.productionState =
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_STARVED;
+            break;
+        case ProductionBuilding::PRODUCTION_FULL:
+            machine.productionState =
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_FULL;
+            break;
+        case ProductionBuilding::PRODUCTION_NORMAL:
+            machine.productionState =
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
+            break;
+        case ProductionBuilding::PRODUCTION_IMPOSSIBLE:
+            machine.productionState =
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_IMPOSSIBLE;
+            break;
+        default:
+            break;
+        }
+        GameData* outputData = production->getProductionItemData();
+        if (outputData != NULL)
+            machine.outputItem = outputData->name;
+        machine.outputQuantity = production->getCurrentProductionQuantity();
+        if (production->productionItem != NULL)
+            machine.outputCapacity = production->productionItem->maxCapacity;
+        machine.outputFull = production->isProductionFull();
+        machine.outputEmpty = production->isProductionEmpty();
+        const int inputCount = production->getNumConsumtionItems();
+        for (int index = 0; index < inputCount; ++index)
+        {
+            StorageBuilding::ConsumptionItem* consumed =
+                production->getConsumtionItems(index);
+            if (consumed == NULL)
+                continue;
+            KenshiAgentTelemetry::MachineSnapshot::Input input;
+            if (consumed->item != NULL)
+                input.item = consumed->item->name;
+            input.amount = consumed->amount;
+            input.capacity = consumed->maxCapacity;
+            machine.inputs.push_back(input);
+        }
+    }
+
     // Which object categories were examined last snapshot, so the next one
     // continues rather than restarting and starving the tail of the list.
     unsigned int g_discoveryCategoryCursor = 0;
@@ -1450,6 +1571,10 @@
                 json,
                 advertisedTasksProbed,
                 advertised);
+            json << ",";
+            KenshiAgentTelemetry::MachineSnapshot machine;
+            PopulateMachine(object->getHandle().getBuilding(), machine);
+            KenshiAgentTelemetry::AppendMachine(json, machine);
             json << "}";
         }
 
@@ -1550,6 +1675,7 @@
             snapshot.miningResourceLevel =
                 target->getMiningResourceLevel();
             PopulateNaturalResourceState(target, snapshot);
+            PopulateMachine(target, snapshot.machine);
             float screenX = 0.0f;
             float screenY = 0.0f;
             snapshot.hasScreenPosition =
@@ -1958,6 +2084,37 @@
             return false;
         return !tasks->hasPlayerOrders() &&
                tasks->getCurrentGoal().key() == NULL_TASK;
+    }
+
+    // Why nobody can do anything at the machine they reached, or an empty
+    // string when the machine is not the explanation.
+    //
+    // Somebody must actually have got there. A character stuck a long way off
+    // from a full machine is stuck, and saying "full" would hide that.
+    std::string ReachedMachineIdleReason(
+        Building* machine,
+        const std::vector<hand>& selectedHandles)
+    {
+        const float reachedDistance = 100.0f;
+        KenshiAgentTelemetry::MachineSnapshot snapshot;
+        PopulateMachine(machine, snapshot);
+        if (!snapshot.present || !snapshot.produces)
+            return "";
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            Character* member = it->getCharacter();
+            if (member != NULL && member->isValid() &&
+                Distance(member->getPosition(), machine->getPosition()) <=
+                    reachedDistance)
+            {
+                return KenshiAgentTelemetry::MachineIdleReason(
+                    snapshot.productionState,
+                    snapshot.outputFull);
+            }
+        }
+        return "";
     }
 
     bool AllSelectedHoldNoOrderAtAll(const std::vector<hand>& selectedHandles)

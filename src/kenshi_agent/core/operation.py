@@ -332,7 +332,7 @@ class ProduceResourceOutputAction(StrictModel):
 
     kind: Literal["produce_resource_output"] = "produce_resource_output"
     target_id: str = Field(min_length=1, max_length=200)
-    minimum_output_quantity: int = Field(default=1, ge=1, le=5)
+    minimum_output_quantity: int = Field(default=1, ge=1, le=10_000)
 
 
 class ThreatResponseStrategy(StrEnum):

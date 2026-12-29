@@ -1653,6 +1653,34 @@ def test_definitive_native_rejection_does_not_start_movement(
     asyncio.run(scenario())
 
 
+def test_a_refused_transfer_tells_the_planner_what_no_room_means(
+    tmp_path: Path,
+) -> None:
+    # Live run of 2026-12-29: "no_room" alone was retried twice into the same
+    # full backpack.
+    async def scenario() -> None:
+        environment, _, _ = native_vendor_environment(
+            tmp_path,
+            status=NativeCommandStatus.REJECTED,
+            reason="no_room",
+        )
+        initial = await environment.reset()
+        transition = await execute_operation(
+            environment,
+            native_vendor_action(),
+            command=CommandDispatchContext(
+                command_id="cmd-0123456789abcdef0123456789abcdef",
+                based_on_revision=initial.world_revision,
+                **_authorized_for(initial, native_vendor_action()),
+            ),
+        )
+
+        assert "no_room" in transition.receipt.message
+        assert "has no space for this item" in transition.receipt.message
+
+    asyncio.run(scenario())
+
+
 def test_native_target_must_still_match_current_stable_observation(
     tmp_path: Path,
 ) -> None:

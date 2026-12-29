@@ -1162,6 +1162,60 @@ namespace
                 "a current world-target screen position was not serialized");
         }
 
+        if (serialized.find("\"machine\":null") == std::string::npos)
+            return Fail("something that is not a machine claimed to be one");
+
+        KenshiAgentTelemetry::MachineSnapshot deposit;
+        deposit.present = true;
+        deposit.function = "natural_mine";
+        deposit.needsOperating = true;
+        deposit.operatorCapacity = 3;
+        deposit.currentOperatorsComplete = true;
+        deposit.produces = true;
+        deposit.productionState =
+            KenshiAgentTelemetry::MACHINE_PRODUCTION_FULL;
+        deposit.outputItem = "Raw Iron";
+        deposit.outputQuantity = 5;
+        deposit.outputCapacity = 5;
+        deposit.outputFull = true;
+        KenshiAgentTelemetry::MachineSnapshot::Input input;
+        input.item = "Water";
+        input.amount = 1.5;
+        input.capacity = 4;
+        deposit.inputs.push_back(input);
+        std::ostringstream machineJson;
+        KenshiAgentTelemetry::AppendMachine(machineJson, deposit);
+        if (machineJson.str() !=
+            "\"machine\":{\"function\":\"natural_mine\","
+            "\"needs_operating\":true,\"needs_work_now\":false,"
+            "\"operator_capacity\":3,\"current_operator_ids\":[],"
+            "\"current_operators_complete\":true,\"power_wanted\":0,"
+            "\"power_on\":false,\"has_power\":false,"
+            "\"production\":{\"state\":\"full\","
+            "\"output_item\":\"Raw Iron\",\"output_quantity\":5,"
+            "\"output_capacity\":5,\"output_full\":true,"
+            "\"output_empty\":false,\"inputs\":[{\"item\":\"Water\","
+            "\"amount\":1.5,\"capacity\":4}]}}")
+        {
+            return Fail("a full ore deposit was not reported as Kenshi has it");
+        }
+
+        using KenshiAgentTelemetry::MachineIdleReason;
+        if (std::string(MachineIdleReason(
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL, true)) !=
+                "machine_output_full" ||
+            std::string(MachineIdleReason(
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_STARVED, false)) !=
+                "machine_inputs_empty" ||
+            std::string(MachineIdleReason(
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_IMPOSSIBLE, false)) !=
+                "machine_cannot_produce" ||
+            !std::string(MachineIdleReason(
+                KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL, false)).empty())
+        {
+            return Fail("an idle machine was explained by the wrong cause");
+        }
+
         if (!KenshiAgentTelemetry::IsWorldTargetScanAtCapacity(128, 128) ||
             KenshiAgentTelemetry::IsWorldTargetScanAtCapacity(127, 128))
         {

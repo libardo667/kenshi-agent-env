@@ -483,7 +483,7 @@ namespace KenshiAgentTelemetry
                 request.targetId.size() > 200 ||
                 request.contextAction.size() > 80 ||
                 request.minimumOutputQuantity < 1 ||
-                request.minimumOutputQuantity > 5 ||
+                request.minimumOutputQuantity > 10000 ||
                 request.destinationId.size() > 200 ||
                 request.sectionName.size() > 80 ||
                 request.saveName.size() > 80 ||

@@ -513,9 +513,15 @@
                     if (state == KenshiAgentTelemetry::
                             RESOURCE_PRODUCTION_TASK_ENDED)
                     {
+                        const std::string idleReason =
+                            ReachedMachineIdleReason(
+                                contextTarget,
+                                selectedHandles);
                         FinishActiveNativeCommand(
                             "cancelled",
-                            "resource_task_ended_without_output");
+                            idleReason.empty()
+                                ? "resource_task_ended_without_output"
+                                : idleReason.c_str());
                         return;
                     }
                     if (resourceTaskActive)
@@ -581,11 +587,18 @@
                 // no order and no goal is not stuck: Kenshi took the order and
                 // let it go, and reporting that as `movement_stalled` sends the
                 // agent to look at pathing for a problem that was never there.
+                // A machine that cannot be worked is a third: whoever reached a
+                // full ore deposit is standing exactly where they were sent.
+                const std::string idleReason = ReachedMachineIdleReason(
+                    g_activeNativeCommand.targetHandle.getBuilding(),
+                    selectedHandles);
                 FinishActiveNativeCommand(
                     "cancelled",
-                    AllSelectedHoldNoOrderAtAll(selectedHandles)
-                        ? "order_not_retained"
-                        : "movement_stalled");
+                    !idleReason.empty()
+                        ? idleReason.c_str()
+                        : AllSelectedHoldNoOrderAtAll(selectedHandles)
+                            ? "order_not_retained"
+                            : "movement_stalled");
             }
             return;
         }

@@ -532,6 +532,7 @@ def test_context_target_digest_is_sorted_attemptable_and_bounded() -> None:
             "distance": target.distance,
             "context_actions": ["operate"],
             "mining_resource_level": target.mining_resource_level,
+            "machine": None,
         }
         for target in expected_targets
     ]
@@ -632,6 +633,7 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
                 "distance": 10.0,
                 "context_actions": ["operate"],
                 "mining_resource_level": 0.75,
+                "machine": None,
                 "operator_capacity": None,
                 "current_operator_ids": [],
                 "current_operators_complete": False,

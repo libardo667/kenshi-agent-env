@@ -58,6 +58,7 @@ from ...core.transport import (
 )
 from ...core.world import WorldStateRevision
 from ...input_boundary import ExecutionToken
+from ...native_results import explain_native_result
 from ...operation_binders import (
     character_has_clearable_jobs,
     is_non_character_discovered_object,
@@ -1024,6 +1025,7 @@ class KenshiControlSurface:
         acknowledgement_message = (
             f"Native acknowledgement {acknowledgement.status.value!r} "
             f"for {acknowledgement.command_id}: {acknowledgement.reason}."
+            + explain_native_result(acknowledgement.reason)
         )
         messages.append(acknowledgement_message)
 
@@ -1071,6 +1073,7 @@ class KenshiControlSurface:
             messages.append(
                 "Native deferred terminal "
                 f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
+                + explain_native_result(acknowledgement.reason)
             )
             return self._accepted_native_terminal_receipt(
                 action=action,

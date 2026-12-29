@@ -129,7 +129,7 @@ class NativeCommandRequest(StrictModel):
     context_action: ContextActionKind | Literal[""] = ""
     bearing_degrees: float = Field(default=0.0, ge=0.0, lt=360.0)
     distance_units: float = Field(default=0.0, ge=0.0, le=2000.0)
-    minimum_output_quantity: int = Field(default=1, ge=1, le=5)
+    minimum_output_quantity: int = Field(default=1, ge=1, le=10_000)
     # A transfer names two inventories and one slot. `target_id` is the source
     # owner; these are the rest of the address. Native code resolves the item
     # through `InventorySection::getItemAt(x, y)`, so the model slot names the

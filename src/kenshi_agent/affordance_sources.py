@@ -35,6 +35,7 @@ from .core.telemetry import (
     CharacterState,
     ContextActionKind,
     DiscoveredObject,
+    MachineState,
     NearbyEntity,
     TaskEntry,
     TelemetrySnapshot,
@@ -209,7 +210,10 @@ class AffordanceOffer(_StrictModel):
     affordance_id: str = Field(pattern=r"^aff-[0-9a-f]{20}$")
     source: AffordanceSource
     semantic: str = Field(min_length=1, max_length=100)
-    description: str = Field(min_length=1, max_length=500)
+    # Long enough for everything a machine can report beside what the order does.
+    # Too short a limit would end the run, because an offer that fails to
+    # validate takes the whole menu with it.
+    description: str = Field(min_length=1, max_length=1000)
     target: AffordanceTarget | None = None
     parameters: tuple[AffordanceParameterSpec, ...] = ()
     operation_kind: str = Field(min_length=1, max_length=80)
@@ -479,6 +483,18 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         )
 
 
+_COLLECTING_OUTPUT = (
+    "Collect it with loot_target, then transfer_item."
+)
+
+
+def _machine_facts(machine: MachineState | None) -> str:
+    """What a machine says about itself, ready to sit in front of more prose."""
+
+    facts = machine.summary() if machine is not None else ""
+    return f"{facts} " if facts else ""
+
+
 def _context_order_description(
     order: ContextActionKind,
     target: WorldTarget,
@@ -486,15 +502,20 @@ def _context_order_description(
     """Say what the order actually does, not merely that it exists."""
 
     if order == ContextActionKind.OPERATE and target.kind == "natural_resource":
-        occupied_slots = len(target.current_operator_ids)
+        # The machine's own reading already says how many people are working it.
+        staffing = (
+            ""
+            if target.machine is not None and target.machine.operator_capacity > 0
+            else f"({len(target.current_operator_ids)}/{target.operator_capacity} "
+            "operator slots occupied) "
+        )
         return (
-            f"Assign the selection a standing background job to operate {target.name!r} "
-            f"continuously ({occupied_slots}/{target.operator_capacity} operator slots "
-            "occupied; clearable later via clear_character_jobs). Completes once an "
-            "exact selected character enters the accepted-operator set. Output stays "
-            "in the resource until collected via open_trade_window + transfer_item "
-            "(use produce_resource_output instead for a single +1 cycle that "
-            "automatically releases the job)."
+            f"{_machine_facts(target.machine)}"
+            f"Give the selection a standing job operating {target.name[:80]!r} "
+            f"{staffing}(clearable via clear_character_jobs). Completes when "
+            "somebody is accepted as operator, not when anything is made. "
+            f"Output stays inside. {_COLLECTING_OUTPUT} "
+            "produce_resource_output instead runs one +1 cycle and releases the job."
         )
     return f"Issue {order.value!r} to {target.name!r}."
 
@@ -544,12 +565,28 @@ def _selection_already_holds_object_order(
 
 
 def _object_order_description(order: str, found: DiscoveredObject) -> str:
-    label = found.name or found.id
+    label = (found.name or found.id)[:80]
     return (
         f"Order the current selection to {order.replace('_', ' ')} on "
         f"{found.category.lower()} {label!r} ({found.distance:g} away). "
         f"Kenshi currently advertises this order on it as {order.upper()}."
+        + _object_order_consequence(order, found.machine)
     )
+
+
+def _object_order_consequence(order: str, machine: MachineState | None) -> str:
+    """What this order means for a machine, where the order's name does not say."""
+
+    if machine is None:
+        return ""
+    facts = machine.summary()
+    if order in {"loot_target", "loot_container"}:
+        meaning = (
+            "This is how a machine's output is collected: it opens the machine "
+            "beside that person's own inventory, then transfer_item takes items out."
+        )
+        return f" {meaning} {facts}".rstrip()
+    return f" {facts}".rstrip()
 
 
 def _context_order_offers(observation: Observation) -> Iterable[AffordanceOffer]:
@@ -1187,7 +1224,9 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                         source=AffordanceSource.INVENTORY,
                         semantic="transfer_item",
                         description=(
-                            f"Move {item.item_name!r} from {source.owner_name!r} "
+                            f"Move {item.item_name!r}"
+                            f"{f' x{item.item_quantity}' if item.item_quantity > 1 else ''}"
+                            f" from {source.owner_name!r} "
                             f"to {destination.owner_name!r} through the native "
                             "inventory model and declared shop-pricing rule."
                         ),
@@ -1703,10 +1742,10 @@ def _native_and_composite_offers(
             # Offering its default threshold after stock already exists creates
             # an action that succeeds without travelling or working. Advance
             # the exact observed threshold by one so every offered selection is
-            # capable of producing new output. Five is both the action contract
-            # maximum and the resource output capacity exposed by this route;
-            # collection must make space before production can be offered again.
-            if output_quantity >= 5:
+            # capable of producing new output. How much fits is Kenshi's to say:
+            # it differs between machines, and a full one can make nothing until
+            # something is collected.
+            if target.machine is not None and target.machine.output_is_full:
                 continue
             minimum_output_quantity = output_quantity + 1
             occupied_slots = len(target.current_operator_ids)
@@ -1719,9 +1758,9 @@ def _native_and_composite_offers(
                     f"its exact output total reaches {minimum_output_quantity}, one more "
                     f"than the observed {output_quantity}, then release "
                     f"controller-owned work ({occupied_slots}/{target.operator_capacity} "
-                    "operator slots occupied). Selection and queued work do not prove "
-                    "acceptance. Output stays in the resource; pair inventories and "
-                    "transfer the output slot to collect it."
+                    f"operator slots occupied). {_machine_facts(target.machine)}"
+                    "Selection and queued work do not prove "
+                    f"acceptance. Output stays inside. {_COLLECTING_OUTPUT}"
                 ),
                 operation_kind="produce_resource_output",
                 target=AffordanceTarget(

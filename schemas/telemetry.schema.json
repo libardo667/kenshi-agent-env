@@ -537,6 +537,17 @@
           "default": true,
           "title": "Advertised Tasks Probed",
           "type": "boolean"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -992,6 +1003,167 @@
       "title": "KnownMapDestination",
       "type": "object"
     },
+    "MachineInput": {
+      "additionalProperties": false,
+      "description": "One thing a machine consumes, and how much of it is loaded.",
+      "properties": {
+        "item": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Item",
+          "type": "string"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "number"
+        },
+        "capacity": {
+          "title": "Capacity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "amount",
+        "capacity"
+      ],
+      "title": "MachineInput",
+      "type": "object"
+    },
+    "MachineProduction": {
+      "additionalProperties": false,
+      "description": "What a machine makes, straight from Kenshi's `ProductionBuilding`.",
+      "properties": {
+        "state": {
+          "enum": [
+            "starved",
+            "full",
+            "normal",
+            "impossible",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "output_item": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Output Item",
+          "type": "string"
+        },
+        "output_quantity": {
+          "title": "Output Quantity",
+          "type": "integer"
+        },
+        "output_capacity": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Capacity"
+        },
+        "output_full": {
+          "title": "Output Full",
+          "type": "boolean"
+        },
+        "output_empty": {
+          "title": "Output Empty",
+          "type": "boolean"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/MachineInput"
+          },
+          "maxItems": 64,
+          "title": "Inputs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "state",
+        "output_quantity",
+        "output_full",
+        "output_empty"
+      ],
+      "title": "MachineProduction",
+      "type": "object"
+    },
+    "MachineState": {
+      "additionalProperties": false,
+      "description": "What a player reads off a machine before sending anyone to it.\n\nKenshi treats an ore deposit, a furnace, a well, a farm, a workbench and a\ngenerator as one kind of thing: people operate it, it may want inputs or\npower, and it stops when its output is full. Nothing here is inferred.",
+      "properties": {
+        "function": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Function",
+          "type": "string"
+        },
+        "needs_operating": {
+          "title": "Needs Operating",
+          "type": "boolean"
+        },
+        "needs_work_now": {
+          "title": "Needs Work Now",
+          "type": "boolean"
+        },
+        "operator_capacity": {
+          "minimum": 0,
+          "title": "Operator Capacity",
+          "type": "integer"
+        },
+        "current_operator_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Current Operator Ids",
+          "type": "array"
+        },
+        "current_operators_complete": {
+          "title": "Current Operators Complete",
+          "type": "boolean"
+        },
+        "power_wanted": {
+          "title": "Power Wanted",
+          "type": "number"
+        },
+        "power_on": {
+          "title": "Power On",
+          "type": "boolean"
+        },
+        "has_power": {
+          "title": "Has Power",
+          "type": "boolean"
+        },
+        "production": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineProduction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "function",
+        "needs_operating",
+        "needs_work_now",
+        "operator_capacity",
+        "current_operators_complete",
+        "power_wanted",
+        "power_on",
+        "has_power"
+      ],
+      "title": "MachineState",
+      "type": "object"
+    },
     "NativeCommandAcknowledgement": {
       "additionalProperties": false,
       "properties": {
@@ -1084,7 +1256,7 @@
         },
         "minimum_output_quantity": {
           "default": 1,
-          "maximum": 5,
+          "maximum": 10000,
           "minimum": 1,
           "title": "Minimum Output Quantity",
           "type": "integer"
@@ -2528,6 +2700,17 @@
           "default": false,
           "title": "Output Inventory Complete",
           "type": "boolean"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "screen_position": {
           "anyOf": [

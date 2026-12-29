@@ -550,7 +550,7 @@
   "schema_version": 1,
   "source_inventory": {
     "event_type_count": 90,
-    "fingerprint": "dbd97a5bcfa6a52f3ff15d6952f9563ce3e6bd6805ef24c944d901a9a141015a",
+    "fingerprint": "d9ff9e82b0d6738c0ac2c3189133042c01018b59bf72c42d3d1b84ba171a12e8",
     "open_string_sinks": [
       {
         "expression": "event_type",
@@ -659,6 +659,12 @@
         "owner": "_write_temporary",
         "sink_kind": "reviewed_non_event.write",
         "source_file": "kenshi_agent/tooling/graphics_profile.py"
+      },
+      {
+        "expression": "line + '\\n'",
+        "owner": "_LaunchProgress.say",
+        "sink_kind": "reviewed_non_event.write",
+        "source_file": "kenshi_agent/tooling/live_dev.py"
       },
       {
         "expression": "json.dumps(payload, separators=(',', ':')) + '\\n'",

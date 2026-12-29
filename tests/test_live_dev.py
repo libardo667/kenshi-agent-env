@@ -1,7 +1,9 @@
+import asyncio
 import inspect
 import json
 import os
-from contextlib import asynccontextmanager
+import time
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,17 +31,17 @@ from kenshi_agent.core.telemetry import (
 )
 from kenshi_agent.core.transport import ActionReceipt, NativeCommandRequest
 from kenshi_agent.telemetry import TelemetryRead
-from kenshi_agent.tooling import live_dev
+from kenshi_agent.tooling import live_dev, overlay
 from kenshi_agent.tooling.dev_cli import parse_args, render_reference
 from kenshi_agent.tooling.live_dev import (
     LaunchFailed,
     LaunchInterrupted,
     _agent_argv,
+    _confirm_ready_to_play,
     _disable_re_kenshi_startup_panel,
     _dispatch_native_startup_command,
     _ensure_native_launch_pause,
     _game_executable,
-    _observe_loaded_paused_health,
     _plugin_ready,
     _steam_connection_state,
     _telemetry_payload,
@@ -519,8 +521,6 @@ def test_supported_close_pauses_natively_before_requesting_wm_close(
         assert controller.lease_entries == 0
         assert controller.close_requested is True
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -603,8 +603,6 @@ def test_interrupted_recovery_pauses_and_closes_interface_natively(
         assert controller.lease_entries == 0
         assert controller.close_requested is False
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -669,8 +667,6 @@ def test_interrupted_recovery_refuses_pause_without_native_identity() -> None:
         assert controller.actions == []
         assert controller.close_requested is False
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -700,8 +696,6 @@ def test_supported_close_never_closes_modal_without_native_cleanup_authority() -
 
         assert controller.safety_actions == []
         assert controller.close_requested is False
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -766,8 +760,6 @@ def test_supported_close_closes_resource_inventory_natively_before_wm_close(
         assert controller.lease_entries == 0
         assert controller.close_requested is True
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -796,8 +788,6 @@ def test_supported_close_never_uses_layout_as_cleanup_authority() -> None:
 
         assert controller.actions == []
         assert controller.close_requested is False
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -855,8 +845,6 @@ def test_supported_close_closes_both_inventories_with_one_native_command(
         assert controller.actions == []
         assert controller.safety_actions == []
         assert controller.close_requested is True
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -1045,8 +1033,6 @@ def test_launcher_wait_fails_immediately_on_crash_reporter() -> None:
                 controller=controller,
             )
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -1061,8 +1047,6 @@ def test_launcher_wait_fails_immediately_on_kenshi_has_crashed_window() -> None:
                 "anything",
                 controller=controller,
             )
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -1084,8 +1068,6 @@ def test_launcher_wait_detects_unfiltered_terminal_dialog(
                 "anything",
                 controller=controller,
             )
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -1449,8 +1431,6 @@ def test_crash_reporter_dismissal_is_exact_bounded_and_human_preemptible() -> No
             )
         assert interrupted.actions == []
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -1505,8 +1485,6 @@ def test_crash_session_dismisses_each_exact_terminal_layer_before_exit() -> None
             ),
         ]
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -1521,8 +1499,6 @@ def test_crash_session_never_force_terminates_a_lingering_process() -> None:
                 ),
                 process_names=lambda: {"kenshi_x64.exe"},
             )
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -1565,8 +1541,6 @@ def test_doctor_archives_a_terminal_crash_without_dismissing_it(
     )
     args = live_dev.build_parser().parse_args(["doctor"])
 
-    import asyncio
-
     assert asyncio.run(live_dev._doctor(args)) == 4
     assert calls == [False]
     assert "archived" in capsys.readouterr().err
@@ -1599,8 +1573,6 @@ def test_recover_archives_a_crash_and_requires_explicit_dismissal(
         ),
     )
     args = live_dev.build_parser().parse_args(["recover"])
-
-    import asyncio
 
     assert asyncio.run(live_dev._recover(args)) == 3
     assert calls == [False]
@@ -1887,39 +1859,51 @@ def test_run_parser_has_no_silent_live_run_mode() -> None:
         )
 
 
+def use_launch_config(
+    monkeypatch: pytest.MonkeyPatch,
+    runs_dir: Path,
+    *,
+    dual_display: bool,
+) -> None:
+    """The shipped config, writing to a scratch folder, with no agent window."""
+
+    config = load_config(Path("config/live.yaml"))
+    config = config.model_copy(
+        update={
+            "paths": config.paths.model_copy(update={"runs_dir": runs_dir}),
+            "launch": config.launch.model_copy(
+                update={"require_dual_display_topology": dual_display}
+            ),
+        }
+    )
+    monkeypatch.setattr(live_dev, "load_config", lambda _: config)
+    monkeypatch.setattr(live_dev, "_agent_window", lambda *_, **__: nullcontext())
+
+
 def test_launch_and_run_starts_agent_only_after_launch_succeeds(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     calls: list[str] = []
 
-    async def launch(_: object, *, manage_display_lease: bool = True) -> int:
+    async def launch(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         assert manage_display_lease is False
         calls.append("launch")
         return 0
 
-    def run_agent(_: object, *, manage_display_lease: bool = True) -> int:
+    def run_agent(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         assert manage_display_lease is False
         calls.append("agent")
         return 7
 
     monkeypatch.setattr(live_dev, "_launch", launch)
     monkeypatch.setattr(live_dev, "_run_agent", run_agent)
-    monkeypatch.setattr(
-        live_dev,
-        "load_config",
-        lambda _: type(
-            "Config",
-            (),
-            {
-                "launch": type(
-                    "Launch",
-                    (),
-                    {"require_dual_display_topology": False},
-                )()
-            },
-        )(),
-    )
-    args = type("Args", (), {"config": "config/live.yaml"})()
+    use_launch_config(monkeypatch, tmp_path, dual_display=False)
+    args = _run_args()
 
     assert live_dev._launch_and_run(args) == 7
     assert calls == ["launch", "agent"]
@@ -1930,6 +1914,7 @@ def test_launch_and_run_starts_agent_only_after_launch_succeeds(
         _: object,
         *,
         manage_display_lease: bool = True,
+        session: object = None,
     ) -> int:
         assert manage_display_lease is False
         calls.append("launch")
@@ -1942,6 +1927,7 @@ def test_launch_and_run_starts_agent_only_after_launch_succeeds(
 
 def test_launch_and_run_focus_display_owns_one_display_lease(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     calls: list[str] = []
 
@@ -1956,19 +1942,19 @@ def test_launch_and_run_focus_display_owns_one_display_lease(
         def __exit__(self, *_: object) -> None:
             calls.append("lease-exit")
 
-    class Config:
-        class launch:
-            require_dual_display_topology = True
-
-    async def launch(_: object, *, manage_display_lease: bool = True) -> int:
+    async def launch(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"launch:{manage_display_lease}")
         return 0
 
-    def run_agent(_: object, *, manage_display_lease: bool = True) -> int:
+    def run_agent(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"agent:{manage_display_lease}")
         return 0
 
-    monkeypatch.setattr(live_dev, "load_config", lambda _: Config())
+    use_launch_config(monkeypatch, tmp_path, dual_display=True)
     monkeypatch.setattr(
         live_dev,
         "DisplayTopologyController",
@@ -1982,11 +1968,7 @@ def test_launch_and_run_focus_display_owns_one_display_lease(
     monkeypatch.setattr(live_dev, "_launch", launch)
     monkeypatch.setattr(live_dev, "_run_agent", run_agent)
 
-    args = type(
-        "Args",
-        (),
-        {"config": "config/live.yaml", "focus_display": True},
-    )()
+    args = _run_args("--focus-display")
     assert live_dev._launch_and_run(args) == 0
     assert calls == [
         "display-ready",
@@ -1999,6 +1981,7 @@ def test_launch_and_run_focus_display_owns_one_display_lease(
 
 def test_launch_and_run_keeps_current_display_without_switching_by_default(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     calls: list[str] = []
 
@@ -2006,19 +1989,19 @@ def test_launch_and_run_keeps_current_display_without_switching_by_default(
         def validate_ready(self) -> None:
             calls.append("display-ready")
 
-    class Config:
-        class launch:
-            require_dual_display_topology = True
-
-    async def launch(_: object, *, manage_display_lease: bool = True) -> int:
+    async def launch(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"launch:{manage_display_lease}")
         return 0
 
-    def run_agent(_: object, *, manage_display_lease: bool = True) -> int:
+    def run_agent(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"agent:{manage_display_lease}")
         return 0
 
-    monkeypatch.setattr(live_dev, "load_config", lambda _: Config())
+    use_launch_config(monkeypatch, tmp_path, dual_display=True)
     monkeypatch.setattr(live_dev, "DisplayTopologyController", DisplayController)
     monkeypatch.setattr(
         live_dev,
@@ -2121,108 +2104,208 @@ def test_supported_telemetry_keeps_every_actionable_target_outside_nearest_sampl
     ]
 
 
-def test_post_load_health_requires_advancing_loaded_paused_telemetry() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64"],
-        )
-        reader = LaunchTelemetry(
-            launch_snapshot(30, paused=True),
-            launch_snapshot(31, paused=True),
-        )
+def ready_snapshot(sequence: int, **changes: object) -> TelemetrySnapshot:
+    snapshot = launch_snapshot(sequence, paused=True)
+    return snapshot.model_copy(
+        update={
+            "controller_commands": snapshot.controller_commands.model_copy(
+                update={"available": True}
+            ),
+            **changes,
+        }
+    )
 
-        await _observe_loaded_paused_health(
+
+def confirm_ready(
+    reader: LaunchTelemetry,
+    *,
+    timeout: float = 5.0,
+    titles: tuple[str, ...] = ("Kenshi 1.0.65 - x64",),
+    health_check: object = None,
+) -> float:
+    """Run the readiness check and return how long it took."""
+
+    controller = LaunchController(
+        title="Kenshi 1.0.65 - x64",
+        visible_titles=list(titles),
+    )
+    began = time.monotonic()
+    asyncio.run(
+        _confirm_ready_to_play(
             reader,  # type: ignore[arg-type]
             controller,
-            duration_seconds=0.01,
+            timeout=timeout,
+            health_check=health_check,  # type: ignore[arg-type]
+        )
+    )
+    return time.monotonic() - began
+
+
+def test_the_agent_takes_over_as_soon_as_the_mod_reports_a_ready_world() -> None:
+    reader = LaunchTelemetry(*(ready_snapshot(sequence) for sequence in range(30, 40)))
+
+    # Not a fixed hold: three publications are enough, and nothing waits longer.
+    assert confirm_ready(reader, timeout=60.0) < 3.0
+    assert reader.index == 3
+
+
+def test_a_world_that_is_still_settling_is_waited_for() -> None:
+    not_listening = launch_snapshot(31, paused=True)
+    assert not_listening.controller_commands.available is False
+    reader = LaunchTelemetry(
+        ready_snapshot(29),
+        ready_snapshot(30, roster=[]),
+        not_listening,
+        ready_snapshot(32),
+        ready_snapshot(33),
+        ready_snapshot(34),
+    )
+    reader.stale_reads = 1
+
+    confirm_ready(reader)
+
+    assert reader.index == 6
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        ready_snapshot(41, game=GameState(loaded=False)),
+        ready_snapshot(41, game=GameState(loaded=True, paused=False)),
+    ],
+)
+def test_a_world_that_unloads_or_resumes_before_takeover_fails_the_launch(
+    later: TelemetrySnapshot,
+) -> None:
+    with pytest.raises(LaunchFailed, match="stopped being loaded and paused"):
+        confirm_ready(LaunchTelemetry(ready_snapshot(40), later))
+
+
+def test_a_crash_window_after_loading_fails_the_launch() -> None:
+    with pytest.raises(LaunchFailed, match="BAD STUFF"):
+        confirm_ready(
+            LaunchTelemetry(ready_snapshot(40)),
+            titles=("Kenshi 1.0.65 - x64", "BAD STUFF"),
         )
 
-    import asyncio
 
-    asyncio.run(scenario())
+def test_a_frozen_game_is_never_reported_ready() -> None:
+    with pytest.raises(TimeoutError, match="keep reporting"):
+        confirm_ready(LaunchTelemetry(ready_snapshot(50)), timeout=0.5)
 
 
-def test_post_load_health_fails_on_bad_stuff_before_success() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64", "BAD STUFF"],
+def gpu_event(record_id: int) -> live_dev.GpuTdrEvent:
+    return live_dev.GpuTdrEvent(
+        record_id=record_id,
+        observed_at=datetime.now(UTC),
+        bucket="LKD_0x141_Tdr:6_IMAGE_igdkmdn64.sys_BBHANG",
+        watchdog_dump="WATCHDOG.dmp",
+    )
+
+
+def test_a_graphics_reset_while_taking_over_fails_the_launch() -> None:
+    answers = iter(((), (gpu_event(100),)))
+    monitor = live_dev.GpuTdrMonitor(
+        query_events=lambda: next(answers),
+        min_query_interval_seconds=0,
+    )
+    monitor.start()
+
+    with pytest.raises(live_dev.GpuTdrDetected, match="record 100"):
+        confirm_ready(
+            LaunchTelemetry(ready_snapshot(60), ready_snapshot(61)),
+            health_check=monitor.raise_if_new,
         )
-        reader = LaunchTelemetry(launch_snapshot(40, paused=True))
-
-        with pytest.raises(LaunchFailed, match="BAD STUFF"):
-            await _observe_loaded_paused_health(
-                reader,  # type: ignore[arg-type]
-                controller,
-                duration_seconds=0.01,
-            )
-
-    import asyncio
-
-    asyncio.run(scenario())
 
 
-def test_post_load_health_fails_when_telemetry_does_not_advance() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64"],
-        )
-        reader = LaunchTelemetry(launch_snapshot(50, paused=True))
-
-        with pytest.raises(LaunchFailed, match="no advancing telemetry"):
-            await _observe_loaded_paused_health(
-                reader,  # type: ignore[arg-type]
-                controller,
-                duration_seconds=0.01,
-            )
-
-    import asyncio
-
-    asyncio.run(scenario())
+def launched_session(monitor: live_dev.GpuTdrMonitor) -> live_dev._LaunchSession:
+    return live_dev._LaunchSession(live_dev._LaunchProgress(), monitor=monitor)
 
 
-def test_post_load_health_rejects_recovered_kernel_gpu_timeout() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64"],
-        )
-        reader = LaunchTelemetry(
-            launch_snapshot(60, paused=True),
-            launch_snapshot(61, paused=True),
-        )
-        snapshots = iter(
-            (
-                (),
-                (
-                    live_dev.GpuTdrEvent(
-                        record_id=100,
-                        observed_at=datetime.now(UTC),
-                        bucket="LKD_0x141_Tdr:6_IMAGE_igdkmdn64.sys_BBHANG",
-                        watchdog_dump="WATCHDOG.dmp",
-                    ),
-                ),
-            )
-        )
-        monitor = live_dev.GpuTdrMonitor(
-            query_events=lambda: next(snapshots),
-            min_query_interval_seconds=0,
-        )
-        monitor.start()
+@pytest.mark.parametrize(("reset_during_play", "expected"), [(True, 4), (False, 0)])
+def test_a_launched_run_reports_a_graphics_reset_that_happened_during_play(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reset_during_play: bool,
+    expected: int,
+) -> None:
+    events: list[live_dev.GpuTdrEvent] = []
+    monitor = live_dev.GpuTdrMonitor(query_events=lambda: tuple(events))
+    monitor.start()
 
-        with pytest.raises(live_dev.GpuTdrDetected, match="record 100"):
-            await _observe_loaded_paused_health(
-                reader,  # type: ignore[arg-type]
-                controller,
-                duration_seconds=0.01,
-                health_check=monitor.raise_if_new,
-            )
+    def play(_: list[str]) -> int:
+        if reset_during_play:
+            events.append(gpu_event(7))
+        return 0
 
-    import asyncio
+    monkeypatch.setattr(live_dev, "agent_main", play)
+    result = live_dev._run_agent(
+        _run_args("--control", "live"),
+        manage_display_lease=False,
+        session=launched_session(monitor),
+    )
 
-    asyncio.run(scenario())
+    assert result == expected
+    assert ("record 7" in capsys.readouterr().err) is reset_during_play
+
+
+def test_a_launch_opens_the_agent_window_first_and_the_run_reuses_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    order: list[str] = []
+    commands: list[list[str]] = []
+
+    class Window:
+        def poll(self) -> None:
+            return None
+
+        def terminate(self) -> None:
+            order.append("window closed")
+
+        def wait(self, timeout: float) -> int:
+            return 0
+
+    def open_window(command: list[str], **_: object) -> Window:
+        order.append("window opened")
+        commands.append(command)
+        return Window()
+
+    async def launch(
+        _: object,
+        *,
+        manage_display_lease: bool,
+        session: live_dev._LaunchSession,
+    ) -> int:
+        order.append("launched")
+        session.status.say("Starting Kenshi.")
+        session.status.say("Its window is open.", game_window_ready=True)
+        return 0
+
+    config = live_dev.load_config(Path("config/live.yaml"))
+    config = config.model_copy(
+        update={"paths": config.paths.model_copy(update={"runs_dir": tmp_path})}
+    )
+    monkeypatch.setattr(live_dev, "load_config", lambda _: config)
+    monkeypatch.setattr(live_dev, "_launch", launch)
+    monkeypatch.setattr(live_dev.subprocess, "Popen", open_window)
+    monkeypatch.setattr(
+        live_dev, "agent_main", lambda _: order.append("played") or 0
+    )
+    args = _run_args("--control", "live")
+
+    assert live_dev._launch_and_run(args) == 0
+
+    assert order == ["window opened", "launched", "played", "window closed"]
+    # The window reads the launch's own file, and the run it is told to follow
+    # is the one the agent was started with.
+    shown = Path(commands[0][commands[0].index("--launch-log") + 1])
+    followed = Path(commands[0][commands[0].index("--log") + 1])
+    assert followed.parent.name == args.run_id == shown.stem
+    lines = [overlay.format_launch_line(line) for line in shown.read_text().splitlines()]
+    assert [line[1] for line in lines if line] == [False, True]
+    # The agent creates its own run folder and refuses one that already exists.
+    assert not followed.parent.exists()
 
 
 def _run_args(*extra: str) -> object:
@@ -2715,8 +2798,6 @@ def test_title_transition_is_one_native_request_and_zero_desktop_input(
         assert controller.actions == []
         assert controller.lease_entries == 0
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -2764,8 +2845,6 @@ def test_title_transition_waits_for_fresh_native_title_authority(
         assert controller.actions == []
         assert controller.lease_entries == 0
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -2803,8 +2882,6 @@ def test_post_load_pause_is_native_and_never_acquires_input(
         assert result.game.paused is True
         assert controller.actions == []
         assert controller.lease_entries == 0
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -2885,8 +2962,6 @@ def _info_log(tmp_path: Path) -> Path:
 
 
 def test_quicksave_waits_until_kenshi_says_that_save_is_done(tmp_path: Path) -> None:
-    import asyncio
-
     lines = [
         f"{SAVING}\\autosave1",
         SAVE_DONE,
@@ -2910,8 +2985,6 @@ def test_quicksave_waits_until_kenshi_says_that_save_is_done(tmp_path: Path) -> 
 def test_quicksave_refuses_a_save_kenshi_did_not_finish(
     tmp_path: Path, lines: list[str]
 ) -> None:
-    import asyncio
-
     async def scenario() -> None:
         controller = SavingController(_info_log(tmp_path), lines)
         with pytest.raises(LaunchFailed, match="left open and paused"):
@@ -2925,8 +2998,6 @@ def test_stop_with_save_only_closes_after_the_save(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, saved: bool
 ) -> None:
     import argparse
-    import asyncio
-
     order: list[str] = []
 
     async def recover(*_args, **_kwargs):

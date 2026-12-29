@@ -6,6 +6,7 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from operation_test_support import operation_for
 
 from kenshi_agent.core.observation import Observation
@@ -1472,5 +1473,51 @@ def test_direction_option_monitors_the_original_id_when_order_is_adopted() -> No
         assert movement.native_command_id == adopted_id
         assert outcome.status is OptionStatus.SUCCEEDED
         assert movement.result().receipt.command_id == logical_command.command_id
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("reason", "explained"),
+    [
+        ("machine_output_full", "its output is full"),
+        ("machine_inputs_empty", "run out of an input"),
+        ("machine_cannot_produce", "cannot produce"),
+        ("movement_stalled", None),
+    ],
+)
+def test_an_order_that_ended_at_an_idle_machine_says_why(
+    reason: str,
+    explained: str | None,
+) -> None:
+    async def scenario() -> None:
+        context = native_option(
+            option_id="native-context-idle-machine",
+            action=PerformContextAction(
+                target_id="entity-copper",
+                context_action=ContextActionKind.OPERATE,
+            ),
+            environment=InstantContextActionEnvironment(),
+        )
+        start = context_observation(1)
+        context.prepare(start)
+        await context.start(
+            CommandDispatchContext(
+                command_id=COMMAND_ID,
+                based_on_revision=start.world_revision,
+            )
+        )
+        await asyncio.sleep(0)
+        ended = context_acknowledgement(3, NativeCommandStatus.CANCELLED).model_copy(
+            update={"reason": reason}
+        )
+        outcome = context.poll(update(context_observation(3, ack=ended)))
+
+        assert outcome.status is OptionStatus.FAILED
+        assert reason in outcome.reason
+        if explained is None:
+            assert "They reached it" not in outcome.reason
+        else:
+            assert explained in outcome.reason
 
     asyncio.run(scenario())

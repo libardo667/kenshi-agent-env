@@ -1,0 +1,44 @@
+"""What the mod's one-word results mean to somebody deciding what to do next.
+
+The mod answers with a short code. Some codes are clear only to whoever wrote
+them: a transfer refused with `no_room` was retried twice into the same full
+backpack in the live run of 2026-12-29. Every path that repeats one of these
+codes to the planner adds its meaning from here.
+"""
+
+from __future__ import annotations
+
+_MEANINGS: dict[str, str] = {
+    "machine_output_full": (
+        "They reached it, but its output is full, so there was nothing to do. "
+        "Take some out before sending anyone back."
+    ),
+    "machine_inputs_empty": (
+        "They reached it, but it has run out of an input, so there was nothing "
+        "to do. Supply it before sending anyone back."
+    ),
+    "machine_cannot_produce": (
+        "They reached it, but Kenshi says this machine cannot produce as it is "
+        "set up."
+    ),
+    "item_partly_transferred": (
+        "Only part of the stack fitted. The rest stayed where it was, and the "
+        "receiving inventory has no space for more of it until something is "
+        "moved out. Somebody else may have room."
+    ),
+    "no_room": (
+        "The receiving inventory has no space for this item, so nothing moved. "
+        "Repeating it will be refused again until something is moved out. "
+        "Somebody else may have room."
+    ),
+    "destination_refused_item": (
+        "The receiving inventory would not take this item, so nothing moved."
+    ),
+}
+
+
+def explain_native_result(reason: str) -> str:
+    """The meaning of one result, with a leading space, or nothing if it is plain."""
+
+    meaning = _MEANINGS.get(reason)
+    return f" {meaning}" if meaning else ""

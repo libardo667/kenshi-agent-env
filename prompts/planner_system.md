@@ -125,6 +125,17 @@ safest play style.
   another squad/selection; clearable via `clear_character_jobs`), whereas
   `produce_resource_output` runs one monitored +1 output cycle and releases the
   job on completion.
+- Kenshi's machines all work alike: ore deposits, wells, farms, furnaces,
+  workbenches and generators. People operate one, some need inputs or power,
+  and what it makes piles up inside it. A `machine` entry in telemetry is the
+  game's own reading. When `output_full` is true the machine has stopped, and
+  sending or leaving people on it earns nothing. Empty it first: `loot_target`
+  opens it beside that person's own inventory, then `transfer_item` moves the
+  goods across. Ore is bulky, so a full backpack takes only part of it; use
+  somebody with room, or make room, then put people back to work.
+  Income comes from carrying the output off and selling it, so a mining plan
+  is work, collect, repeat, sell. An empty input or missing power stops a
+  machine the same way until somebody supplies it.
 - A carried character remains `conscious=false` until their carrier puts them
   down (`put_down_object`), even after vital limbs heal above zero.
 - Do not infer exact mechanics, factions, inventory ownership, prices, or map

@@ -37,6 +37,7 @@ from .core.transport import (
 from .core.world import WorldStateRevision
 from .input_boundary import ExecutionToken
 from .movement_ownership import has_keyed_native_movement_terminal
+from .native_results import explain_native_result
 from .operation_definitions import definition_for, native_wire_command_for, wire_fields_for
 from .threat_response import (
     threat_response_authority_error,
@@ -767,6 +768,7 @@ class StatefulNativeMovementOption:
             self.reason = (
                 f"Kenshi ended the native movement as "
                 f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
+                + explain_native_result(acknowledgement.reason)
             )
         return self._poll_result()
 

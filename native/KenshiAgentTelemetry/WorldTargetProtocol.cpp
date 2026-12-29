@@ -144,6 +144,128 @@ namespace KenshiAgentTelemetry
         json << "]";
     }
 
+    const char* MachineProductionStateName(MachineProductionState state)
+    {
+        switch (state)
+        {
+        case MACHINE_PRODUCTION_STARVED:
+            return "starved";
+        case MACHINE_PRODUCTION_FULL:
+            return "full";
+        case MACHINE_PRODUCTION_NORMAL:
+            return "normal";
+        case MACHINE_PRODUCTION_IMPOSSIBLE:
+            return "impossible";
+        default:
+            return "unknown";
+        }
+    }
+
+    const char* MachineIdleReason(
+        MachineProductionState state,
+        bool outputFull)
+    {
+        // The output check comes first because Kenshi only refreshes the state
+        // while a machine is being worked. A deposit nobody has touched since
+        // the save was loaded can hold a full output and still say `normal`.
+        if (outputFull || state == MACHINE_PRODUCTION_FULL)
+            return "machine_output_full";
+        if (state == MACHINE_PRODUCTION_STARVED)
+            return "machine_inputs_empty";
+        if (state == MACHINE_PRODUCTION_IMPOSSIBLE)
+            return "machine_cannot_produce";
+        return "";
+    }
+
+    MachineSnapshot::MachineSnapshot()
+        : present(false),
+          needsOperating(false),
+          needsWorkNow(false),
+          operatorCapacity(0),
+          currentOperatorsComplete(false),
+          powerWanted(0.0),
+          powerOn(false),
+          hasPower(false),
+          produces(false),
+          productionState(MACHINE_PRODUCTION_UNKNOWN),
+          outputQuantity(0),
+          outputCapacity(-1),
+          outputFull(false),
+          outputEmpty(false)
+    {
+    }
+
+    MachineSnapshot::Input::Input()
+        : amount(0.0),
+          capacity(0)
+    {
+    }
+
+    void AppendMachine(std::ostream& json, const MachineSnapshot& machine)
+    {
+        json << "\"machine\":";
+        if (!machine.present)
+        {
+            json << "null";
+            return;
+        }
+        json << "{\"function\":\""
+             << WorldTargetJsonEscape(machine.function) << "\"";
+        json << ",\"needs_operating\":"
+             << (machine.needsOperating ? "true" : "false");
+        json << ",\"needs_work_now\":"
+             << (machine.needsWorkNow ? "true" : "false");
+        json << ",\"operator_capacity\":" << machine.operatorCapacity;
+        json << ",\"current_operator_ids\":[";
+        for (std::vector<std::string>::const_iterator it =
+                 machine.currentOperatorIds.begin();
+             it != machine.currentOperatorIds.end();
+             ++it)
+        {
+            if (it != machine.currentOperatorIds.begin())
+                json << ",";
+            json << "\"" << WorldTargetJsonEscape(*it) << "\"";
+        }
+        json << "],\"current_operators_complete\":"
+             << (machine.currentOperatorsComplete ? "true" : "false");
+        json << ",\"power_wanted\":" << machine.powerWanted;
+        json << ",\"power_on\":" << (machine.powerOn ? "true" : "false");
+        json << ",\"has_power\":" << (machine.hasPower ? "true" : "false");
+        json << ",\"production\":";
+        if (!machine.produces)
+        {
+            json << "null}";
+            return;
+        }
+        json << "{\"state\":\""
+             << MachineProductionStateName(machine.productionState) << "\"";
+        json << ",\"output_item\":\""
+             << WorldTargetJsonEscape(machine.outputItem) << "\"";
+        json << ",\"output_quantity\":" << machine.outputQuantity;
+        json << ",\"output_capacity\":";
+        if (machine.outputCapacity >= 0)
+            json << machine.outputCapacity;
+        else
+            json << "null";
+        json << ",\"output_full\":"
+             << (machine.outputFull ? "true" : "false");
+        json << ",\"output_empty\":"
+             << (machine.outputEmpty ? "true" : "false");
+        json << ",\"inputs\":[";
+        for (std::vector<MachineSnapshot::Input>::const_iterator it =
+                 machine.inputs.begin();
+             it != machine.inputs.end();
+             ++it)
+        {
+            if (it != machine.inputs.begin())
+                json << ",";
+            json << "{\"item\":\"" << WorldTargetJsonEscape(it->item)
+                 << "\",\"amount\":" << it->amount
+                 << ",\"capacity\":" << it->capacity << "}";
+        }
+        json << "]}}";
+    }
+
     NaturalResourceTargetSnapshot::NaturalResourceTargetSnapshot()
         : positionX(0.0),
           positionY(0.0),
@@ -271,6 +393,8 @@ namespace KenshiAgentTelemetry
         }
         json << "],\"output_inventory_complete\":"
              << (target.outputInventoryComplete ? "true" : "false");
+        json << ",";
+        AppendMachine(json, target.machine);
         if (target.hasScreenPosition)
         {
             json << ",\"screen_position\":{";

@@ -1477,7 +1477,7 @@
         },
         "minimum_output_quantity": {
           "default": 1,
-          "maximum": 5,
+          "maximum": 10000,
           "minimum": 1,
           "title": "Minimum Output Quantity",
           "type": "integer"
@@ -1835,7 +1835,7 @@
         },
         "minimum_output_quantity": {
           "default": 1,
-          "maximum": 5,
+          "maximum": 10000,
           "minimum": 1,
           "title": "Minimum Output Quantity",
           "type": "integer"

@@ -205,6 +205,12 @@ APPROVED_OPEN_SINKS: tuple[OpenSink, ...] = (
     ),
     OpenSink(
         "kenshi_agent/tooling/live_dev.py",
+        "_LaunchProgress.say",
+        "reviewed_non_event.write",
+        "line + '\\n'",
+    ),
+    OpenSink(
+        "kenshi_agent/tooling/live_dev.py",
         "_emit_affordance_menu",
         "reviewed_non_event.write",
         "json.dumps(payload, separators=(',', ':')) + '\\n'",

@@ -254,7 +254,6 @@ class LaunchConfig(ConfigModel):
         gt=0.0,
         le=10.0,
     )
-    post_load_health_seconds: float = Field(default=0.0, ge=0.0, le=600.0)
 
     @model_validator(mode="after")
     def required_profile_has_a_file(self) -> LaunchConfig:

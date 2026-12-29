@@ -36,13 +36,18 @@ from ...core.operation import (
     ThreatResponseStrategy,
     TravelToMapDestinationAction,
 )
-from ...core.telemetry import ContextActionKind, NativeWireCommand
+from ...core.telemetry import (
+    ContextActionKind,
+    NativeCommandAcknowledgement,
+    NativeWireCommand,
+)
 from ...core.transport import (
     ActionReceipt,
     CommandDispatchContext,
     Transition,
 )
 from ...input_boundary import ExecutionToken
+from ...native_results import explain_native_result
 from ...operation_definitions import BoundOperation
 from ...options import (
     NativeMovementAction,
@@ -183,7 +188,7 @@ class AtomicMovementHandler:
                 reason=(
                     "Native action reached its definition-declared exact terminal."
                     if succeeded
-                    else "Native action lacked its definition-declared exact terminal."
+                    else _unconfirmed_ending(acknowledgement)
                 ),
             )
         accepted = transition.receipt.accepted or transition.receipt.executed
@@ -199,6 +204,19 @@ class AtomicMovementHandler:
         context: OperationContext,
     ) -> OperationResult:
         return _cancelled(active, context)
+
+
+def _unconfirmed_ending(
+    acknowledgement: NativeCommandAcknowledgement | None,
+) -> str:
+    """Say how the mod answered, not only that it was not the hoped-for answer."""
+
+    if acknowledgement is None:
+        return "The mod gave no final answer for this action."
+    return (
+        f"The mod answered {acknowledgement.status.value!r}: "
+        f"{acknowledgement.reason}.{explain_native_result(acknowledgement.reason)}"
+    )
 
 
 @dataclass(frozen=True, slots=True)

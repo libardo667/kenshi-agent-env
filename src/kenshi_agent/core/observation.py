@@ -260,6 +260,9 @@ class Observation(StrictModel):
                 "distance": target.distance,
                 "context_actions": [action.value for action in target.context_actions],
                 "mining_resource_level": target.mining_resource_level,
+                "machine": (
+                    _json_model(target.machine) if target.machine is not None else None
+                ),
                 **(
                     {
                         "operator_capacity": target.operator_capacity,

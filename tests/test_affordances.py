@@ -22,11 +22,16 @@ from kenshi_agent.core.affordance import AffordanceLifecycleStatus
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import ControlMode, OpenTradeWindowAction
 from kenshi_agent.core.telemetry import (
+    AdvertisedTask,
     CharacterState,
     ContextActionKind,
+    DiscoveredObject,
     Disposition,
     GameState,
     KnownMapDestination,
+    MachineInput,
+    MachineProduction,
+    MachineState,
     NearbyEntity,
     NormalizedPointerBounds,
     PlatoonState,
@@ -625,6 +630,162 @@ def test_planner_requires_exact_target_only_when_a_semantic_is_ambiguous() -> No
         )
 
 
+def _machine(
+    *,
+    quantity: int,
+    capacity: int | None,
+    full: bool,
+    state: str = "normal",
+    inputs: list[MachineInput] | None = None,
+    power_wanted: float = 0.0,
+) -> MachineState:
+    return MachineState(
+        function="natural_mine",
+        needs_operating=True,
+        needs_work_now=True,
+        operator_capacity=3,
+        current_operators_complete=True,
+        power_wanted=power_wanted,
+        power_on=False,
+        has_power=False,
+        production=MachineProduction(
+            state=state,  # type: ignore[arg-type]
+            output_item="Raw Iron",
+            output_quantity=quantity,
+            output_capacity=capacity,
+            output_full=full,
+            output_empty=quantity == 0,
+            inputs=inputs or [],
+        ),
+    )
+
+
+def _iron_deposit_observation(
+    machine: MachineState,
+    name: str = "Iron Resource",
+) -> Observation:
+    actor = CharacterState(id="entity-bark", name="Bark")
+    assert machine.production is not None
+    quantity = machine.production.output_quantity
+    deposit = WorldTarget(
+        id="resource-iron",
+        name=name,
+        kind="natural_resource",
+        position=Vec3(x=10, y=0, z=20),
+        distance=45,
+        context_actions=[ContextActionKind.OPERATE],
+        default_task="operate_machinery",
+        operator_capacity=3,
+        current_operators_complete=True,
+        output_inventory=[
+            ResourceOutputItem(name="Raw Iron", quantity=quantity, item_type=4)
+        ],
+        output_inventory_complete=True,
+        machine=machine,
+    )
+    observation = _observation(
+        capabilities=[
+            "control.perform_context_action",
+            "control.perform_object_order",
+            "control.produce_resource_output",
+            "game.pause",
+            "game.speed",
+            "identity.stable_handles",
+            "world.context_targets",
+            "world.resource_operators",
+        ],
+        roster=[actor],
+        targets=[deposit],
+        primary_character_id=actor.id,
+        selected_character_ids=[actor.id],
+        ui=UIState(active_screen="world", dialogue_open=False, modal_open=False),
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.discovered_objects.append(
+        DiscoveredObject(
+            id=deposit.id,
+            name=deposit.name,
+            category="BUILDING",
+            distance=45,
+            advertised_tasks=[
+                AdvertisedTask(value=1, name="LOOT_TARGET", source="menu")
+            ],
+            machine=machine,
+        )
+    )
+    return observation
+
+
+def _offer_text(observation: Observation, semantic: str) -> str:
+    [offer] = [
+        offer
+        for offer in offered_affordances(observation)
+        if offer.semantic == semantic
+    ]
+    return offer.description
+
+
+def test_a_full_deposit_says_so_and_how_to_empty_it() -> None:
+    # The live failure of 2026-12-29: five raw iron already in the deposit, and
+    # the agent sent people to work it three times without being told.
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+
+    operate = _offer_text(observation, "operate")
+    assert "FULL (5/5 Raw Iron)" in operate
+    assert "loot_target" in operate and "transfer_item" in operate
+    collect = _offer_text(observation, "loot_target")
+    assert "how a machine's output is collected" in collect
+    assert "FULL (5/5 Raw Iron)" in collect
+
+
+def test_a_deposit_with_room_does_not_claim_to_be_full() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=2, capacity=5, full=False)
+    )
+
+    operate = _offer_text(observation, "operate")
+    assert "FULL" not in operate
+    assert "Output holds 2/5 Raw Iron" in operate
+
+
+def test_production_continues_past_five_when_kenshi_allows_more() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=7, capacity=20, full=False)
+    )
+
+    [offer] = [
+        offer
+        for offer in offered_affordances(observation)
+        if offer.operation_kind == "produce_resource_output"
+    ]
+    assert offer.operation_arguments["minimum_output_quantity"] == 8
+
+
+def test_machine_wording_fits_an_offer_whatever_kenshi_reports() -> None:
+    inputs = [
+        MachineInput(item=f"{index} " + "x" * 190, amount=123.456, capacity=9999)
+        for index in range(63)
+    ]
+    # The empty input is what has stopped it, so it must survive the shortening.
+    inputs.append(MachineInput(item="Water", amount=0, capacity=4))
+    machine = _machine(
+        quantity=99999,
+        capacity=99999,
+        full=True,
+        state="impossible",
+        inputs=inputs,
+        power_wanted=5.0,
+    )
+    observation = _iron_deposit_observation(machine, name="N" * 200)
+
+    for semantic in ("operate", "loot_target"):
+        text = _offer_text(observation, semantic)
+        assert "Water 0/4" in text and "61 more" in text
+        assert "no power" in text
+
+
 def test_resource_production_is_withheld_while_exact_output_is_full() -> None:
     actor = CharacterState(id="entity-bark", name="Bark")
     full_resource = WorldTarget(
@@ -642,6 +803,7 @@ def test_resource_production_is_withheld_while_exact_output_is_full() -> None:
             ResourceOutputItem(name="Copper", quantity=5, item_type=4)
         ],
         output_inventory_complete=True,
+        machine=_machine(quantity=5, capacity=5, full=True),
     )
     observation = _observation(
         capabilities=[

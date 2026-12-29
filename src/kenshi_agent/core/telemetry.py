@@ -550,6 +550,97 @@ class ProspectSurvey(StrictModel):
     readings: list[ProspectReading] = Field(default_factory=list, max_length=32)
 
 
+class MachineInput(StrictModel):
+    """One thing a machine consumes, and how much of it is loaded."""
+
+    item: str = Field(default="", max_length=200)
+    amount: float
+    capacity: int
+
+
+class MachineProduction(StrictModel):
+    """What a machine makes, straight from Kenshi's `ProductionBuilding`."""
+
+    # Kenshi refreshes this only while the machine is being worked, so an
+    # untouched machine can be full and still say `normal`. `output_full` is
+    # asked fresh every time and is the one to trust.
+    state: Literal["starved", "full", "normal", "impossible", "unknown"]
+    output_item: str = Field(default="", max_length=200)
+    output_quantity: int
+    output_capacity: int | None = None
+    output_full: bool
+    output_empty: bool
+    inputs: list[MachineInput] = Field(default_factory=list, max_length=64)
+
+
+class MachineState(StrictModel):
+    """What a player reads off a machine before sending anyone to it.
+
+    Kenshi treats an ore deposit, a furnace, a well, a farm, a workbench and a
+    generator as one kind of thing: people operate it, it may want inputs or
+    power, and it stops when its output is full. Nothing here is inferred.
+    """
+
+    function: str = Field(min_length=1, max_length=80)
+    needs_operating: bool
+    needs_work_now: bool
+    operator_capacity: int = Field(ge=0)
+    current_operator_ids: list[str] = Field(default_factory=list, max_length=64)
+    current_operators_complete: bool
+    power_wanted: float
+    power_on: bool
+    has_power: bool
+    production: MachineProduction | None = None
+
+    @property
+    def output_is_full(self) -> bool:
+        return self.production is not None and self.production.output_full
+
+    def summary(self) -> str:
+        """Say what operating this machine would achieve right now.
+
+        Short whatever Kenshi reports, because it is quoted inside offers whose
+        length is limited. The full reading stays in the telemetry beside it.
+        """
+
+        parts: list[str] = []
+        made = self.production
+        if made is not None:
+            stock = f"{made.output_quantity}"
+            if made.output_capacity is not None:
+                stock += f"/{made.output_capacity}"
+            if made.output_item:
+                stock += f" {made.output_item[:40]}"
+            if made.output_full:
+                parts.append(
+                    f"Output is FULL ({stock}): working it makes nothing until "
+                    "some is taken out."
+                )
+            else:
+                parts.append(f"Output holds {stock}.")
+            # Empty ones first: those are what stops it.
+            wanted = sorted(made.inputs, key=lambda item: item.amount > 0)
+            if wanted:
+                listed = ", ".join(
+                    f"{item.item[:40] or 'an input'} {item.amount:g}/{item.capacity}"
+                    for item in wanted[:3]
+                )
+                more = f" and {len(wanted) - 3} more" if len(wanted) > 3 else ""
+                parts.append(f"Inputs loaded: {listed}{more}.")
+            if made.state == "starved" and not made.output_full:
+                parts.append("Kenshi has stopped it for lack of inputs.")
+            if made.state == "impossible":
+                parts.append("Kenshi says it cannot produce as it is set up.")
+        if self.power_wanted > 0 and not self.has_power:
+            parts.append("It has no power.")
+        if self.operator_capacity > 0:
+            working = len(self.current_operator_ids)
+            parts.append(f"{working}/{self.operator_capacity} people working it.")
+        if made is not None and not self.needs_operating:
+            parts.append("It runs without anyone working it.")
+        return " ".join(parts)
+
+
 class DiscoveredObject(StrictModel):
     """One nearby object and what Kenshi says it can be ordered to do.
 
@@ -570,6 +661,8 @@ class DiscoveredObject(StrictModel):
     distance: float = Field(ge=0.0)
     advertised_tasks: list[AdvertisedTask] = Field(default_factory=list, max_length=64)
     advertised_tasks_probed: bool = True
+    # None for anything Kenshi does not treat as a usable machine.
+    machine: MachineState | None = None
 
     def orderable_task_names(self) -> tuple[str, ...]:
         """Lowercased wire-ready task names Kenshi currently advertises on this object."""
@@ -637,6 +730,7 @@ class WorldTarget(StrictModel):
         max_length=128,
     )
     output_inventory_complete: bool = False
+    machine: MachineState | None = None
     screen_position: Vec2 | None = None
     # What Kenshi itself says the current selection may order this target to
     # do, discovered by probing its TaskType vocabulary rather than by the
@@ -1450,7 +1544,7 @@ class NativeCommandAcknowledgement(StrictModel):
     distance_units: float = Field(default=0.0, ge=0.0, le=2000.0)
     # Retained in the acknowledgement so an adopted resource-production
     # command cannot silently satisfy a later request for a larger yield.
-    minimum_output_quantity: int = Field(default=1, ge=1, le=5)
+    minimum_output_quantity: int = Field(default=1, ge=1, le=10_000)
     # A transfer names two inventories and one slot. `target_id` is the source
     # owner; these are the rest of the address. Native code resolves the item
     # through `InventorySection::getItemAt(x, y)`, so the model slot names the

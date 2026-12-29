@@ -664,9 +664,42 @@ def event_category(record: dict[str, Any]) -> str:
     return category
 
 
+class LineTail:
+    """Read whole new lines from a file another process is still writing."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._offset = 0
+
+    def read(self) -> list[str]:
+        if not self._path.exists():
+            return []
+        lines: list[str] = []
+        with self._path.open("rb") as handle:
+            handle.seek(self._offset)
+            for line in handle:
+                if not line.endswith(b"\n"):
+                    break
+                self._offset += len(line)
+                lines.append(line.decode("utf-8", errors="replace"))
+        return lines
+
+
+def format_launch_line(line: str) -> tuple[str, bool] | None:
+    """Render one launch message, and whether the game's window now exists."""
+
+    try:
+        record = json.loads(line)
+        text = f"STARTING | {float(record['elapsed_seconds']):.0f}s | {record['message']}"
+        return text, record.get("game_window_ready") is True
+    except (AttributeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        return None
+
+
 def show_overlay(
     log_path: Path,
     *,
+    launch_log_path: Path | None = None,
     title: str = "Kenshi Agent",
     opacity: float = 0.82,
     auto_close_seconds: float = 0.0,
@@ -738,6 +771,51 @@ def show_overlay(
             root.deiconify()
             root.lift()
 
+    def make_click_through() -> None:
+        # Applied last, once the window is fully built, positioned and mapped.
+        # Applying it before Tk finishes arranging the toplevel left the bit set on
+        # a window Tk then re-framed, so the style read back correctly while the
+        # overlay carried on swallowing clicks.
+        root.update_idletasks()
+        if not _make_click_through(root.winfo_id()):
+            restore_anchor()
+            root.destroy()
+            raise RuntimeError(
+                "Windows could not make the decision overlay click-through; the "
+                "viewer was closed so it cannot swallow input meant for Kenshi."
+            )
+
+    def dock_beside_the_game() -> None:
+        """Place the window again, now that Kenshi has one to sit beside.
+
+        A launch opens this window before Kenshi exists, so its first position
+        was chosen without knowing where the game would be.
+        """
+
+        nonlocal restore_anchor, effective_overlay
+        if effective_overlay:
+            return
+        restore_anchor()
+        restore_anchor, covers_game = _dock_beside_windows_terminal(
+            root,
+            window_title_contains=window_title_contains,
+        )
+        if not covers_game:
+            root.lift()
+            return
+        effective_overlay = True
+        root.attributes("-topmost", True)
+        root.attributes("-alpha", opacity)
+        root.update_idletasks()
+        if not _exclude_from_capture(root.winfo_id()):
+            restore_anchor()
+            root.destroy()
+            raise RuntimeError(
+                "Windows could not exclude the decision overlay from screenshots; "
+                "the viewer was closed so it cannot contaminate model input."
+            )
+        make_click_through()
+
     heading = tk.Label(
         root,
         text=(
@@ -770,7 +848,8 @@ def show_overlay(
     )
     text.pack(fill="both", expand=True)
 
-    offset = 0
+    log = LineTail(log_path)
+    launch_log = LineTail(launch_log_path) if launch_log_path is not None else None
     close_scheduled = False
     feed_state = OverlayFeedState()
     progress_tag = "_coalesced_option_progress"
@@ -807,63 +886,62 @@ def show_overlay(
         text.configure(state="disabled")
         append(value, category, replaceable_progress=True)
 
-    append("Waiting for the agent run to begin...", "thinking")
+    append(
+        "Starting Kenshi for the agent..."
+        if launch_log is not None
+        else "Waiting for the agent run to begin...",
+        "thinking",
+    )
 
     def poll() -> None:
-        nonlocal offset, close_scheduled
+        nonlocal close_scheduled
         if owner_pid is not None and not owner_process_is_alive(owner_pid):
             root.destroy()
             return
-        if log_path.exists():
-            with log_path.open("r", encoding="utf-8") as handle:
-                handle.seek(offset)
-                while line := handle.readline():
-                    offset = handle.tell()
-                    try:
-                        record = json.loads(line)
-                        record = feed_state.annotate_turn(record)
-                        rendered = format_event(record)
-                    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-                        continue
-                    if rendered is not None:
-                        category = event_category(record)
-                        operation = feed_state.operation(record, rendered)
-                        if operation == "append":
-                            append(
-                                rendered,
-                                category,
-                                replaceable_progress=(
-                                    record.get("event_type") == "option_progress"
-                                ),
-                            )
-                        elif operation == "replace":
-                            replace_progress(rendered, category)
-                    banner = ownership_banner(record)
-                    if banner is not None:
-                        banner_text, banner_colour = banner
-                        heading.configure(text=banner_text, bg=banner_colour)
-                    if (
-                        record.get("event_type") == "run_finished"
-                        and auto_close_seconds > 0
-                        and not close_scheduled
-                    ):
-                        close_scheduled = True
-                        root.after(int(auto_close_seconds * 1000), root.destroy)
+        if launch_log is not None:
+            for line in launch_log.read():
+                stage = format_launch_line(line)
+                if stage is None:
+                    continue
+                message, game_window_ready = stage
+                append(message, "thinking")
+                if game_window_ready:
+                    dock_beside_the_game()
+        for line in log.read():
+            try:
+                record = json.loads(line)
+                record = feed_state.annotate_turn(record)
+                rendered = format_event(record)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                continue
+            if rendered is not None:
+                category = event_category(record)
+                operation = feed_state.operation(record, rendered)
+                if operation == "append":
+                    append(
+                        rendered,
+                        category,
+                        replaceable_progress=(
+                            record.get("event_type") == "option_progress"
+                        ),
+                    )
+                elif operation == "replace":
+                    replace_progress(rendered, category)
+            banner = ownership_banner(record)
+            if banner is not None:
+                banner_text, banner_colour = banner
+                heading.configure(text=banner_text, bg=banner_colour)
+            if (
+                record.get("event_type") == "run_finished"
+                and auto_close_seconds > 0
+                and not close_scheduled
+            ):
+                close_scheduled = True
+                root.after(int(auto_close_seconds * 1000), root.destroy)
         root.after(150, poll)
 
     if effective_overlay:
-        # Applied last, once the window is fully built, positioned and mapped.
-        # Applying it before Tk finishes arranging the toplevel left the bit set on
-        # a window Tk then re-framed, so the style read back correctly while the
-        # overlay carried on swallowing clicks.
-        root.update_idletasks()
-        if not _make_click_through(root.winfo_id()):
-            restore_anchor()
-            root.destroy()
-            raise RuntimeError(
-                "Windows could not make the decision overlay click-through; the "
-                "viewer was closed so it cannot swallow input meant for Kenshi."
-            )
+        make_click_through()
 
     root.after(50, poll)
     try:
@@ -1194,6 +1272,10 @@ def _exclude_from_capture(window_id: int) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m kenshi_agent.tooling.overlay")
     parser.add_argument("--log", required=True)
+    parser.add_argument(
+        "--launch-log",
+        help="Progress of the launch this window was opened for.",
+    )
     parser.add_argument("--title", default="Kenshi Agent")
     parser.add_argument("--opacity", type=float, default=0.82)
     parser.add_argument("--auto-close-seconds", type=float, default=0.0)
@@ -1207,6 +1289,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     show_overlay(
         Path(args.log).expanduser().resolve(),
+        launch_log_path=(
+            Path(args.launch_log).expanduser().resolve() if args.launch_log else None
+        ),
         title=args.title,
         opacity=args.opacity,
         auto_close_seconds=args.auto_close_seconds,

@@ -7,6 +7,7 @@ items, and refused all three.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -27,12 +28,12 @@ from kenshi_agent.core.world import WorldStateRevision
 from kenshi_agent.operation_definitions import NATIVE_TRANSFER_CAPABILITY
 
 
-def _item(name: str, x: int, y: int) -> InventorySlotItem:
+def _item(name: str, x: int, y: int, quantity: int = 1) -> InventorySlotItem:
     return InventorySlotItem(
         item_name=name,
         item_sell_value=10,
         item_base_value=10,
-        item_quantity=1,
+        item_quantity=quantity,
         item_type=1,
         x=x,
         y=y,
@@ -307,3 +308,86 @@ def test_transfer_definition_admits_partial_transfer_and_labels_target_mismatch(
     assert "is offered, but not on 'entity-barman'" in message
     assert "inventory-transfer-" in message
     assert "to Fish)" in message or "to Barman)" in message
+
+
+def test_a_transfer_offer_says_how_many_are_in_the_stack() -> None:
+    deposit = _inventory(
+        "entity-deposit",
+        "Iron Resource",
+        player_owned=False,
+        sections=[
+            InventorySectionView(
+                name="out",
+                width=4,
+                height=4,
+                items=[_item("Raw Iron", 0, 0, 5), _item("Stone", 1, 0)],
+            )
+        ],
+    )
+
+    described = [
+        offer.description
+        for offer in offered_affordances(_observation([deposit, _fish()]))
+        if offer.operation_kind == "transfer_item"
+    ]
+
+    assert any("'Raw Iron' x5 from 'Iron Resource'" in text for text in described)
+    assert any("'Stone' from 'Iron Resource'" in text for text in described)
+
+
+def test_a_transfer_that_failed_reports_the_mods_own_answer() -> None:
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from kenshi_agent.core.telemetry import (
+        NativeCommandAcknowledgement,
+        NativeCommandStatus,
+    )
+    from kenshi_agent.core.transport import ActionReceipt, Transition
+    from kenshi_agent.execution.handlers.movement import AtomicMovementHandler
+    from kenshi_agent.execution.types import OperationStatus
+    from kenshi_agent.operation_definitions import TRANSFER_ITEM_DEFINITION
+
+    async def run(reason: str, status: NativeCommandStatus) -> Any:
+        acknowledgement = NativeCommandAcknowledgement.model_construct(
+            command_id="cmd-0123456789abcdef0123456789abcdef",
+            command="transfer_item",
+            status=status,
+            reason=reason,
+        )
+        transition = Transition.model_construct(
+            receipt=ActionReceipt.model_construct(
+                native_acknowledgement=acknowledgement
+            ),
+            observation=_observation([]),
+            terminated=False,
+            success=None,
+        )
+
+        async def operation(*_: object, **__: object) -> Transition:
+            return transition
+
+        handler = AtomicMovementHandler(operation, verify_native_terminal=True)
+        return await handler.execute(
+            cast(
+                Any,
+                SimpleNamespace(
+                    operation=None,
+                    definition=TRANSFER_ITEM_DEFINITION,
+                ),
+            ),
+            cast(
+                Any,
+                SimpleNamespace(
+                    command=object(), token=None, progress=lambda *_, **__: None
+                ),
+            ),
+        )
+
+    full = asyncio.run(run("no_room", NativeCommandStatus.REJECTED))
+    assert full.status is OperationStatus.FAILED
+    assert "'rejected': no_room" in full.reason
+    assert "has no space for this item" in full.reason
+
+    moved = asyncio.run(run("item_transferred", NativeCommandStatus.COMPLETED))
+    assert moved.status is OperationStatus.SUCCEEDED

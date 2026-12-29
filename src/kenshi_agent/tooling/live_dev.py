@@ -5,19 +5,23 @@ import asyncio
 import csv
 import ctypes
 import hashlib
+import importlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import (
     AbstractContextManager,
     contextmanager,
     nullcontext,
+    suppress,
 )
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -1005,21 +1009,23 @@ def _validate_calibrated_client_rect(
     )
 
 
-async def _observe_loaded_paused_health(
+async def _confirm_ready_to_play(
     reader: TelemetryReader,
     controller: InputController,
     *,
-    duration_seconds: float,
+    timeout: float,
     health_check: Callable[[], None] | None = None,
 ) -> None:
-    if duration_seconds <= 0:
-        return
-    initial = reader.read()
-    if initial.stale:
-        raise LaunchFailed("Post-load health observation began with stale telemetry.")
-    initial_sequence = initial.snapshot.sequence
-    last_sequence = initial_sequence
-    deadline = time.monotonic() + duration_seconds
+    """Return as soon as the mod reports a world the agent can act in.
+
+    The mod publishes from Kenshi's own game loop, so two new publications of a
+    loaded, paused squad that accepts orders mean the game is up and listening.
+    Waiting any longer proves nothing about later: whatever can go wrong after
+    this point can go wrong during play too, so the run watches for it there.
+    """
+
+    first_sequence: int | None = None
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if health_check is not None:
             health_check()
@@ -1028,31 +1034,66 @@ async def _observe_loaded_paused_health(
         except (OSError, RuntimeError, ValueError):
             title = None
         if title is not None:
-            raise LaunchFailed(
-                f"Post-load health observation failed because {title!r} appeared."
-            )
+            raise LaunchFailed(f"Kenshi stopped after loading: {title!r} appeared.")
         try:
             result = reader.read()
-        except TelemetryReadError as exc:
-            raise LaunchFailed(
-                f"Post-load health observation lost telemetry: {exc}"
-            ) from exc
+        except TelemetryReadError:
+            await asyncio.sleep(0.1)
+            continue
         snapshot = result.snapshot
-        if (
-            result.stale
-            or not snapshot.game.loaded
-            or not snapshot.roster
-            or snapshot.game.paused is not True
-        ):
-            raise LaunchFailed(
-                "Post-load health observation lost a fresh loaded paused squad."
-            )
-        last_sequence = max(last_sequence, snapshot.sequence)
-        await asyncio.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
-    if last_sequence <= initial_sequence:
-        raise LaunchFailed(
-            "Post-load health observation saw no advancing telemetry sequence."
+        if not result.stale:
+            if not snapshot.game.loaded or snapshot.game.paused is not True:
+                raise LaunchFailed(
+                    "The loaded world stopped being loaded and paused before the "
+                    "agent could take over."
+                )
+            if snapshot.roster and snapshot.controller_commands.available:
+                if first_sequence is None:
+                    first_sequence = snapshot.sequence
+                elif snapshot.sequence >= first_sequence + 2:
+                    return
+        await asyncio.sleep(0.1)
+    raise TimeoutError(
+        "Timed out waiting for the mod to keep reporting a loaded, paused squad."
+    )
+
+
+class _LaunchProgress:
+    """Say what a launch is doing, on the console and in the agent window."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path
+        self._started = time.monotonic()
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+
+    def say(self, message: str, *, game_window_ready: bool = False) -> None:
+        elapsed = time.monotonic() - self._started
+        print(f"[{elapsed:5.1f}s] {message}")
+        if self._path is None:
+            return
+        line = json.dumps(
+            {
+                "elapsed_seconds": round(elapsed, 1),
+                "message": message,
+                "game_window_ready": game_window_ready,
+            }
         )
+        with self._path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+
+@dataclass(slots=True)
+class _LaunchSession:
+    """What a launch hands to the run that follows it."""
+
+    status: _LaunchProgress
+    # Started before Kenshi is, and read again when the run ends, so a graphics
+    # reset anywhere in between is reported.
+    monitor: GpuTdrMonitor | None = None
+    # Work that can happen while Kenshi loads instead of after it.
+    while_loading: Callable[[], None] | None = None
 
 
 async def _perform_launch(
@@ -1062,7 +1103,10 @@ async def _perform_launch(
     monitor: GpuTdrMonitor | None,
     scenario_manifest: ScenarioFixtureManifest | None = None,
     game_start: AuthoredGameStart | None = None,
+    *,
+    session: _LaunchSession,
 ) -> None:
+    status = session.status
     health_check = monitor.raise_if_new if monitor is not None else None
     _disable_re_kenshi_startup_panel(_re_kenshi_settings_path())
     launched_at = datetime.now(UTC)
@@ -1071,9 +1115,12 @@ async def _perform_launch(
         # Start Kenshi's installed bootstrap. It resolves the settings and mod
         # order, then RE_Kenshi replaces it with the patched child executable.
         # A shortcut or direct archived-child launch is not an authority.
+        status.say("Starting Kenshi.")
         os.startfile(target, cwd=str(target.parent))  # type: ignore[attr-defined]
     else:
-        print("Resuming the existing full-size native Kenshi window.")
+        status.say("Resuming the existing full-size native Kenshi window.")
+    if session.while_loading is not None:
+        session.while_loading()
     await _wait_until(
         lambda: controller.client_rect().width > 0,
         args.timeout,
@@ -1090,6 +1137,7 @@ async def _perform_launch(
             controller=controller,
             health_check=health_check,
         )
+    status.say("Kenshi's window is open. Waiting for the mod.", game_window_ready=True)
     status_path = config.telemetry.file.parent / "plugin_status.json"
     await _wait_until(
         lambda: _plugin_ready(status_path, launched_at),
@@ -1098,11 +1146,11 @@ async def _perform_launch(
         controller=controller,
         health_check=health_check,
     )
-    await asyncio.sleep(2.0)
     if monitor is not None:
         monitor.raise_if_new(force=True)
 
     if args.continue_game:
+        status.say("The mod is running. Loading the world from the title screen.")
         reader = _telemetry_read(config)
         if scenario_manifest is not None:
             await _dispatch_native_startup_command(
@@ -1140,12 +1188,13 @@ async def _perform_launch(
             timeout=args.timeout,
             health_check=health_check,
         )
-        await _observe_loaded_paused_health(
+        await _confirm_ready_to_play(
             reader,
             controller,
-            duration_seconds=config.launch.post_load_health_seconds,
+            timeout=args.timeout,
             health_check=health_check,
         )
+        status.say("The world is loaded, paused and taking orders.")
         if game_start is not None:
             result = reader.read()
             if result.stale:
@@ -1204,11 +1253,17 @@ async def _launch(
     args: argparse.Namespace,
     *,
     manage_display_lease: bool = True,
+    session: _LaunchSession | None = None,
 ) -> int:
     if os.name != "nt":
         raise SystemExit("The live developer launcher must run with Windows Python.")
     config = load_config(_config_path(args))
+    if session is None:
+        session = _LaunchSession(_LaunchProgress())
     monitor = GpuTdrMonitor() if config.launch.monitor_gpu_tdr else None
+    session.monitor = monitor
+    if not args.preflight_only:
+        session.status.say("Checking Steam, memory and graphics.")
     scenario_manifest: ScenarioFixtureManifest | None = None
     game_start: AuthoredGameStart | None = None
     display_context: AbstractContextManager[None] = nullcontext()
@@ -1319,6 +1374,7 @@ async def _launch(
                 monitor,
                 scenario_manifest,
                 game_start,
+                session=session,
             )
     except (
         DisplayLeaseError,
@@ -2345,13 +2401,73 @@ def _agent_argv(
     return argv
 
 
+def _new_run_id() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+
+
+@contextmanager
+def _agent_window(
+    args: argparse.Namespace,
+    config: AppConfig,
+    run_id: str,
+    *,
+    launch_log: Path | None = None,
+) -> Iterator[None]:
+    """Show what the agent is doing beside the game, for a run that plays it."""
+
+    if args.control != "live" or not config.safety.automatic_takeover_enabled:
+        yield
+        return
+    command = [
+        sys.executable,
+        "-m",
+        "kenshi_agent.tooling.overlay",
+        "--log",
+        str(config.paths.runs_dir / run_id / "events.jsonl"),
+        "--title",
+        "Kenshi Control Ownership",
+        "--layout",
+        "companion",
+        "--owner-pid",
+        str(os.getpid()),
+        "--window-title-contains",
+        config.capture.window_title_contains,
+    ]
+    if launch_log is not None:
+        command += ["--launch-log", str(launch_log)]
+    window = subprocess.Popen(command, cwd=Path.cwd())
+    try:
+        yield
+    finally:
+        _terminate_owned_process(window)
+
+
+def _preload_model_client(config: AppConfig) -> None:
+    """Import the model library in the background while Kenshi loads.
+
+    It takes several seconds on Windows and nothing else is using them. A
+    failure is left alone: the run imports it again and reports it properly.
+    """
+
+    if config.planner.kind not in {"openai", "openrouter"} and not config.advisor.enabled:
+        return
+
+    def load() -> None:
+        with suppress(Exception):
+            importlib.import_module("openai")
+            importlib.import_module("openai.lib._pydantic")
+
+    threading.Thread(target=load, name="model-client-preload", daemon=True).start()
+
+
 def _run_agent(
     args: argparse.Namespace,
     *,
     manage_display_lease: bool = True,
+    session: _LaunchSession | None = None,
 ) -> int:
     config = load_config(_config_path(args))
-    run_id = args.run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    run_id = args.run_id or _new_run_id()
     scenario_attestation_path: Path | None = None
     try:
         if args.scenario is not None:
@@ -2377,9 +2493,12 @@ def _run_agent(
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 4
-    event_log = config.paths.runs_dir / run_id / "events.jsonl"
     display_context: AbstractContextManager[None] = nullcontext()
-    monitor: GpuTdrMonitor | None = None
+    monitor = session.monitor if session is not None else None
+    # A launch opened the window already, to show its own progress in it.
+    agent_window: AbstractContextManager[None] = (
+        nullcontext() if session is not None else _agent_window(args, config, run_id)
+    )
     try:
         if manage_display_lease and args.control != "plan-only" and os.name == "nt":
             display_context = _prepared_display_context(config, args)
@@ -2392,37 +2511,10 @@ def _run_agent(
 
     result: int | None = None
     try:
-        with display_context:
-            overlay: subprocess.Popen[bytes] | None = None
-            if (
-                args.control == "live"
-                and config.safety.automatic_takeover_enabled
-            ):
-                overlay = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-m",
-                        "kenshi_agent.tooling.overlay",
-                        "--log",
-                        str(event_log),
-                        "--title",
-                        "Kenshi Control Ownership",
-                        "--layout",
-                        "companion",
-                        "--owner-pid",
-                        str(os.getpid()),
-                        "--window-title-contains",
-                        config.capture.window_title_contains,
-                    ],
-                    cwd=Path.cwd(),
-                )
-            try:
-                result = agent_main(argv)
-                if monitor is not None:
-                    monitor.raise_if_new(force=True)
-            finally:
-                if overlay is not None:
-                    _terminate_owned_process(overlay)
+        with display_context, agent_window:
+            result = agent_main(argv)
+            if monitor is not None:
+                monitor.raise_if_new(force=True)
     except (
         DisplayLeaseError,
         GpuTdrDetected,
@@ -2464,14 +2556,24 @@ def _launch_and_run(args: argparse.Namespace) -> int:
 
     try:
         config = load_config(_config_path(args))
+        if args.run_id is None:
+            args.run_id = _new_run_id()
+        launch_log = config.paths.runs_dir / ".launch" / f"{args.run_id}.jsonl"
+        session = _LaunchSession(
+            _LaunchProgress(launch_log),
+            while_loading=lambda: _preload_model_client(config),
+        )
         display_context = _prepared_display_context(config, args)
-        with display_context:
+        with (
+            display_context,
+            _agent_window(args, config, args.run_id, launch_log=launch_log),
+        ):
             launch_result = asyncio.run(
-                _launch(args, manage_display_lease=False)
+                _launch(args, manage_display_lease=False, session=session)
             )
             if launch_result != 0:
                 return launch_result
-            return _run_agent(args, manage_display_lease=False)
+            return _run_agent(args, manage_display_lease=False, session=session)
     except (
         DisplayLeaseError,
         FileNotFoundError,
