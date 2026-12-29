@@ -738,18 +738,18 @@ def bind_perform_object_order(
         )
     matches = [
         found
-        for found in telemetry.discovered_objects
+        for found in telemetry.orderable_objects()
         if found.id == action.target_id
         and is_non_character_discovered_object(telemetry, found)
     ]
     if not matches:
         return _unbound(
             f"World object {action.target_id!r} is not a currently observed "
-            "non-character discovered object."
+            "non-character object."
         )
     if len(matches) > 1:
         return _unbound(
-            f"World object {action.target_id!r} matches {len(matches)} discovered "
+            f"World object {action.target_id!r} matches {len(matches)} observed "
             "entries; an ambiguous reference fails closed."
         )
     target = matches[0]
@@ -792,7 +792,7 @@ def perform_object_order_is_currently_authorable(observation: Observation) -> bo
         is_non_character_discovered_object(telemetry, found)
         and found.advertised_tasks_probed
         and bool(found.orderable_task_names())
-        for found in telemetry.discovered_objects
+        for found in telemetry.orderable_objects()
     )
 
 

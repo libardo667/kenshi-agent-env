@@ -118,7 +118,25 @@ def _snapshot() -> TelemetrySnapshot:
                 position=Vec3(x=1.0, y=0.0, z=2.0),
                 default_task="operate_machinery",
                 context_actions=[ContextActionKind("operate")],
-            )
+            ),
+            # Too far for `discovered_objects`, which holds what is close by.
+            WorldTarget(
+                id="entity-far-iron",
+                name="Iron Resource",
+                kind="natural_resource",
+                distance=1822.0,
+                position=Vec3(x=1800.0, y=0.0, z=280.0),
+                default_task="operate_machinery",
+                context_actions=[ContextActionKind("operate")],
+                advertised_tasks=[
+                    AdvertisedTask(
+                        value=7,
+                        name="LOOT_TARGET",
+                        source=AdvertisedTaskSource.MENU,
+                    )
+                ],
+                advertised_tasks_probed=True,
+            ),
         ],
         discovered_objects=[
             DiscoveredObject(
@@ -274,6 +292,26 @@ def test_every_command_that_must_name_an_action_can_form_one(wire_command: str) 
     request = _request(wire_command, target_id=target_id, context_action=context_action)
 
     assert str(request.context_action) != ""
+
+
+def test_an_order_on_a_far_deposit_can_be_formed_for_the_wire() -> None:
+    """Deposits a walk away are listed only among the world targets."""
+
+    request = _request(
+        NATIVE_OBJECT_ORDER_WIRE_COMMAND,
+        target_id="entity-far-iron",
+        context_action="loot_target",
+    )
+
+    assert request.target_id == "entity-far-iron"
+    assert str(request.context_action) == "loot_target"
+
+    with pytest.raises(RuntimeError, match="no longer advertises"):
+        _request(
+            NATIVE_OBJECT_ORDER_WIRE_COMMAND,
+            target_id="entity-far-iron",
+            context_action="use_bed_order",
+        )
 
 
 def test_an_order_the_target_stopped_advertising_is_refused_at_the_wire() -> None:

@@ -567,10 +567,11 @@ class PerformCharacterOrderAction(StrictModel):
 class PerformObjectOrderAction(StrictModel):
     """Issue one order Kenshi currently advertises on one exact world object.
 
-    Routes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`
-    (beds, chests, locked doors, cages, campfires, crafting benches, turrets,
-    training dummies, ground items, etc.) through Kenshi's native
-    `newPlayerTaskSelectedCharacters` dispatcher without hand-written verb fences.
+    Routes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`,
+    and on the ore deposits `world_targets` lists from farther away (beds, chests,
+    locked doors, cages, campfires, crafting benches, turrets, training dummies,
+    ground items, etc.) through Kenshi's native `newPlayerTaskSelectedCharacters`
+    dispatcher without hand-written verb fences.
     """
 
     kind: Literal["perform_object_order"] = "perform_object_order"

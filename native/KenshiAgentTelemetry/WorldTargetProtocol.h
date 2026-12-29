@@ -98,6 +98,8 @@ namespace KenshiAgentTelemetry
         int outputCapacity;
         bool outputFull;
         bool outputEmpty;
+        // Kenshi's answer to whether some input it needs has run out.
+        bool inputsEmpty;
 
         struct Input
         {

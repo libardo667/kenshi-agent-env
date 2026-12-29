@@ -1074,6 +1074,10 @@
           "title": "Output Empty",
           "type": "boolean"
         },
+        "inputs_empty": {
+          "title": "Inputs Empty",
+          "type": "boolean"
+        },
         "inputs": {
           "items": {
             "$ref": "#/$defs/MachineInput"
@@ -1087,7 +1091,8 @@
         "state",
         "output_quantity",
         "output_full",
-        "output_empty"
+        "output_empty",
+        "inputs_empty"
       ],
       "title": "MachineProduction",
       "type": "object"

@@ -1323,7 +1323,7 @@
     },
     "PerformObjectOrderAction": {
       "additionalProperties": false,
-      "description": "Issue one order Kenshi currently advertises on one exact world object.\n\nRoutes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`\n(beds, chests, locked doors, cages, campfires, crafting benches, turrets,\ntraining dummies, ground items, etc.) through Kenshi's native\n`newPlayerTaskSelectedCharacters` dispatcher without hand-written verb fences.",
+      "description": "Issue one order Kenshi currently advertises on one exact world object.\n\nRoutes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`,\nand on the ore deposits `world_targets` lists from farther away (beds, chests,\nlocked doors, cages, campfires, crafting benches, turrets, training dummies,\nground items, etc.) through Kenshi's native `newPlayerTaskSelectedCharacters`\ndispatcher without hand-written verb fences.",
       "properties": {
         "kind": {
           "const": "perform_object_order",

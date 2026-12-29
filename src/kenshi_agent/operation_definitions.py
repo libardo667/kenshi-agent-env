@@ -1661,7 +1661,8 @@ PERFORM_OBJECT_ORDER_DEFINITION = OperationDefinition(
     ),
     argument_source=(
         "target_id must be an exact currently observed non-character entry in "
-        "discovered_objects whose advertised tasks were probed this observation; "
+        "discovered_objects, or natural resource in world_targets, whose "
+        "advertised tasks were probed this observation; "
         "order must be one of that object's advertised task names, lowercased, "
         "exactly as telemetry reported it."
     ),

@@ -561,15 +561,18 @@ class MachineInput(StrictModel):
 class MachineProduction(StrictModel):
     """What a machine makes, straight from Kenshi's `ProductionBuilding`."""
 
-    # Kenshi refreshes this only while the machine is being worked, so an
-    # untouched machine can be full and still say `normal`. `output_full` is
-    # asked fresh every time and is the one to trust.
+    # Kenshi's own note from the last time it updated the machine. It goes
+    # stale both ways, above all in a paused game: an untouched machine can be
+    # full and say `normal`, and one just supplied still says `starved`.
+    # `output_full` and `inputs_empty` are asked fresh, so trust those.
     state: Literal["starved", "full", "normal", "impossible", "unknown"]
     output_item: str = Field(default="", max_length=200)
     output_quantity: int
     output_capacity: int | None = None
     output_full: bool
     output_empty: bool
+    # Whether some input it needs has run out.
+    inputs_empty: bool
     inputs: list[MachineInput] = Field(default_factory=list, max_length=64)
 
 
@@ -627,9 +630,8 @@ class MachineState(StrictModel):
                 )
                 more = f" and {len(wanted) - 3} more" if len(wanted) > 3 else ""
                 parts.append(f"Inputs loaded: {listed}{more}.")
-            # Kenshi can show `starved` for a machine that takes no inputs.
-            if made.state == "starved" and made.inputs and not made.output_full:
-                parts.append("Kenshi has stopped it for lack of inputs.")
+            if made.inputs_empty and made.inputs and not made.output_full:
+                parts.append("It is stopped for lack of inputs.")
             if made.state == "impossible":
                 parts.append("Kenshi says it cannot produce as it is set up.")
         if self.power_wanted > 0 and not self.has_power:
@@ -1734,6 +1736,44 @@ class TelemetrySnapshot(StrictModel):
     prospect_survey: ProspectSurvey | None = None
     known_map_destinations: list[KnownMapDestination] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+    def orderable_objects(self) -> list[DiscoveredObject]:
+        """Everything a world order may be aimed at, each with one reading.
+
+        Discovery stops at what is close by, while ore deposits are listed in
+        `world_targets` from much farther out with the same menu Kenshi gave
+        for the near ones. The mod takes orders on both, so a deposit must not
+        lose its orders for being a walk away.
+
+        Repeats inside `discovered_objects` are kept, so a reference that
+        names two entries stays ambiguous for whoever resolves it.
+        """
+
+        deposits = {
+            target.id: DiscoveredObject(
+                id=target.id,
+                name=target.name,
+                category="BUILDING",
+                distance=target.distance,
+                advertised_tasks=target.advertised_tasks,
+                advertised_tasks_probed=target.advertised_tasks_probed,
+                machine=target.machine,
+            )
+            for target in self.world_targets
+            if target.kind == "natural_resource"
+        }
+        objects: list[DiscoveredObject] = []
+        for found in self.discovered_objects:
+            deposit = deposits.pop(found.id, None)
+            if (
+                deposit is not None
+                and deposit.advertised_tasks_probed
+                and not found.advertised_tasks_probed
+            ):
+                found = deposit
+            objects.append(found)
+        objects.extend(deposits.values())
+        return objects
 
     def selected_characters(self) -> list[CharacterState]:
         """Resolve the complete selected set without consulting roster order."""

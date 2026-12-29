@@ -1977,14 +1977,14 @@ class KenshiControlSurface:
                 return "Native object order requires an exact order name."
             object_matches = [
                 found
-                for found in telemetry.discovered_objects
+                for found in telemetry.orderable_objects()
                 if found.id == target_id
                 and is_non_character_discovered_object(telemetry, found)
             ]
             if len(object_matches) != 1:
                 return (
                     "Native object-order target is absent or ambiguous in current "
-                    "discovered_objects telemetry."
+                    "telemetry."
                 )
             found = object_matches[0]
             if not found.advertised_tasks_probed:

@@ -134,8 +134,8 @@ safest play style.
   goods across. Ore is bulky, so a full backpack takes only part of it; use
   somebody with room, or make room, then put people back to work.
   Income comes from carrying the output off and selling it, so a mining plan
-  is work, collect, repeat, sell. An empty input or missing power stops a
-  machine the same way until somebody supplies it.
+  is work, collect, repeat, sell. A missing input (`inputs_empty`) or missing
+  power stops a machine the same way until somebody supplies it.
 - A carried character remains `conscious=false` until their carrier puts them
   down (`put_down_object`), even after vital limbs heal above zero.
 - Do not infer exact mechanics, factions, inventory ownership, prices, or map

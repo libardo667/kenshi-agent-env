@@ -1196,7 +1196,7 @@ namespace
             "\"production\":{\"state\":\"full\","
             "\"output_item\":\"Raw Iron\",\"output_quantity\":5,"
             "\"output_capacity\":5,\"output_full\":true,"
-            "\"output_empty\":false,\"inputs\":[{\"item\":\"Water\","
+            "\"output_empty\":false,\"inputs_empty\":false,\"inputs\":[{\"item\":\"Water\","
             "\"amount\":1.5,\"capacity\":4}]}}")
         {
             return Fail("a full ore deposit was not reported as Kenshi has it");
@@ -1228,12 +1228,22 @@ namespace
         {
             return Fail("a machine that cannot produce was not reported");
         }
+        // Kenshi's recorded state lags behind the inputs in both directions.
         idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_STARVED;
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine just supplied was still called starved");
+        idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
+        idle.inputs[0].amount = 0.0;
+        idle.inputsEmpty = true;
         if (std::string(MachineIdleReason(true, idle)) !=
             "machine_inputs_empty")
         {
-            return Fail("a starved machine was not reported");
+            return Fail("a machine out of an input was not reported");
         }
+        std::ostringstream emptyJson;
+        KenshiAgentTelemetry::AppendMachine(emptyJson, idle);
+        if (emptyJson.str().find("\"inputs_empty\":true") == std::string::npos)
+            return Fail("a missing input was not reported as Kenshi has it");
         idle.inputs.clear();
         if (!std::string(MachineIdleReason(true, idle)).empty())
             return Fail("a machine that takes no inputs was called starved");

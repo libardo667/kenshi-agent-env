@@ -21,7 +21,11 @@ from kenshi_agent.affordances import (
 )
 from kenshi_agent.core.affordance import AffordanceLifecycleStatus
 from kenshi_agent.core.observation import Observation
-from kenshi_agent.core.operation import ControlMode, OpenTradeWindowAction
+from kenshi_agent.core.operation import (
+    ControlMode,
+    OpenTradeWindowAction,
+    PerformObjectOrderAction,
+)
 from kenshi_agent.core.telemetry import (
     AdvertisedTask,
     CharacterState,
@@ -43,6 +47,11 @@ from kenshi_agent.core.telemetry import (
     WorldTarget,
 )
 from kenshi_agent.core.world import WorldStateRevision
+from kenshi_agent.operation_binders import (
+    BoundNamedTarget,
+    bind_perform_object_order,
+    perform_object_order_is_currently_authorable,
+)
 from kenshi_agent.operation_definitions import (
     APPROACH_DIALOGUE_TARGET_DEFINITION,
     OPEN_TRADE_WINDOW_DEFINITION,
@@ -659,6 +668,7 @@ def _machine(
             output_capacity=capacity,
             output_full=full,
             output_empty=quantity == 0,
+            inputs_empty=any(item.amount == 0 for item in inputs or []),
             inputs=inputs or [],
         ),
     )
@@ -804,6 +814,85 @@ def test_a_machine_without_inputs_is_never_called_short_of_them() -> None:
         inputs=[MachineInput(item="Raw Iron", amount=0, capacity=10)],
     )
     assert "lack of inputs" in hungry.summary()
+
+
+def test_a_furnace_just_supplied_is_not_called_short_of_inputs() -> None:
+    # Kenshi keeps its recorded `starved` until the machine next updates, which
+    # never happens in a paused game.
+    supplied = _machine(
+        quantity=0,
+        capacity=5,
+        full=False,
+        state="starved",
+        inputs=[MachineInput(item="Raw Iron", amount=10, capacity=10)],
+    )
+    assert "lack" not in supplied.summary()
+    run_dry = _machine(
+        quantity=0,
+        capacity=5,
+        full=False,
+        state="normal",
+        inputs=[MachineInput(item="Raw Iron", amount=0, capacity=10)],
+    )
+    assert "lack of inputs" in run_dry.summary()
+
+
+def _far_deposit_observation(machine: MachineState) -> Observation:
+    """A deposit beyond the object scan, which only `world_targets` lists."""
+
+    observation = _iron_deposit_observation(machine)
+    assert observation.telemetry is not None
+    [listed] = observation.telemetry.discovered_objects
+    observation.telemetry.discovered_objects.clear()
+    [deposit] = observation.telemetry.world_targets
+    deposit.distance = 1822
+    deposit.advertised_tasks = [
+        *listed.advertised_tasks,
+        AdvertisedTask(value=2, name="OPERATE_MACHINERY", source="menu"),
+    ]
+    deposit.advertised_tasks_probed = True
+    return observation
+
+
+def test_a_far_full_deposit_can_be_emptied_not_only_worked() -> None:
+    observation = _far_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+
+    collect = _offer_text(observation, "loot_target")
+    assert "FULL (5/5 Raw Iron)" in collect
+    assert "1822 away" in collect
+    # Working it is offered once, not again under Kenshi's own name for it.
+    orders = [
+        offer.semantic
+        for offer in offered_affordances(observation)
+        if offer.target is not None and offer.target.target_id == "resource-iron"
+    ]
+    assert sorted(orders) == ["loot_target", "operate"]
+
+
+def test_an_order_offered_on_a_far_deposit_can_be_issued() -> None:
+    observation = _far_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert perform_object_order_is_currently_authorable(observation)
+    order = PerformObjectOrderAction(target_id="resource-iron", order="loot_target")
+    bound = bind_perform_object_order(order, observation)
+    assert isinstance(bound, BoundNamedTarget)
+    assert bound.target_id == "resource-iron"
+
+    assert observation.telemetry is not None
+    observation.telemetry.world_targets[0].advertised_tasks_probed = False
+    refused = bind_perform_object_order(order, observation)
+    assert isinstance(refused, BindingFailure)
+    assert "not probed" in refused.reason
+
+
+def test_a_full_deposit_is_not_told_about_an_order_it_withholds() -> None:
+    full = _iron_deposit_observation(_machine(quantity=5, capacity=5, full=True))
+    assert "produce_resource_output" not in _offer_text(full, "operate")
+    room = _iron_deposit_observation(_machine(quantity=2, capacity=5, full=False))
+    assert "produce_resource_output" in _offer_text(room, "operate")
 
 
 def test_looting_a_chest_is_not_called_collecting_a_machines_output() -> None:

@@ -509,13 +509,19 @@ def _context_order_description(
             else f"({len(target.current_operator_ids)}/{target.operator_capacity} "
             "operator slots occupied) "
         )
+        # That order is withheld while nothing more fits, so do not name it then.
+        one_cycle = (
+            ""
+            if target.machine is not None and target.machine.output_is_full
+            else " produce_resource_output instead runs one +1 cycle and "
+            "releases the job."
+        )
         return (
             f"{_machine_facts(target.machine)}"
             f"Give the selection a standing job operating {target.name[:80]!r} "
             f"{staffing}(clearable via clear_character_jobs). Completes when "
             "somebody is accepted as operator, not when anything is made. "
-            f"Output stays inside. {_COLLECTING_OUTPUT} "
-            "produce_resource_output instead runs one +1 cycle and releases the job."
+            f"Output stays inside. {_COLLECTING_OUTPUT}{one_cycle}"
         )
     return f"Issue {order.value!r} to {target.name!r}."
 
@@ -672,7 +678,7 @@ def _context_order_offers(observation: Observation) -> Iterable[AffordanceOffer]
         and {NATIVE_OBJECT_ORDER_CAPABILITY, "identity.stable_handles"} <= capabilities
     ):
         seen_object_orders: set[tuple[str, str]] = set()
-        for found in telemetry.discovered_objects:
+        for found in telemetry.orderable_objects():
             if not found.advertised_tasks_probed:
                 continue
             if not is_non_character_discovered_object(telemetry, found):
@@ -1984,7 +1990,7 @@ def _context_order_source(observation: Observation) -> _SourceCompleteness:
     unprobed = any(
         is_non_character_discovered_object(telemetry, found)
         and not found.advertised_tasks_probed
-        for found in telemetry.discovered_objects
+        for found in telemetry.orderable_objects()
     )
     if (
         not telemetry.nearby_entities_complete

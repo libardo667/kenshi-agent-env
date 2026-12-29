@@ -1355,6 +1355,9 @@
             }
             machine.outputEmpty = production->isProductionEmpty();
         }
+        // What Kenshi asks on every update to decide a starved machine may run
+        // again. Unlike the recorded state it is right in a paused game too.
+        machine.inputsEmpty = production->isAnyInputsEmpty();
         const int inputCount = production->getNumConsumtionItems();
         for (int index = 0; index < inputCount; ++index)
         {

@@ -168,18 +168,15 @@ namespace KenshiAgentTelemetry
         if (!orderedToWorkIt || !machine.present || !machine.produces)
             return "";
         // Asked of the stock, not of the recorded state. Kenshi records `full`
-        // only when somebody works the machine and clears it on its next
-        // update, so the state misses a deposit that was full all along and
-        // still says `full` just after one is emptied in a paused game.
+        // and `starved` only when somebody works the machine and clears them
+        // on its next update. So the state misses a deposit that was full all
+        // along, and in a paused game it still says `full` just after one is
+        // emptied and `starved` just after a furnace is supplied.
         if (machine.outputFull)
             return "machine_output_full";
-        // `starved` is also the first value of Kenshi's enumeration, so a
-        // machine that takes no inputs may show it without wanting for any.
-        if (machine.productionState == MACHINE_PRODUCTION_STARVED &&
-            !machine.inputs.empty())
-        {
+        // A machine that takes no inputs cannot be out of them.
+        if (machine.inputsEmpty && !machine.inputs.empty())
             return "machine_inputs_empty";
-        }
         if (machine.productionState == MACHINE_PRODUCTION_IMPOSSIBLE)
             return "machine_cannot_produce";
         return "";
@@ -199,7 +196,8 @@ namespace KenshiAgentTelemetry
           outputQuantity(0),
           outputCapacity(-1),
           outputFull(false),
-          outputEmpty(false)
+          outputEmpty(false),
+          inputsEmpty(false)
     {
     }
 
@@ -273,6 +271,8 @@ namespace KenshiAgentTelemetry
              << (machine.outputFull ? "true" : "false");
         json << ",\"output_empty\":"
              << (machine.outputEmpty ? "true" : "false");
+        json << ",\"inputs_empty\":"
+             << (machine.inputsEmpty ? "true" : "false");
         json << ",\"inputs\":[";
         for (std::vector<MachineSnapshot::Input>::const_iterator it =
                  machine.inputs.begin();
