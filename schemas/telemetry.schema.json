@@ -447,7 +447,7 @@
     },
     "CharacterWorkState": {
       "additionalProperties": false,
-      "description": "Independent retained-work channels and current activity.\n\nKenshi's ordinary order queue, configured Jobs, permanent Jobs, and current\ngoal have separate owners and lifetimes. None is inferred from another.\nThe controller-issued command remains separate in ``controller_commands``.",
+      "description": "Independent retained-work channels and current activity.\n\nKenshi's ordinary order queue, configured Jobs, permanent Jobs, and current\ngoal have separate owners and lifetimes. None is inferred from another.\nThe controller-issued command remains separate in ``controller_commands``.\n\n``has_player_orders`` is Kenshi's own answer, not a summary of\n``ordinary_orders``: a lone order to get up off the ground is in the queue,\nbut Kenshi does not count it as one the player gave.",
       "properties": {
         "has_player_orders": {
           "title": "Has Player Orders",

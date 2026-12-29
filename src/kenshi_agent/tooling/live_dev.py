@@ -41,6 +41,7 @@ from ..core.operation import (
 from ..core.scenario import MANAGED_SAVE_NAME, ScenarioFixtureManifest
 from ..core.telemetry import (
     TITLE_SCREEN_NATIVE_COMMANDS,
+    ClockSnapshot,
     NativeCommandStatus,
     NativeWireCommand,
     ScenarioIdentity,
@@ -59,7 +60,7 @@ from ..scenario_validation import (
     attest_loaded_scenario,
     validate_current_scenario,
 )
-from ..telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
+from ..telemetry import ClockRead, TelemetryRead, TelemetryReader, TelemetryReadError
 from ..terminal_state import terminal_window_title
 from .affordance_watch import (
     AffordanceMenu,
@@ -695,7 +696,7 @@ def _native_startup_evidence_path(config: AppConfig) -> Path:
 
 
 def _native_request_for_snapshot(
-    snapshot: TelemetrySnapshot,
+    snapshot: TelemetrySnapshot | ClockSnapshot,
     *,
     command: NativeWireCommand,
     save_name: str = "",
@@ -875,10 +876,10 @@ async def _ensure_native_launch_pause(
     *,
     timeout: float,
     health_check: Callable[[], None] | None = None,
-) -> TelemetrySnapshot:
+) -> None:
     """Pause a freshly loaded world through the native request watcher."""
 
-    return await _dispatch_native_loaded_cleanup(
+    await _dispatch_native_loaded_cleanup(
         config,
         reader,
         controller,
@@ -910,17 +911,27 @@ async def _dispatch_native_loaded_cleanup(
     command: Literal["pause", "close_active_interface"],
     timeout: float,
     health_check: Callable[[], None] | None = None,
-) -> TelemetrySnapshot:
-    """Run one loaded-world cleanup command with exact terminal evidence."""
+) -> int:
+    """Run one loaded-world cleanup command with exact terminal evidence.
 
-    initial = reader.read()
+    Returns the telemetry sequence that proved it. Pausing reads only the clock,
+    so it still works when something else in the snapshot cannot be read.
+    """
+
+    def read() -> TelemetryRead | ClockRead:
+        return reader.read_clock() if command == "pause" else reader.read()
+
+    def settled(snapshot: TelemetrySnapshot | ClockSnapshot) -> bool:
+        if isinstance(snapshot, ClockSnapshot) or command == "pause":
+            return snapshot.game.paused is True
+        return not _blocking_interface_open(snapshot)
+
+    initial = read()
     if initial.stale:
         raise LaunchFailed(f"Native {command} cleanup requires fresh telemetry.")
     snapshot = initial.snapshot
-    if command == "pause" and snapshot.game.paused is True:
-        return snapshot
-    if command == "close_active_interface" and not _blocking_interface_open(snapshot):
-        return snapshot
+    if settled(snapshot):
+        return snapshot.sequence
     capability = "game.pause" if command == "pause" else "control.close_active_interface"
     if (
         not snapshot.game.loaded
@@ -948,7 +959,7 @@ async def _dispatch_native_loaded_cleanup(
                 f"Native {command} cleanup failed because {terminal_title!r} appeared."
             )
         try:
-            current = reader.read()
+            current = read()
         except TelemetryReadError:
             await asyncio.sleep(0.1)
             continue
@@ -982,18 +993,13 @@ async def _dispatch_native_loaded_cleanup(
             expected_reason = (
                 "world_paused" if command == "pause" else "active_interface_closed"
             )
-            state_confirmed = (
-                current_snapshot.game.paused is True
-                if command == "pause"
-                else not _blocking_interface_open(current_snapshot)
-            )
             if (
                 current_snapshot.sequence > snapshot.sequence
                 and acknowledgement.status is NativeCommandStatus.COMPLETED
                 and acknowledgement.reason == expected_reason
-                and state_confirmed
+                and settled(current_snapshot)
             ):
-                return current_snapshot
+                return current_snapshot.sequence
         await asyncio.sleep(0.1)
     raise TimeoutError(f"Timed out waiting for native {command} cleanup.")
 
@@ -1435,7 +1441,7 @@ async def _close_kenshi_safely(
     if "kenshi_x64.exe" not in process_names():
         raise LaunchFailed("Kenshi is not running.")
 
-    initial = telemetry.read()
+    initial = telemetry.read_clock()
     if initial.stale:
         raise LaunchFailed("Safe close requires fresh telemetry.")
     if initial.snapshot.game.loaded and initial.snapshot.game.paused is not True:
@@ -1461,7 +1467,7 @@ async def _close_kenshi_safely(
             timeout=timeout_seconds,
         )
         current = telemetry.read()
-        if current.stale or current.snapshot.sequence < closed.sequence:
+        if current.stale or current.snapshot.sequence < closed:
             raise LaunchFailed("Safe close lost fresh native interface-close evidence.")
     safe_state = _validate_safe_close_snapshot(
         current.snapshot.model_dump(mode="json"),
@@ -1491,7 +1497,7 @@ async def _recover_kenshi_safe_state(
     if "kenshi_x64.exe" not in process_names():
         return "not_running"
 
-    initial = telemetry.read()
+    initial = telemetry.read_clock()
     if initial.stale:
         raise LaunchFailed("Interrupted recovery requires fresh telemetry.")
     if initial.snapshot.game.loaded and initial.snapshot.game.paused is not True:
@@ -1503,7 +1509,14 @@ async def _recover_kenshi_safe_state(
             timeout=timeout_seconds,
         )
 
-    current = telemetry.read()
+    try:
+        current = telemetry.read()
+    except TelemetryReadError as exc:
+        if initial.snapshot.game.loaded:
+            raise LaunchFailed(
+                f"Kenshi is paused, but the rest of its state is unreadable: {exc}"
+            ) from exc
+        raise
     if current.stale:
         raise LaunchFailed("Interrupted recovery requires fresh telemetry.")
     active_command_ids = {
@@ -1532,7 +1545,7 @@ async def _recover_kenshi_safe_state(
             timeout=timeout_seconds,
         )
         current = telemetry.read()
-        if current.stale or current.snapshot.sequence < closed.sequence:
+        if current.stale or current.snapshot.sequence < closed:
             raise LaunchFailed("Recovery lost fresh native interface-close evidence.")
     return _validate_safe_close_snapshot(
         current.snapshot.model_dump(mode="json"),

@@ -9,6 +9,8 @@ from math import inf, sqrt
 from typing import ClassVar, Literal
 
 from pydantic import (
+    BaseModel,
+    ConfigDict,
     Field,
     field_validator,
     model_validator,
@@ -229,6 +231,10 @@ class CharacterWorkState(StrictModel):
     Kenshi's ordinary order queue, configured Jobs, permanent Jobs, and current
     goal have separate owners and lifetimes. None is inferred from another.
     The controller-issued command remains separate in ``controller_commands``.
+
+    ``has_player_orders`` is Kenshi's own answer, not a summary of
+    ``ordinary_orders``: a lone order to get up off the ground is in the queue,
+    but Kenshi does not count it as one the player gave.
     """
 
     has_player_orders: bool
@@ -237,18 +243,6 @@ class CharacterWorkState(StrictModel):
     jobs: TaskCollection
     permanent_jobs: TaskCollection
     current_activity: TaskEntry | None
-
-    @model_validator(mode="after")
-    def direct_order_predicate_matches_complete_collection(self) -> CharacterWorkState:
-        """Reject contradictions only where complete enumeration proves them."""
-
-        if self.ordinary_orders.completeness is TaskCollectionCompleteness.COMPLETE:
-            has_enumerated_orders = bool(self.ordinary_orders.items)
-            if self.has_player_orders != has_enumerated_orders:
-                raise ValueError(
-                    "has_player_orders must agree with a complete ordinary_orders collection"
-                )
-        return self
 
     @property
     def has_retained_work(self) -> bool:
@@ -1679,6 +1673,34 @@ class NativeControlState(StrictModel):
             for command in self.commands
             if command.status is NativeCommandStatus.ACCEPTED
         )
+
+
+class GameClock(BaseModel):
+    """Whether a world is loaded and whether time is passing in it."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    loaded: bool = False
+    paused: bool | None = None
+
+
+class ClockSnapshot(BaseModel):
+    """The few facts needed to pause Kenshi and to see that it paused.
+
+    The full snapshot is all or nothing: one row the schema did not expect makes
+    all of it unreadable. Stopping the clock is what a run does when it can no
+    longer trust what it reads, so it must not depend on the rest being readable.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    sequence: int = Field(ge=0)
+    captured_at: datetime
+    identity_session_id: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+    game: GameClock = Field(default_factory=GameClock)
+    selected_character_ids: list[str] = Field(default_factory=list)
+    controller_commands: NativeControlState = Field(default_factory=NativeControlState)
 
 
 class TelemetrySnapshot(StrictModel):

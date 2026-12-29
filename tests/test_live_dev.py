@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from unreadable_snapshot_mod import UnreadableSnapshotMod
 
 from kenshi_agent.config import ControlsConfig, load_config
 from kenshi_agent.control.base import InputController, PrimitiveInputAction, WindowRect
@@ -30,7 +31,7 @@ from kenshi_agent.core.telemetry import (
     WorldTarget,
 )
 from kenshi_agent.core.transport import ActionReceipt, NativeCommandRequest
-from kenshi_agent.telemetry import TelemetryRead
+from kenshi_agent.telemetry import TelemetryRead, TelemetryReader
 from kenshi_agent.tooling import live_dev, overlay
 from kenshi_agent.tooling.dev_cli import parse_args, render_reference
 from kenshi_agent.tooling.live_dev import (
@@ -606,6 +607,28 @@ def test_interrupted_recovery_pauses_and_closes_interface_natively(
     asyncio.run(scenario())
 
 
+def test_interrupted_recovery_pauses_even_when_the_snapshot_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        config = _native_launch_config(tmp_path)
+        mod = UnreadableSnapshotMod(tmp_path)
+        answering = asyncio.create_task(mod.answer())
+        with pytest.raises(live_dev.LaunchFailed, match="Kenshi is paused, but"):
+            await live_dev._recover_kenshi_safe_state(
+                config,
+                LaunchController(),
+                TelemetryReader(mod.telemetry_path, retries=1),
+                timeout_seconds=2.0,
+                process_names=lambda: {"kenshi_x64.exe"},
+            )
+        answering.cancel()
+
+        assert mod.paused is True
+
+    asyncio.run(scenario())
+
+
 def test_interrupted_recovery_refuses_pause_without_native_identity() -> None:
     async def scenario() -> None:
         root = Path(__file__).resolve().parents[1]
@@ -854,6 +877,9 @@ class LaunchTelemetry:
         self.snapshots = list(snapshots)
         self.index = 0
         self.stale_reads = 0
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         read_index = self.index
@@ -2931,7 +2957,7 @@ def test_post_load_pause_is_native_and_never_acquires_input(
         )
         reader = LaunchTelemetry(running, paused)
 
-        result = await _ensure_native_launch_pause(
+        await _ensure_native_launch_pause(
             config,
             reader,  # type: ignore[arg-type]
             controller,
@@ -2943,7 +2969,6 @@ def test_post_load_pause_is_native_and_never_acquires_input(
         )
         assert request.command == "pause"
         assert request.paused is True
-        assert result.game.paused is True
         assert controller.actions == []
         assert controller.lease_entries == 0
 

@@ -167,6 +167,9 @@ class _StubTelemetryReader:
     def __init__(self, snapshot: TelemetrySnapshot) -> None:
         self._snapshot = snapshot
 
+    def read_clock(self) -> _StubReadResult:
+        return self.read()
+
     def read(self) -> _StubReadResult:
         return _StubReadResult(self._snapshot)
 

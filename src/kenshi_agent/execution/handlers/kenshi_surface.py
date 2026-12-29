@@ -536,7 +536,7 @@ class KenshiControlSurface:
         """
 
         try:
-            result = self.telemetry_reader.read()
+            result = self.telemetry_reader.read_clock()
         except TelemetryReadError:
             return False
         return not result.stale and bool(result.snapshot.identity_session_id)
@@ -580,7 +580,7 @@ class KenshiControlSurface:
         request file changes, so nothing is sent to the desktop at all.
         """
 
-        result = self.telemetry_reader.read()
+        result = self.telemetry_reader.read_clock()
         if result.stale:
             raise RuntimeError("Refusing to control playback from stale telemetry.")
         snapshot = result.snapshot
@@ -2065,7 +2065,7 @@ class KenshiControlSurface:
         deadline = time.monotonic() + NATIVE_COMMAND_ACK_TIMEOUT_SECONDS
         while True:
             try:
-                result = self.telemetry_reader.read()
+                result = self.telemetry_reader.read_clock()
             except TelemetryReadError:
                 result = None
             if result is not None and not result.stale:

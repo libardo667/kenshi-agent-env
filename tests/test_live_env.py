@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from operation_test_support import execute_operation
+from unreadable_snapshot_mod import UnreadableSnapshotMod
 
 from kenshi_agent.affordances import OperationBindingError
 from kenshi_agent.config import CaptureConfig, ControlsConfig, RuntimeConfig
@@ -68,7 +69,7 @@ from kenshi_agent.core.transport import (
 )
 from kenshi_agent.env.live import LiveEnvironment
 from kenshi_agent.execution.handlers import kenshi_surface
-from kenshi_agent.telemetry import TelemetryRead
+from kenshi_agent.telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
 
 
 class PulseTelemetry:
@@ -88,6 +89,9 @@ class PulseTelemetry:
         self.path = Path("telemetry.json")
         self.max_age_seconds = 3.0
         self.elapsed_minutes = 0.0
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         self.sequence += 1
@@ -295,6 +299,32 @@ def test_live_close_causally_pauses_once_and_is_idempotent(tmp_path: Path) -> No
         assert repeated == outcome
         assert controller.actions == [KeyAction(key="space")]
         assert telemetry.paused is True
+
+    asyncio.run(scenario())
+
+
+def test_live_close_pauses_a_world_whose_snapshot_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    """One unexpected row must not leave the squad in a running world."""
+
+    async def scenario() -> None:
+        mod = UnreadableSnapshotMod(tmp_path)
+        reader = TelemetryReader(mod.telemetry_path, retries=1)
+        with pytest.raises(TelemetryReadError):
+            reader.read()
+        environment = live_environment(
+            tmp_path,
+            reader,  # type: ignore[arg-type]
+            PulseController(PulseTelemetry()),
+        )
+
+        answering = asyncio.create_task(mod.answer())
+        outcome = await environment.close()
+        answering.cancel()
+
+        assert mod.paused is True
+        assert outcome.status == "pause_confirmed"
 
     asyncio.run(scenario())
 
@@ -634,6 +664,9 @@ class NativePulseTelemetry(PulseTelemetry):
         # command that sends none.
         self.on_read: Callable[[], None] | None = None
 
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
+
     def read(self) -> TelemetryRead:
         if self.on_read is not None:
             self.on_read()
@@ -767,6 +800,9 @@ class ResourceTransferPulseTelemetry(PulseTelemetry):
         self.player_inventory_open = player_inventory_open
         self.loaded_shop_trader_count = loaded_shop_trader_count
         self.selected_inventory_accepts_item = selected_inventory_accepts_item
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         self.sequence += 1
@@ -1725,6 +1761,9 @@ class ControlTelemetry(PulseTelemetry):
         self.controls = controls
         self.controls_after_first_read: list[VisibleUIControl] | None = None
         self._reads = 0
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         self._reads += 1

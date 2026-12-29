@@ -103,7 +103,7 @@ async def ensure_final_safe_state(
         return terminal_failure
 
     try:
-        initial = telemetry.read()
+        initial = telemetry.read_clock()
     except TelemetryReadError as exc:
         return FinalSafeStateOutcome(
             status=FinalSafeStateStatus.PAUSE_UNVERIFIED,
@@ -198,7 +198,7 @@ async def ensure_final_safe_state(
         if terminal_failure is not None:
             return terminal_failure
         try:
-            result = telemetry.read()
+            result = telemetry.read_clock()
         except TelemetryReadError:
             result = None
         if result is not None and not result.stale:

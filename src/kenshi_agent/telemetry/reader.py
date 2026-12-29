@@ -5,10 +5,13 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TypeVar
 
 from pydantic import ValidationError
 
-from ..core.telemetry import TelemetrySnapshot
+from ..core.telemetry import ClockSnapshot, TelemetrySnapshot
+
+_Snapshot = TypeVar("_Snapshot", TelemetrySnapshot, ClockSnapshot)
 
 
 class TelemetryReadError(RuntimeError):
@@ -21,6 +24,13 @@ class TelemetryRead:
     age_seconds: float
     stale: bool
     path: Path
+
+
+@dataclass(frozen=True, slots=True)
+class ClockRead:
+    snapshot: ClockSnapshot
+    age_seconds: float
+    stale: bool
 
 
 class TelemetryReader:
@@ -40,6 +50,25 @@ class TelemetryReader:
         self.require_protocol_major = require_protocol_major
 
     def read(self) -> TelemetryRead:
+        snapshot, age_seconds = self._read(TelemetrySnapshot)
+        return TelemetryRead(
+            snapshot=snapshot,
+            age_seconds=age_seconds,
+            stale=age_seconds > self.max_age_seconds,
+            path=self.path,
+        )
+
+    def read_clock(self) -> ClockRead:
+        """Read only what pausing needs, whatever state the rest is in."""
+
+        snapshot, age_seconds = self._read(ClockSnapshot)
+        return ClockRead(
+            snapshot=snapshot,
+            age_seconds=age_seconds,
+            stale=age_seconds > self.max_age_seconds,
+        )
+
+    def _read(self, model: type[_Snapshot]) -> tuple[_Snapshot, float]:
         last_error: Exception | None = None
         for attempt in range(self.retries):
             try:
@@ -57,17 +86,12 @@ class TelemetryReader:
                 # fields from the previous producer must report the actionable
                 # version mismatch instead of masquerading as schema damage.
                 self._check_protocol(protocol_version)
-                snapshot = TelemetrySnapshot.model_validate_json(raw)
+                snapshot = model.model_validate_json(raw)
                 captured = snapshot.captured_at
                 if captured.tzinfo is None:
                     captured = captured.replace(tzinfo=UTC)
                 age_seconds = max(0.0, (datetime.now(UTC) - captured).total_seconds())
-                return TelemetryRead(
-                    snapshot=snapshot,
-                    age_seconds=age_seconds,
-                    stale=age_seconds > self.max_age_seconds,
-                    path=self.path,
-                )
+                return snapshot, age_seconds
             except (OSError, ValidationError, ValueError) as exc:
                 last_error = exc
                 if attempt + 1 < self.retries:

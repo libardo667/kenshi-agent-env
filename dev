@@ -366,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         recovered = 130
     if recovered != 0:
         print(
-            "Recovery did not finish. Run './dev recover' to pause Kenshi.",
+            "Recovery did not finish, for the reason above. Run './dev recover' to try again.",
             file=sys.stderr,
         )
     return status
