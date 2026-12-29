@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import pytest
@@ -50,7 +51,10 @@ from kenshi_agent.operation_definitions import (
     BoundOperation,
     TerminalOwner,
 )
-from kenshi_agent.planner_context import planner_affordance_digest
+from kenshi_agent.planner_context import (
+    planner_affordance_digest,
+    render_planner_payload,
+)
 
 
 def _bounds(row: int) -> NormalizedPointerBounds:
@@ -784,6 +788,55 @@ def test_machine_wording_fits_an_offer_whatever_kenshi_reports() -> None:
         text = _offer_text(observation, semantic)
         assert "Water 0/4" in text and "61 more" in text
         assert "no power" in text
+
+
+def test_a_machine_without_inputs_is_never_called_short_of_them() -> None:
+    # `starved` is the first value of Kenshi's enumeration, so an untouched
+    # deposit may report it.
+    empty = _machine(quantity=0, capacity=5, full=False, state="starved")
+    assert "lack of inputs" not in empty.summary()
+
+    hungry = _machine(
+        quantity=0,
+        capacity=5,
+        full=False,
+        state="starved",
+        inputs=[MachineInput(item="Raw Iron", amount=0, capacity=10)],
+    )
+    assert "lack of inputs" in hungry.summary()
+
+
+def test_the_planner_reads_each_machine_once() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.discovered_objects.append(
+        DiscoveredObject(id="sword", name="Sword", category="ITEM", distance=3)
+    )
+
+    telemetry = json.loads(render_planner_payload(observation))["telemetry"]
+
+    [deposit] = telemetry["world_targets"]
+    assert deposit["machine"]["production"]["output_full"] is True
+    assert [found["id"] for found in telemetry["discovered_objects"]] == [
+        "resource-iron",
+        "sword",
+    ]
+    assert all("machine" not in found for found in telemetry["discovered_objects"])
+
+
+def test_a_machine_nobody_lists_elsewhere_keeps_its_reading() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.world_targets.clear()
+
+    telemetry = json.loads(render_planner_payload(observation))["telemetry"]
+
+    [deposit] = telemetry["discovered_objects"]
+    assert deposit["machine"]["production"]["output_full"] is True
 
 
 def test_resource_production_is_withheld_while_exact_output_is_full() -> None:

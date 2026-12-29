@@ -187,6 +187,9 @@ maintained KenshiLib headers/libraries.
    `NativeCommandProtocolTests.exe` against `tests\fixtures\native_commands`,
    canonical research fixtures, `tests\fixtures\protocol_2`, and
    `tests\fixtures\native_telemetry`.
+   The same program runs in `tests/test_native_protocol_fixtures.py` on Linux
+   when `g++` and the Boost headers are present (`BOOST_INCLUDEDIR` if they
+   are not in `/usr/include`), so a mismatch shows before a Windows build.
 5. Run `scripts\stage_native.ps1 -BuiltDll <path-to-built-dll>`.
 6. After review, copy the staged `KenshiAgentTelemetry` folder into Kenshi's
    `mods` directory and enable it in the launcher.

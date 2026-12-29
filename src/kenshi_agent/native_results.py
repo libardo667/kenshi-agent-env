@@ -10,15 +10,15 @@ from __future__ import annotations
 
 _MEANINGS: dict[str, str] = {
     "machine_output_full": (
-        "They reached it, but its output is full, so there was nothing to do. "
+        "Somebody reached it, but its output is full, so there was nothing to do. "
         "Take some out before sending anyone back."
     ),
     "machine_inputs_empty": (
-        "They reached it, but it has run out of an input, so there was nothing "
+        "Somebody reached it, but it has run out of an input, so there was nothing "
         "to do. Supply it before sending anyone back."
     ),
     "machine_cannot_produce": (
-        "They reached it, but Kenshi says this machine cannot produce as it is "
+        "Somebody reached it, but Kenshi says this machine cannot produce as it is "
         "set up."
     ),
     "item_partly_transferred": (

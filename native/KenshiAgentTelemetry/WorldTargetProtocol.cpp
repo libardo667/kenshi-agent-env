@@ -162,17 +162,27 @@ namespace KenshiAgentTelemetry
     }
 
     const char* MachineIdleReason(
-        MachineProductionState state,
-        bool outputFull)
+        bool orderedToWorkIt,
+        const MachineSnapshot& machine)
     {
+        if (!orderedToWorkIt || !machine.present || !machine.produces)
+            return "";
         // The output check comes first because Kenshi only refreshes the state
         // while a machine is being worked. A deposit nobody has touched since
         // the save was loaded can hold a full output and still say `normal`.
-        if (outputFull || state == MACHINE_PRODUCTION_FULL)
+        if (machine.outputFull ||
+            machine.productionState == MACHINE_PRODUCTION_FULL)
+        {
             return "machine_output_full";
-        if (state == MACHINE_PRODUCTION_STARVED)
+        }
+        // `starved` is also the first value of Kenshi's enumeration, so a
+        // machine that takes no inputs may show it without wanting for any.
+        if (machine.productionState == MACHINE_PRODUCTION_STARVED &&
+            !machine.inputs.empty())
+        {
             return "machine_inputs_empty";
-        if (state == MACHINE_PRODUCTION_IMPOSSIBLE)
+        }
+        if (machine.productionState == MACHINE_PRODUCTION_IMPOSSIBLE)
             return "machine_cannot_produce";
         return "";
     }
@@ -201,6 +211,16 @@ namespace KenshiAgentTelemetry
     {
     }
 
+    namespace
+    {
+        // This compiler prints a NaN or an infinity as text no JSON reader
+        // accepts, which would cost the agent the whole snapshot.
+        double Printable(double value)
+        {
+            return value - value == 0.0 ? value : 0.0;
+        }
+    }
+
     void AppendMachine(std::ostream& json, const MachineSnapshot& machine)
     {
         json << "\"machine\":";
@@ -214,7 +234,11 @@ namespace KenshiAgentTelemetry
         json << ",\"needs_operating\":"
              << (machine.needsOperating ? "true" : "false");
         json << ",\"needs_work_now\":"
-             << (machine.needsWorkNow ? "true" : "false");
+             // Kenshi only withholds work itself for farms and research. For
+             // the rest, a full output is what makes working it pointless.
+             << (machine.needsWorkNow && !machine.outputFull
+                     ? "true"
+                     : "false");
         json << ",\"operator_capacity\":" << machine.operatorCapacity;
         json << ",\"current_operator_ids\":[";
         for (std::vector<std::string>::const_iterator it =
@@ -228,7 +252,7 @@ namespace KenshiAgentTelemetry
         }
         json << "],\"current_operators_complete\":"
              << (machine.currentOperatorsComplete ? "true" : "false");
-        json << ",\"power_wanted\":" << machine.powerWanted;
+        json << ",\"power_wanted\":" << Printable(machine.powerWanted);
         json << ",\"power_on\":" << (machine.powerOn ? "true" : "false");
         json << ",\"has_power\":" << (machine.hasPower ? "true" : "false");
         json << ",\"production\":";
@@ -260,7 +284,7 @@ namespace KenshiAgentTelemetry
             if (it != machine.inputs.begin())
                 json << ",";
             json << "{\"item\":\"" << WorldTargetJsonEscape(it->item)
-                 << "\",\"amount\":" << it->amount
+                 << "\",\"amount\":" << Printable(it->amount)
                  << ",\"capacity\":" << it->capacity << "}";
         }
         json << "]}}";

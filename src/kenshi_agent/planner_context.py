@@ -181,6 +181,20 @@ def _xz_coords(position: Any) -> tuple[float, float] | None:
     return None
 
 
+def _drop_repeated_machines(telemetry: dict[str, Any]) -> None:
+    """State each machine's reading once, and nothing for what is not a machine."""
+
+    already_shown: set[object] = set()
+    for listed in ("world_targets", "discovered_objects"):
+        for entry in telemetry.get(listed) or ():
+            if not isinstance(entry, dict) or "machine" not in entry:
+                continue
+            if entry["machine"] is None or entry.get("id") in already_shown:
+                del entry["machine"]
+            else:
+                already_shown.add(entry.get("id"))
+
+
 def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Remove deterministic runtime mechanics from the playing-model view."""
 
@@ -188,6 +202,7 @@ def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(telemetry, dict):
         return payload
     telemetry["capabilities"] = []
+    _drop_repeated_machines(telemetry)
     roster = telemetry.get("roster")
     if isinstance(roster, list):
         primary_id = telemetry.get("primary_character_id")

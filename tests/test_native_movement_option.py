@@ -1516,7 +1516,7 @@ def test_an_order_that_ended_at_an_idle_machine_says_why(
         assert outcome.status is OptionStatus.FAILED
         assert reason in outcome.reason
         if explained is None:
-            assert "They reached it" not in outcome.reason
+            assert "Somebody reached it" not in outcome.reason
         else:
             assert explained in outcome.reason
 

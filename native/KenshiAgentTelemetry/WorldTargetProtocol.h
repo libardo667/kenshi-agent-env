@@ -71,12 +71,6 @@ namespace KenshiAgentTelemetry
 
     const char* MachineProductionStateName(MachineProductionState state);
 
-    // Why somebody who reached this machine has nothing to do there, or an
-    // empty string when the machine is not the explanation.
-    const char* MachineIdleReason(
-        MachineProductionState state,
-        bool outputFull);
-
     // What a player reads off a machine's own panel before sending anyone.
     struct MachineSnapshot
     {
@@ -116,6 +110,16 @@ namespace KenshiAgentTelemetry
 
         std::vector<Input> inputs;
     };
+
+    // Why somebody who reached this machine has nothing to do there, or an
+    // empty string when the machine is not the explanation.
+    //
+    // Only an order to work the machine can end for one of these reasons.
+    // Emptying a full deposit is the cure for `machine_output_full`, so an
+    // order to do that which failed must never be answered with it.
+    const char* MachineIdleReason(
+        bool orderedToWorkIt,
+        const MachineSnapshot& machine);
 
     // Writes `"machine":{...}`, or `"machine":null` when there is none.
     void AppendMachine(std::ostream& json, const MachineSnapshot& machine);

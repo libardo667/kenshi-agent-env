@@ -1020,8 +1020,8 @@ async def _confirm_ready_to_play(
 
     The mod publishes from Kenshi's own game loop, so two new publications of a
     loaded, paused squad that accepts orders mean the game is up and listening.
-    Waiting any longer proves nothing about later: whatever can go wrong after
-    this point can go wrong during play too, so the run watches for it there.
+    Waiting any longer proves nothing about later. During play, the run stops if
+    a crash window appears, and a graphics reset is reported when it ends.
     """
 
     first_sequence: int | None = None

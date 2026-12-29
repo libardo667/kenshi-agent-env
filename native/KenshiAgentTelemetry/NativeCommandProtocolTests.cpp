@@ -5,6 +5,7 @@
 #include <exception>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -1169,6 +1170,7 @@ namespace
         deposit.present = true;
         deposit.function = "natural_mine";
         deposit.needsOperating = true;
+        deposit.needsWorkNow = true;
         deposit.operatorCapacity = 3;
         deposit.currentOperatorsComplete = true;
         deposit.produces = true;
@@ -1201,20 +1203,44 @@ namespace
         }
 
         using KenshiAgentTelemetry::MachineIdleReason;
-        if (std::string(MachineIdleReason(
-                KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL, true)) !=
-                "machine_output_full" ||
-            std::string(MachineIdleReason(
-                KenshiAgentTelemetry::MACHINE_PRODUCTION_STARVED, false)) !=
-                "machine_inputs_empty" ||
-            std::string(MachineIdleReason(
-                KenshiAgentTelemetry::MACHINE_PRODUCTION_IMPOSSIBLE, false)) !=
-                "machine_cannot_produce" ||
-            !std::string(MachineIdleReason(
-                KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL, false)).empty())
+        // `deposit` is full and has an input loaded.
+        if (std::string(MachineIdleReason(true, deposit)) !=
+            "machine_output_full")
         {
-            return Fail("an idle machine was explained by the wrong cause");
+            return Fail("a full machine was not blamed for idle workers");
         }
+        if (!std::string(MachineIdleReason(false, deposit)).empty())
+        {
+            return Fail(
+                "a failed order to empty a full machine was told to empty it");
+        }
+        KenshiAgentTelemetry::MachineSnapshot idle = deposit;
+        idle.outputFull = false;
+        idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine with work to do was blamed for a stall");
+        idle.productionState =
+            KenshiAgentTelemetry::MACHINE_PRODUCTION_IMPOSSIBLE;
+        if (std::string(MachineIdleReason(true, idle)) !=
+            "machine_cannot_produce")
+        {
+            return Fail("a machine that cannot produce was not reported");
+        }
+        idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_STARVED;
+        if (std::string(MachineIdleReason(true, idle)) !=
+            "machine_inputs_empty")
+        {
+            return Fail("a starved machine was not reported");
+        }
+        idle.inputs.clear();
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine that takes no inputs was called starved");
+
+        idle.powerWanted = std::numeric_limits<double>::quiet_NaN();
+        std::ostringstream oddJson;
+        KenshiAgentTelemetry::AppendMachine(oddJson, idle);
+        if (oddJson.str().find("\"power_wanted\":0,") == std::string::npos)
+            return Fail("a number JSON cannot hold reached the snapshot");
 
         if (!KenshiAgentTelemetry::IsWorldTargetScanAtCapacity(128, 128) ||
             KenshiAgentTelemetry::IsWorldTargetScanAtCapacity(127, 128))
@@ -1877,6 +1903,20 @@ int main(int argc, char** argv)
     outputItem.quantity = 1;
     outputItem.itemType = 23;
     naturalResource.outputInventory.push_back(outputItem);
+    // As the live mod sends it: every ore deposit is a machine.
+    naturalResource.machine.present = true;
+    naturalResource.machine.function = "natural_mine";
+    naturalResource.machine.needsOperating = true;
+    naturalResource.machine.needsWorkNow = true;
+    naturalResource.machine.operatorCapacity = 2;
+    naturalResource.machine.currentOperatorsComplete = true;
+    naturalResource.machine.currentOperatorIds.push_back("character-paste");
+    naturalResource.machine.produces = true;
+    naturalResource.machine.productionState =
+        KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
+    naturalResource.machine.outputItem = "Raw Copper";
+    naturalResource.machine.outputQuantity = 1;
+    naturalResource.machine.outputCapacity = 5;
     const std::string naturalResourceSerialized =
         KenshiAgentTelemetry::SerializeNaturalResourceTarget(
             naturalResource);

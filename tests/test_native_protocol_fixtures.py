@@ -1,5 +1,8 @@
 """Golden native-command documents shared with the C++ conformance target."""
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,6 +14,7 @@ from kenshi_agent.core.telemetry import (
 )
 from kenshi_agent.core.transport import NativeCommandRequest
 
+REPO = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).parent / "fixtures" / "native_commands"
 
 
@@ -271,6 +275,53 @@ def test_python_accepts_reviewed_natural_resource_fixture() -> None:
 
     assert target.id == "entity-natural-resource"
     assert target.context_actions == ["operate"]
+    assert target.machine is not None
+    assert target.machine.production is not None
+    assert target.machine.production.output_capacity == 5
+
+
+def test_the_mods_own_protocol_checks_pass(tmp_path: Path) -> None:
+    """Build and run the program the laptop build runs, where this computer can.
+
+    A saved example that no longer matched the serializer used to be found only
+    by the Windows build. Set BOOST_INCLUDEDIR if Boost is not installed.
+    """
+
+    compiler = shutil.which("g++")
+    boost = Path(os.environ.get("BOOST_INCLUDEDIR", "/usr/include"))
+    if compiler is None or not (boost / "boost/property_tree/ptree.hpp").is_file():
+        pytest.skip("needs g++ and the Boost headers")
+    program = tmp_path / "protocol_tests"
+    built = subprocess.run(
+        [
+            compiler,
+            "-std=c++11",
+            "-w",
+            f"-I{boost}",
+            str(REPO / "native/KenshiAgentTelemetry/NativeCommandProtocolTests.cpp"),
+            "-o",
+            str(program),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert built.returncode == 0, built.stderr[-4000:]
+
+    fixtures = REPO / "tests/fixtures"
+    ran = subprocess.run(
+        [
+            str(program),
+            f"{fixtures / 'native_commands'}/",
+            f"{REPO / 'game_sources/research'}/",
+            f"{fixtures / 'protocol_2'}/",
+            f"{fixtures / 'native_telemetry'}/",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stdout + ran.stderr
 
 
 def test_python_rejects_direction_request_that_smuggles_a_target() -> None:

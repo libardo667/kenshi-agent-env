@@ -627,7 +627,8 @@ class MachineState(StrictModel):
                 )
                 more = f" and {len(wanted) - 3} more" if len(wanted) > 3 else ""
                 parts.append(f"Inputs loaded: {listed}{more}.")
-            if made.state == "starved" and not made.output_full:
+            # Kenshi can show `starved` for a machine that takes no inputs.
+            if made.state == "starved" and made.inputs and not made.output_full:
                 parts.append("Kenshi has stopped it for lack of inputs.")
             if made.state == "impossible":
                 parts.append("Kenshi says it cannot produce as it is set up.")

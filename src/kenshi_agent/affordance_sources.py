@@ -586,6 +586,9 @@ def _object_order_consequence(order: str, machine: MachineState | None) -> str:
             "beside that person's own inventory, then transfer_item takes items out."
         )
         return f" {meaning} {facts}".rstrip()
+    if not order.startswith("operate"):
+        # Its reading is in the telemetry; it does not bear on, say, a repair.
+        return ""
     return f" {facts}".rstrip()
 
 

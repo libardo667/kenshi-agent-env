@@ -516,6 +516,7 @@
                         const std::string idleReason =
                             ReachedMachineIdleReason(
                                 contextTarget,
+                                g_activeNativeCommand.expectedTask,
                                 selectedHandles);
                         FinishActiveNativeCommand(
                             "cancelled",
@@ -591,6 +592,7 @@
                 // full ore deposit is standing exactly where they were sent.
                 const std::string idleReason = ReachedMachineIdleReason(
                     g_activeNativeCommand.targetHandle.getBuilding(),
+                    g_activeNativeCommand.expectedTask,
                     selectedHandles);
                 FinishActiveNativeCommand(
                     "cancelled",

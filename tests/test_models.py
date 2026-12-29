@@ -506,7 +506,10 @@ def test_reviewed_resource_target_is_an_exact_productive_affordance() -> None:
         )
     )
 
-    assert payload["telemetry"]["world_targets"] == [target.model_dump(mode="json")]
+    # The planner is told about a machine only where there is one.
+    assert payload["telemetry"]["world_targets"] == [
+        target.model_dump(mode="json", exclude={"machine"})
+    ]
     resource_offers = [
         offer
         for offer in payload["affordances"]

@@ -1305,7 +1305,8 @@
         }
         machine.powerWanted = useable->howMuchPowerDoYouWantMax();
         machine.powerOn = useable->isPowerOn();
-        machine.hasPower = useable->hasPower();
+        machine.hasPower =
+            machine.powerWanted > 0.0 && useable->hasPower();
 
         ProductionBuilding* production = building->getProductionBuilding();
         if (production == NULL)
@@ -1335,11 +1336,16 @@
         GameData* outputData = production->getProductionItemData();
         if (outputData != NULL)
             machine.outputItem = outputData->name;
-        machine.outputQuantity = production->getCurrentProductionQuantity();
+        // A generator, or a bench with nothing queued, has no output at all.
+        // These three read it, and nothing shows they check for that first.
         if (production->productionItem != NULL)
+        {
+            machine.outputQuantity =
+                production->getCurrentProductionQuantity();
             machine.outputCapacity = production->productionItem->maxCapacity;
-        machine.outputFull = production->isProductionFull();
-        machine.outputEmpty = production->isProductionEmpty();
+            machine.outputFull = production->isProductionFull();
+            machine.outputEmpty = production->isProductionEmpty();
+        }
         const int inputCount = production->getNumConsumtionItems();
         for (int index = 0; index < inputCount; ++index)
         {
@@ -2093,12 +2099,17 @@
     // from a full machine is stuck, and saying "full" would hide that.
     std::string ReachedMachineIdleReason(
         Building* machine,
+        TaskType orderedTask,
         const std::vector<hand>& selectedHandles)
     {
         const float reachedDistance = 100.0f;
         KenshiAgentTelemetry::MachineSnapshot snapshot;
         PopulateMachine(machine, snapshot);
-        if (!snapshot.present || !snapshot.produces)
+        const std::string reason = KenshiAgentTelemetry::MachineIdleReason(
+            orderedTask == OPERATE_MACHINERY ||
+                orderedTask == OPERATE_AUTOMATIC_MACHINERY,
+            snapshot);
+        if (reason.empty())
             return "";
         for (std::vector<hand>::const_iterator it = selectedHandles.begin();
              it != selectedHandles.end();
@@ -2109,9 +2120,7 @@
                 Distance(member->getPosition(), machine->getPosition()) <=
                     reachedDistance)
             {
-                return KenshiAgentTelemetry::MachineIdleReason(
-                    snapshot.productionState,
-                    snapshot.outputFull);
+                return reason;
             }
         }
         return "";
