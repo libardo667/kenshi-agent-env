@@ -167,14 +167,12 @@ namespace KenshiAgentTelemetry
     {
         if (!orderedToWorkIt || !machine.present || !machine.produces)
             return "";
-        // The output check comes first because Kenshi only refreshes the state
-        // while a machine is being worked. A deposit nobody has touched since
-        // the save was loaded can hold a full output and still say `normal`.
-        if (machine.outputFull ||
-            machine.productionState == MACHINE_PRODUCTION_FULL)
-        {
+        // Asked of the stock, not of the recorded state. Kenshi records `full`
+        // only when somebody works the machine and clears it on its next
+        // update, so the state misses a deposit that was full all along and
+        // still says `full` just after one is emptied in a paused game.
+        if (machine.outputFull)
             return "machine_output_full";
-        }
         // `starved` is also the first value of Kenshi's enumeration, so a
         // machine that takes no inputs may show it without wanting for any.
         if (machine.productionState == MACHINE_PRODUCTION_STARVED &&

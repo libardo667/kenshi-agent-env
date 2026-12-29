@@ -1019,7 +1019,7 @@ async def _confirm_ready_to_play(
     """Return as soon as the mod reports a world the agent can act in.
 
     The mod publishes from Kenshi's own game loop, so two new publications of a
-    loaded, paused squad that accepts orders mean the game is up and listening.
+    loaded, paused squad mean the game is up and reading the mod's requests.
     Waiting any longer proves nothing about later. During play, the run stops if
     a crash window appears, and a graphics reset is reported when it ends.
     """
@@ -1194,7 +1194,7 @@ async def _perform_launch(
             timeout=args.timeout,
             health_check=health_check,
         )
-        status.say("The world is loaded, paused and taking orders.")
+        status.say("The world is loaded and paused. Handing over to the agent.")
         if game_start is not None:
             result = reader.read()
             if result.stale:

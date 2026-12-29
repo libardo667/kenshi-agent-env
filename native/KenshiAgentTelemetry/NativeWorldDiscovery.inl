@@ -1288,7 +1288,7 @@
         machine.function = MachineFunctionName(building->getSpecialFunction());
         machine.needsOperating = useable->needsOperating;
         machine.needsWorkNow = !useable->dontNeedWorkRightNow();
-        machine.operatorCapacity = std::max(0, useable->numOperatorsMax);
+        machine.operatorCapacity = (std::max)(0, useable->numOperatorsMax);
         machine.currentOperatorsComplete = true;
         typedef std::set<hand, std::less<hand>,
             Ogre::STLAllocator<hand, Ogre::GeneralAllocPolicy > > OperatorSet;
@@ -1336,14 +1336,23 @@
         GameData* outputData = production->getProductionItemData();
         if (outputData != NULL)
             machine.outputItem = outputData->name;
-        // A generator, or a bench with nothing queued, has no output at all.
-        // These three read it, and nothing shows they check for that first.
+        // A generator, or a bench with nothing queued, has no stock to read.
         if (production->productionItem != NULL)
         {
             machine.outputQuantity =
                 production->getCurrentProductionQuantity();
-            machine.outputCapacity = production->productionItem->maxCapacity;
-            machine.outputFull = production->isProductionFull();
+            StorageBuilding::ConsumptionItem* output =
+                production->productionItem;
+            if (output->maxCapacity > 0)
+                machine.outputCapacity = output->maxCapacity;
+            // The two questions Kenshi itself asks before and after work.
+            // `isProductionFull` only repeats the answer recorded last time.
+            if (output->inventorySection != NULL && output->item != NULL)
+            {
+                machine.outputFull =
+                    output->isFull() ||
+                    !output->inventorySection->hasRoomForItem(output->item, 1);
+            }
             machine.outputEmpty = production->isProductionEmpty();
         }
         const int inputCount = production->getNumConsumtionItems();

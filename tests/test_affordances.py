@@ -806,6 +806,19 @@ def test_a_machine_without_inputs_is_never_called_short_of_them() -> None:
     assert "lack of inputs" in hungry.summary()
 
 
+def test_looting_a_chest_is_not_called_collecting_a_machines_output() -> None:
+    chest = _machine(quantity=0, capacity=None, full=False).model_copy(
+        update={"function": "general_storage", "production": None}
+    )
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.discovered_objects[-1].machine = chest
+
+    assert "output" not in _offer_text(observation, "loot_target")
+
+
 def test_the_planner_reads_each_machine_once() -> None:
     observation = _iron_deposit_observation(
         _machine(quantity=5, capacity=5, full=True)

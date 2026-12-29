@@ -1216,6 +1216,8 @@ namespace
         }
         KenshiAgentTelemetry::MachineSnapshot idle = deposit;
         idle.outputFull = false;
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine just emptied was still called full");
         idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
         if (!std::string(MachineIdleReason(true, idle)).empty())
             return Fail("a machine with work to do was blamed for a stall");

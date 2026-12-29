@@ -581,6 +581,9 @@ def _object_order_consequence(order: str, machine: MachineState | None) -> str:
         return ""
     facts = machine.summary()
     if order in {"loot_target", "loot_container"}:
+        if machine.production is None:
+            # A chest or a bed makes nothing, so there is no output to collect.
+            return ""
         meaning = (
             "This is how a machine's output is collected: it opens the machine "
             "beside that person's own inventory, then transfer_item takes items out."
