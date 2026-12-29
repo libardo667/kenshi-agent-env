@@ -26,6 +26,7 @@ from ..future_planning import FuturePlanningPolicy, FuturePlanningSession
 from ..input_boundary import ExecutionToken
 from ..options import OptionLifecycleError, OptionStatus
 from ..planning import PlanningClock
+from ..squad_alarm import squad_alarm
 from ..world_state import WorldStateStore
 from .monitor_types import (
     MonitoredOperation,
@@ -120,6 +121,7 @@ class OperationMonitor:
         command: CommandDispatchContext,
         token: ExecutionToken | None,
         allow_concurrent_planning: bool,
+        heed_squad_alarm: bool = True,
         finalize: MonitorFinalizer | None = None,
         observation: Observation | None = None,
     ) -> MonitoredOperationResult:
@@ -152,6 +154,8 @@ class OperationMonitor:
         staged_patch: StagedPatch | None = None
         timed_out = False
         interrupted = False
+        alarm: str | None = None
+        decided_from = self.state_store.decided_from or start_observation
 
         try:
             while option.poll().status is OptionStatus.RUNNING:
@@ -206,6 +210,24 @@ class OperationMonitor:
                     )
                 elif option_task in done:
                     option.poll()
+
+                if heed_squad_alarm:
+                    # Kept once seen: the order may still be on its way to
+                    # Kenshi, and its receipt has to arrive before leaving it.
+                    alarm = alarm or squad_alarm(
+                        decided_from, self.state_store.latest or start_observation
+                    )
+                if (
+                    alarm is not None
+                    and option.transition is not None
+                    and option.poll().status is OptionStatus.RUNNING
+                ):
+                    await option.cancel(
+                        f"Stopped watching because {alarm}. The order was not taken "
+                        "back, so whoever can will still carry it out unless you "
+                        "give another."
+                    )
+                    break
 
                 if (
                     staged_patch is not None
@@ -320,6 +342,8 @@ class OperationMonitor:
                 monitor_disposition = MonitorDisposition.DETACHED_AFTER_TIMEOUT
             elif interrupted:
                 monitor_disposition = MonitorDisposition.DETACHED_FOR_REPLAN
+            elif alarm is not None and terminal.status is OptionStatus.CANCELLED:
+                monitor_disposition = MonitorDisposition.DETACHED_ON_SQUAD_ALARM
             elif latest is not None and latest.telemetry_stale:
                 monitor_disposition = MonitorDisposition.DETACHED_ON_TELEMETRY_LOSS
             else:

@@ -320,6 +320,7 @@ class WorldStateStore:
         self.event_sink = event_sink
         self.metrics = WorldStateMetrics()
         self._latest: Observation | None = None
+        self._decided_from: Observation | None = None
         self._history: deque[Observation] = deque(maxlen=history_limit)
         self._deltas: deque[StateDelta] = deque(maxlen=delta_limit)
         self._journal: deque[WorldEvent] = deque(maxlen=event_limit)
@@ -338,6 +339,19 @@ class WorldStateStore:
     @property
     def latest(self) -> Observation | None:
         return self._latest.model_copy(deep=True) if self._latest is not None else None
+
+    @property
+    def decided_from(self) -> Observation | None:
+        """What the agent was shown when it made its current choice.
+
+        Older than `latest` by however long it spent thinking, and older still
+        while it waits for an order to finish.
+        """
+
+        return self._decided_from
+
+    def decide_from(self, observation: Observation) -> None:
+        self._decided_from = observation.model_copy(deep=True)
 
     @property
     def active_plan(self) -> ActivePlanState | None:

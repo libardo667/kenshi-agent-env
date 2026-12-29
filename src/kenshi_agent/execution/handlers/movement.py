@@ -242,7 +242,14 @@ class NativeMovementHandler:
             operation=partial(self.operation, action),
             require_paused_start=self.planning_config.require_paused_between_actions,
         )
-        return await run_prepared_option(option, observation, context)
+        return await run_prepared_option(
+            option,
+            observation,
+            context,
+            # Attacking somebody is one of these orders, and then a fight is the
+            # result. None of them is watched for more than a few seconds.
+            heed_squad_alarm=not isinstance(action, PerformCharacterOrderAction),
+        )
 
     async def cancel(
         self,
@@ -282,6 +289,8 @@ class ThreatResponseHandler:
             observation,
             context,
             allow_concurrent=False,
+            # It is the answer to a fight, and it watches the squad itself.
+            heed_squad_alarm=False,
             finalize=option.finish,
         )
 
@@ -299,6 +308,7 @@ async def run_prepared_option(
     context: OperationContext,
     *,
     allow_concurrent: bool = True,
+    heed_squad_alarm: bool = True,
     finalize: MonitorFinalizer | None = None,
 ) -> OperationResult:
     try:
@@ -326,6 +336,7 @@ async def run_prepared_option(
         command=context.command,
         token=context.token,
         allow_concurrent_planning=allow_concurrent,
+        heed_squad_alarm=heed_squad_alarm,
         finalize=finalize,
         observation=observation,
     )

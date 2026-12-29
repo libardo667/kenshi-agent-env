@@ -24,6 +24,7 @@ from ...core.transport import (
 )
 from ...input_boundary import ExecutionToken
 from ...operation_definitions import BoundOperation
+from ...squad_alarm import squad_alarm
 from ..types import (
     ActiveOperation,
     OperationContext,
@@ -152,6 +153,98 @@ class RuntimeControlHandler:
         return _cancelled(active, context, "Runtime control was cancelled.")
 
 
+@dataclass(frozen=True, slots=True)
+class WaitHandler:
+    """Let time pass, but not while the squad is being beaten up."""
+
+    operation: Callable[..., Awaitable[Transition]]
+
+    async def execute(
+        self,
+        bound: BoundOperation,
+        context: OperationContext,
+    ) -> OperationResult:
+        waiting = asyncio.ensure_future(
+            RuntimeControlHandler(self.operation).execute(bound, context)
+        )
+        started = datetime.now(UTC)
+        subscription = context.world.subscribe()
+        update = asyncio.ensure_future(subscription.get())
+        try:
+            while not waiting.done():
+                alarm = self._alarm(context)
+                if alarm is not None:
+                    return self._cut_short(bound, context, started, alarm)
+                await asyncio.wait({waiting, update}, return_when=asyncio.FIRST_COMPLETED)
+                if update.done():
+                    if update.exception() is not None:
+                        # The store closed; nothing further can be learned.
+                        break
+                    update = asyncio.ensure_future(subscription.get())
+            return await waiting
+        finally:
+            subscription.close()
+            for task in (waiting, update):
+                task.cancel()
+            await asyncio.gather(waiting, update, return_exceptions=True)
+
+    @staticmethod
+    def _alarm(context: OperationContext) -> str | None:
+        decided_from = context.world.decided_from
+        latest = context.world.latest
+        if decided_from is None or latest is None:
+            return None
+        return squad_alarm(decided_from, latest)
+
+    @staticmethod
+    def _cut_short(
+        bound: BoundOperation,
+        context: OperationContext,
+        started: datetime,
+        alarm: str,
+    ) -> OperationResult:
+        action = cast(WaitAction, bound.operation)
+        latest = context.world.latest
+        assert latest is not None
+        finished = datetime.now(UTC)
+        reason = (
+            f"Stopped waiting after {(finished - started).total_seconds():.0f} of "
+            f"{action.seconds:g} seconds because {alarm}."
+        )
+        return OperationResult(
+            status=OperationStatus.FAILED,
+            observation=latest,
+            reason=reason,
+            transition=Transition(
+                receipt=ActionReceipt(
+                    action=action,
+                    control_mode=latest.control_mode,
+                    accepted=True,
+                    executed=True,
+                    dry_run=False,
+                    started_at=started,
+                    finished_at=finished,
+                    primitive_actions=0,
+                    message=reason,
+                ),
+                observation=latest,
+                terminated=False,
+                success=None,
+                events=latest.events,
+            ),
+            pause_before_replan=(
+                latest.telemetry is not None and latest.telemetry.game.paused is False
+            ),
+        )
+
+    async def cancel(
+        self,
+        active: ActiveOperation,
+        context: OperationContext,
+    ) -> OperationResult:
+        return _cancelled(active, context, "Waiting was cancelled.")
+
+
 def _cancelled(
     active: ActiveOperation,
     context: OperationContext,
@@ -198,7 +291,7 @@ def runtime_handlers(port: RuntimeMechanicsPort) -> dict[str, OperationHandler]:
         "runtime.stop": StopHandler(),
         "runtime.pause": RuntimeControlHandler(port.pause),
         "runtime.set_speed": RuntimeControlHandler(port.set_speed),
-        "runtime.wait": RuntimeControlHandler(port.wait),
+        "runtime.wait": WaitHandler(port.wait),
     }
 
 

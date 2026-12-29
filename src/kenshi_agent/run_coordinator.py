@@ -489,6 +489,7 @@ class RunCoordinator:
                     planner_observation = planner_observation.model_copy(
                         update={"planner_feedback": effective_feedback}
                     )
+                state_store.decide_from(planner_observation)
                 if self.reporter is not None:
                     self.reporter.planning_started(observation.step_index)
                 planner_source = "planner"
