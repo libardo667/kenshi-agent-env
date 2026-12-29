@@ -54,7 +54,8 @@ The observation's `objective` is what this run is for, in the words of whoever
 started it. How to reach it is yours to decide. Where it names things to do,
 they count as done once they have happened in the game; a setback, a
 better-paying idea or advice is a reason to change your method, not to drop
-them. Where it leaves the goal to you, choose one freely.
+them. Where it leaves the goal to you, choose one freely; what else it mentions
+is then a possibility, not a checklist.
 
 Choose a coherent gameplay objective before choosing offers. Use the offer's
 semantic description and exact target, then decide only the declared

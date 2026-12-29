@@ -933,24 +933,29 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
     }
 
 
+# Parts of an action that can change while the strategy stays the same: its
+# wording, exact amounts, and which of several like slots goods came from.
+_INCIDENTAL_ACTION_FIELDS = {
+    "clicks",
+    "distance_units",
+    "expected_effect",
+    "hold_seconds",
+    "interval_seconds",
+    "max_entries",
+    "max_records",
+    "minimum_output_quantity",
+    "question",
+    "reason",
+    "seconds",
+    "section_name",
+    "slot_x",
+    "slot_y",
+    "steps",
+}
+
+
 def _action_signal(outcome: ActionOutcome) -> str:
-    action = outcome.action.model_dump(mode="json")
-    stable = {
-        key: action[key]
-        for key in (
-            "kind",
-            "target_id",
-            "exact_label",
-            "binding",
-            "item_name",
-            "focus",
-            "destination_id",
-            "order",
-            "context_action",
-            "paused",
-        )
-        if key in action
-    }
+    stable = outcome.action.model_dump(mode="json", exclude=_INCIDENTAL_ACTION_FIELDS)
     return json.dumps(stable, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 

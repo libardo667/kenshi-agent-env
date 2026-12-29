@@ -31,12 +31,19 @@ from kenshi_agent.core.advisor import AdvisorRecommendation
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import (
     Action,
+    ActivateUIControlAction,
     AdvisorFocus,
     ConsultAdvisorAction,
     ControlMode,
     IdempotencyPolicy,
+    MoveInDirectionAction,
+    NoopAction,
+    OpenTradeWindowAction,
     PauseAction,
+    SelectDialogueOptionAction,
+    SetSpeedAction,
     StopAction,
+    TransferItemAction,
     TravelToMapDestinationAction,
     WaitAction,
 )
@@ -934,29 +941,73 @@ def test_runtime_never_shortens_the_configured_advisor_timeout(
     asyncio.run(scenario())
 
 
+def _sell(item_name: str, slot_x: int) -> Action:
+    return TransferItemAction(
+        source_owner_id="ruka",
+        destination_owner_id="barman",
+        section_name="main",
+        slot_x=slot_x,
+        slot_y=0,
+        item_name=item_name,
+    )
+
+
 @pytest.mark.parametrize(
-    ("actions", "repeats"),
+    "actions",
     [
-        ([PauseAction(paused=True), PauseAction(paused=False)] * 2, False),
-        ([PauseAction(paused=False)] * 3, True),
-        (
-            [
-                TravelToMapDestinationAction(destination_id=f"town-{index}")
-                for index in range(3)
-            ],
-            False,
-        ),
-        ([TravelToMapDestinationAction(destination_id="town-1")] * 3, True),
+        [PauseAction(paused=True), PauseAction(paused=False)] * 2,
+        [TravelToMapDestinationAction(destination_id=f"town-{n}") for n in range(3)],
+        [SetSpeedAction(speed=gear) for gear in (1, 2, 3)],
+        [
+            MoveInDirectionAction(
+                bearing_degrees=bearing, distance_units=100, expected_effect="x"
+            )
+            for bearing in (0, 90, 180)
+        ],
+        [
+            SelectDialogueOptionAction(
+                dialogue_target_id="barman", option_index=n, option_text=f"line {n}"
+            )
+            for n in range(3)
+        ],
+        [
+            OpenTradeWindowAction(first_owner_id="ruka", second_owner_id=f"shop-{n}")
+            for n in range(3)
+        ],
+        [ActivateUIControlAction(widget_name=f"button-{n}") for n in range(3)],
+        [_sell(name, 0) for name in ("Raw Iron", "Copper", "Spiked Helmet")],
     ],
+    ids=lambda actions: actions[0].kind,
 )
-def test_only_doing_the_same_thing_again_counts_as_repeating(
-    actions: list[Action], repeats: bool
+def test_doing_different_things_is_not_repeating(actions: list[Action]) -> None:
+    outcomes = [SimpleNamespace(action=action) for action in actions]
+
+    assert repeated_action_signal(outcomes, threshold=3) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [
+        [PauseAction(paused=False)] * 3,
+        [TravelToMapDestinationAction(destination_id="town-1")] * 3,
+        [WaitAction(seconds=seconds) for seconds in (1, 2, 3)],
+        [NoopAction(reason=f"Thinking {n}.") for n in range(3)],
+        [_sell("Raw Iron", slot_x) for slot_x in range(3)],
+        [
+            MoveInDirectionAction(
+                bearing_degrees=90, distance_units=distance, expected_effect=f"{distance}"
+            )
+            for distance in (100, 110, 120)
+        ],
+    ],
+    ids=lambda actions: actions[0].kind,
+)
+def test_the_same_thing_in_other_words_or_amounts_is_repeating(
+    actions: list[Action],
 ) -> None:
     outcomes = [SimpleNamespace(action=action) for action in actions]
 
-    signal = repeated_action_signal(outcomes, threshold=3)  # type: ignore[arg-type]
-
-    assert (signal is not None) is repeats
+    assert repeated_action_signal(outcomes, threshold=3) is not None  # type: ignore[arg-type]
 
 
 def test_advisor_service_auto_consults_when_suggested_and_emits_one_shot_nudge(
