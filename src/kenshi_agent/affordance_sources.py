@@ -39,7 +39,6 @@ from .core.telemetry import (
     InventorySlotItem,
     MachineState,
     NearbyEntity,
-    OpenInventory,
     TaskEntry,
     TelemetrySnapshot,
     WorldTarget,
@@ -1210,23 +1209,6 @@ def _different_goods(section: InventorySectionView) -> list[InventorySlotItem]:
     return found
 
 
-def _shop_price(
-    source: OpenInventory, destination: OpenInventory, item: InventorySlotItem
-) -> str:
-    """What the mod charges or pays for one, and what the payer has."""
-
-    if not (
-        (source.asks_payment and destination.player_owned)
-        or (destination.asks_payment and source.player_owned)
-    ):
-        return ""
-    price = item.item_base_value if source.asks_payment else item.item_sell_value
-    return (
-        f" {destination.owner_name!r} pays {price} cats for each and has "
-        f"{destination.money}."
-    )
-
-
 def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]:
     """Offer moving the goods in each open inventory to each other open one.
 
@@ -1270,6 +1252,13 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                     held = section.count_of(item)
                     if held < 1:
                         continue
+                    price = source.price_of(item, going_to=destination)
+                    payment = (
+                        ""
+                        if price is None
+                        else f" {destination.owner_name!r} pays {price} cats for each "
+                        f"and has {destination.money}."
+                    )
                     operation_arguments: dict[str, JsonValue] = {
                         "source_owner_id": source.owner_id,
                         "destination_owner_id": destination.owner_id,
@@ -1277,6 +1266,7 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                         "slot_x": item.x,
                         "slot_y": item.y,
                         "item_name": item.item_name,
+                        "unit_price": price or 0,
                     }
                     # The runtime needs section and slot coordinates to bind an
                     # exact item.  The planner does not.  Give it one opaque
@@ -1309,7 +1299,7 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                             f"{source.owner_name!r} "
                             f"({'worn, ' if section.equipped else ''}in "
                             f"{section.name!r}) to {destination.owner_name!r}."
-                            + _shop_price(source, destination, item)
+                            + payment
                         ),
                         operation_kind="transfer_item",
                         target=AffordanceTarget(

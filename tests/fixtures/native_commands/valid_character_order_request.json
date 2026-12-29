@@ -28,5 +28,7 @@
   "dialogue_option_text": "",
   "paused": false,
   "speed_multiplier": 0.0,
-  "quantity": 0
+  "quantity": 0,
+  "item_name": "",
+  "unit_price": 0
 }

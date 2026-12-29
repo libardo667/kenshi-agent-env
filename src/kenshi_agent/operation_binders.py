@@ -1739,6 +1739,12 @@ def bind_transfer_item(
             f"({action.slot_x}, {action.slot_y}) in {action.section_name!r} now "
             f"holds {slot.item_name!r}, not {action.item_name!r}."
         )
+    price = source.price_of(slot, going_to=destination) or 0
+    if price != action.unit_price:
+        return _unbound(
+            f"{slot.item_name!r} now costs {destination.owner_name!r} {price} cats "
+            f"each, not {action.unit_price}."
+        )
     held_there = section.count_of(slot)
     if action.quantity > held_there:
         return _unbound(

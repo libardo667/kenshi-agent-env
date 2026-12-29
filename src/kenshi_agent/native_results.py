@@ -30,6 +30,13 @@ _MEANINGS: dict[str, str] = {
         "There are fewer of these goods there than were asked for, so nothing "
         "moved. Read how many there are now."
     ),
+    "goods_changed": (
+        "Something else is in that slot now, so nothing moved. Read what is there."
+    ),
+    "price_changed": (
+        "These goods no longer cost what they did when they were chosen, so nothing "
+        "moved and nobody paid. Read the price again."
+    ),
     "cant_afford": (
         "Whoever receives the goods has too little money for that many, so "
         "nothing moved. A smaller number may do."

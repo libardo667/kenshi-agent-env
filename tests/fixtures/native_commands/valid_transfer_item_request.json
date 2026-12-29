@@ -28,5 +28,7 @@
   "dialogue_option_text": "",
   "paused": false,
   "speed_multiplier": 0.0,
-  "quantity": 2
+  "quantity": 2,
+  "item_name": "Raw Iron",
+  "unit_price": 95
 }

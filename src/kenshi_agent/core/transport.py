@@ -164,6 +164,10 @@ class NativeCommandRequest(StrictModel):
     # buy is priced by it and an implicit count is one the agent never chose. No
     # other command has one. The limit is what the mod's own integer can hold.
     quantity: int = Field(default=0, ge=0, le=2_147_483_647)
+    # What the agent was shown for the goods in that slot: their name and the
+    # price of one, 0 when nobody pays. The mod refuses if either has changed.
+    item_name: str = Field(default="", max_length=200)
+    unit_price: int = Field(default=0, ge=-2_147_483_648, le=2_147_483_647)
 
     @model_validator(mode="after")
     def validate_native_fences(self) -> NativeCommandRequest:
@@ -190,8 +194,11 @@ class NativeCommandRequest(StrictModel):
             dialogue_option_index=self.dialogue_option_index,
             dialogue_option_text=self.dialogue_option_text,
         )
-        if (self.quantity > 0) != (self.command == "transfer_item"):
-            raise ValueError("a transfer, and only a transfer, says how many")
+        names_goods = self.command == "transfer_item"
+        if (self.quantity > 0) != names_goods or bool(self.item_name) != names_goods:
+            raise ValueError("a transfer, and only a transfer, says how many of what")
+        if self.unit_price != 0 and not names_goods:
+            raise ValueError("only a transfer has a price")
         return self
 
 

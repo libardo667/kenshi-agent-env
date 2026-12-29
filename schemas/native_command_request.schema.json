@@ -228,6 +228,19 @@
       "minimum": 0,
       "title": "Quantity",
       "type": "integer"
+    },
+    "item_name": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Item Name",
+      "type": "string"
+    },
+    "unit_price": {
+      "default": 0,
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "Unit Price",
+      "type": "integer"
     }
   },
   "required": [

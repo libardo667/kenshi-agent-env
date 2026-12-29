@@ -1108,6 +1108,7 @@ def _phase_two(
             slot_y=0,
             item_name=CARGO_ITEM_NAME,
             quantity=CARGO_QUANTITY,
+            unit_price=0,
         )
         transfer_before = _transfer_observation(
             run_id=run_id,

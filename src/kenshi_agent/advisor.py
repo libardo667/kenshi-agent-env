@@ -951,6 +951,7 @@ _INCIDENTAL_ACTION_FIELDS = {
     "slot_x",
     "slot_y",
     "steps",
+    "unit_price",
 }
 
 

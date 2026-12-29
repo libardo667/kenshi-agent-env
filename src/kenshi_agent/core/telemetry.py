@@ -1200,6 +1200,18 @@ class OpenInventory(StrictModel):
     # charges by this same rule. A shop's crate or a body asks for nothing.
     asks_payment: bool
 
+    def price_of(self, item: InventorySlotItem, *, going_to: OpenInventory) -> int | None:
+        """What the receiver pays for one, or None when nobody pays.
+
+        The mod charges by the same rule, and refuses a price that is not its own.
+        """
+
+        if self.asks_payment and going_to.player_owned:
+            return item.item_base_value
+        if going_to.asks_payment and self.player_owned:
+            return item.item_sell_value
+        return None
+
 
 class UIState(StrictModel):
     active_screen: str | None = None

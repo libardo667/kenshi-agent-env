@@ -111,7 +111,8 @@ namespace KenshiAgentTelemetry
           dialogueOptionIndex(-1),
           pauseRequested(false),
           speedMultiplier(0.0),
-          quantity(0)
+          quantity(0),
+          unitPrice(0)
     {
     }
 
@@ -415,7 +416,9 @@ namespace KenshiAgentTelemetry
             "dialogue_option_text",
             "paused",
             "speed_multiplier",
-            "quantity"
+            "quantity",
+            "item_name",
+            "unit_price"
         };
         static const char* const revisionKeys[] = {
             "telemetry_sequence",
@@ -461,6 +464,8 @@ namespace KenshiAgentTelemetry
             request.speedMultiplier =
                 root.get<double>("speed_multiplier", 0.0);
             request.quantity = root.get<int>("quantity", 0);
+            request.itemName = root.get<std::string>("item_name", "");
+            request.unitPrice = root.get<int>("unit_price", 0);
             request.basedOnTelemetrySequence =
                 root.get<unsigned long long>(
                     "based_on_revision.telemetry_sequence",
@@ -659,10 +664,12 @@ namespace KenshiAgentTelemetry
                 rejectionReason = "malformed_request";
                 return false;
             }
-            // A transfer always says how many; nothing else has a number to say.
+            // A transfer always says how many of what; nothing else has goods.
             if (request.command == "transfer_item"
-                    ? request.quantity < 1
-                    : request.quantity != 0)
+                    ? request.quantity < 1 || request.itemName.empty() ||
+                          request.itemName.size() > 800
+                    : request.quantity != 0 || !request.itemName.empty() ||
+                          request.unitPrice != 0)
             {
                 rejectionReason = "malformed_request";
                 return false;

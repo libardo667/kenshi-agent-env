@@ -68,6 +68,10 @@ namespace KenshiAgentTelemetry
         // used to take every Meatwrap the shop had, and nothing in the request
         // said so. Zero for every other command.
         int quantity;
+        // What was shown for the goods in that slot: their name and the price
+        // of one, 0 when they are not paid for.
+        std::string itemName;
+        int unitPrice;
     };
 
     struct NativeCommandAcknowledgement

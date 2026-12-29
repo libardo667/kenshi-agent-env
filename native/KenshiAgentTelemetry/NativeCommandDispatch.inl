@@ -1846,10 +1846,7 @@
             // permitted, not that an item moved, and those are separable -- the
             // operation this replaces already knew that a click receipt is
             // never enough.
-            // Read before anything moves, for the price and the proof.
-            const KenshiAgentTelemetry::Goods goods(*item);
-            GameData* const itemKind = item->getGameData();
-            if (itemKind == NULL)
+            if (item->getGameData() == NULL)
             {
                 RejectNativeCommand(request, "item_kind_unknown");
                 return;
@@ -1872,7 +1869,7 @@
             // them and handles clicks on them. So the move happens on the
             // model: `removeItemDontDestroy_returnsItem` off the source and
             // `tryAddItem` onto the destination, both public, both virtual, both
-            // dispatched through Kenshi's own vtable, in `MoveGoods`.
+            // dispatched through Kenshi's own vtable, in `MoveAsShown`.
             //
             // A model-level move carries none of Kenshi's adjudication, so
             // running one against a shopkeeper's stock would take the goods
@@ -1921,56 +1918,17 @@
             const bool selling = KenshiAgentTelemetry::IsBoughtAndSold(
                 destination, destinationOwner,
                 source, sourceOwner, tradingForMoney);
-            // How many, chosen by the agent rather than implied by a stack, and
-            // drawn from every slot of this section that holds the same goods.
-            const int available =
-                KenshiAgentTelemetry::CountGoods(*section, goods);
-            if (available < request.quantity)
-            {
-                RejectNativeCommand(request, "not_that_many");
-                return;
-            }
-            int unitCost = 0;
-            Inventory* payer = NULL;
-            Inventory* payee = NULL;
-            if (buying || selling)
-            {
-                // Buying is the player receiving; selling is the player giving.
-                // Kenshi asks more to buy than it pays to sell, and those are
-                // two different numbers on the same item.
-                unitCost = buying ? goods.baseValue : goods.sellValue;
-                payer = destinationInventory;
-                payee = sourceInventory;
-                // Affordability is checked against the most this can cost; the
-                // charge itself is levied on the count that actually moved.
-                const long long price =
-                    static_cast<long long>(unitCost) * request.quantity;
-                if (price > 0 && payer->getMoney() < price)
-                {
-                    RejectNativeCommand(request, "cant_afford");
-                    return;
-                }
-            }
-            if (!destinationInventory->hasRoomForItem(itemKind))
-            {
-                RejectNativeCommand(request, "no_room");
-                return;
-            }
             const KenshiAgentTelemetry::ItemMove move =
-                KenshiAgentTelemetry::MoveGoods(
+                KenshiAgentTelemetry::MoveAsShown(
                     *sourceInventory,
                     *destinationInventory,
                     request.sectionName,
                     item,
-                    goods,
+                    buying,
+                    selling,
+                    request.itemName,
+                    request.unitPrice,
                     request.quantity);
-            // Whatever arrived is paid for, also when only part of it fitted.
-            if (unitCost > 0 && move.arrived > 0)
-            {
-                const int charge = unitCost * move.arrived;
-                payer->takeMoney(charge);
-                payee->takeMoney(-charge);
-            }
             const std::string result = move.result;
             g_lastNativeCommandTargetId = request.targetId;
             if (result == "item_transferred" ||

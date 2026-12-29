@@ -2438,6 +2438,10 @@
           "minimum": 1,
           "title": "Quantity",
           "type": "integer"
+        },
+        "unit_price": {
+          "title": "Unit Price",
+          "type": "integer"
         }
       },
       "required": [
@@ -2447,7 +2451,8 @@
         "slot_x",
         "slot_y",
         "item_name",
-        "quantity"
+        "quantity",
+        "unit_price"
       ],
       "title": "TransferItemAction",
       "type": "object"

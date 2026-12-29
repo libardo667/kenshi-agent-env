@@ -463,6 +463,9 @@ class TransferItemAction(StrictModel):
     # than transferred by position alone.
     item_name: str = Field(min_length=1, max_length=200)
     quantity: int = Field(ge=1, le=2_147_483_647)
+    # What the receiver pays for one, as it was when this was chosen; 0 when
+    # nobody pays. At any other price the move is refused, never charged.
+    unit_price: int
 
 
 class MoveInDirectionAction(StrictModel):

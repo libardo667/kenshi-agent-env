@@ -485,7 +485,7 @@ namespace
         FakeInventory(int count, int capacity)
             : stack(count), worn(0), taken(0), room(capacity), realStock(count),
               dropped(0), misplaced(false), keeps(false), invents(false),
-              wearsWhatItGets(false), pack(&stack), body(&worn)
+              wearsWhatItGets(false), money(0), pack(&stack), body(&worn)
         {
             sectionsInSearchOrder.push_back(&body);
             sectionsInSearchOrder.push_back(NULL);
@@ -525,6 +525,10 @@ namespace
             return name == "pack" ? &pack : NULL;
         }
 
+        int getMoney() const { return money; }
+        void takeMoney(int amount) { money -= amount; }
+        bool hasRoomForItem(const int*) { return stack.quantity < room; }
+
         bool tryAddItem(FakeItem* item, int quantity)
         {
             if (wearsWhatItGets)
@@ -562,6 +566,7 @@ namespace
         bool keeps;
         bool invents;
         bool wearsWhatItGets;
+        int money;
         FakeSection pack;
         FakeSection body;
         std::vector<FakeSection*> sectionsInSearchOrder;
@@ -840,6 +845,69 @@ namespace
                 Goods(named), 2).result) != "item_count_changed")
         {
             return Fail("invented goods passed as a transfer");
+        }
+        return 0;
+    }
+
+    // Nothing is moved or charged that was not shown, whoever is the shop.
+    int TestAnOrderIsCarriedOutAsShownOrNotAtAll()
+    {
+        using namespace KenshiAgentTelemetry;
+        const int BUYING = 1;
+        const int SELLING = 2;
+        const int shownPrices[] = { 0, 25, 100 };
+        const int purses[] = { 0, 74, 75, 299, 300 };
+        for (int trade = 0; trade <= 2; ++trade)
+        for (int renamed = 0; renamed <= 1; ++renamed)
+        for (int shown = 0; shown < 3; ++shown)
+        for (int purse = 0; purse < 5; ++purse)
+        for (int space = 0; space <= 4; ++space)
+        for (int asked = 1; asked <= 5; ++asked)
+        {
+            FakeInventory giver(4, 20);
+            FakeInventory receiver(1, 1 + space);
+            giver.money = 1000;
+            receiver.money = purses[purse];
+            const ItemMove move = MoveAsShown(
+                giver, receiver, "pack", &giver.stack,
+                trade == BUYING, trade == SELLING,
+                renamed ? "Iron Plates" : "Raw Iron",
+                shownPrices[shown], asked);
+
+            // One is worth 100, for which a shop pays 25.
+            const int price = trade == BUYING ? 100 : trade == SELLING ? 25 : 0;
+            const char* result = "item_transferred";
+            if (renamed)
+                result = "goods_changed";
+            else if (shownPrices[shown] != price)
+                result = "price_changed";
+            else if (asked > 4)
+                result = "not_that_many";
+            else if (price * asked > purses[purse])
+                result = "cant_afford";
+            else if (space == 0)
+                result = "no_room";
+            else if (space < asked)
+                result = "item_partly_transferred";
+            const bool moves = !renamed && shownPrices[shown] == price &&
+                asked <= 4 && price * asked <= purses[purse];
+            const int arrived = !moves ? 0 : asked < space ? asked : space;
+            if (std::string(move.result) != result ||
+                move.arrived != arrived ||
+                giver.stack.quantity != 4 - arrived ||
+                receiver.stack.quantity != 1 + arrived ||
+                receiver.money != purses[purse] - price * arrived ||
+                giver.money != 1000 + price * arrived)
+            {
+                std::ostringstream detail;
+                detail << "asked for " << asked << " at " << shownPrices[shown]
+                       << " in trade " << trade << " with "
+                       << purses[purse] << " cats and room for " << space
+                       << ": " << move.arrived << " arrived, "
+                       << receiver.money << " cats left (" << move.result
+                       << ", not " << result << ")";
+                return Fail(detail.str());
+            }
         }
         return 0;
     }
@@ -2132,6 +2200,9 @@ int main(int argc, char** argv)
         TestGoodsAreGatheredFromEverySlotThatHoldsThem();
     if (gatheringResult != 0)
         return gatheringResult;
+    const int asShownResult = TestAnOrderIsCarriedOutAsShownOrNotAtAll();
+    if (asShownResult != 0)
+        return asShownResult;
     const int paymentResult = TestOnlyAPersonWhoTradesForMoneyIsPaid();
     if (paymentResult != 0)
         return paymentResult;
@@ -2994,7 +3065,9 @@ int main(int argc, char** argv)
         "\"dialogue_option_text\":\"\","
         "\"paused\":false,"
         "\"speed_multiplier\":0.0,"
-        "\"quantity\":0}";
+        "\"quantity\":0,"
+        "\"item_name\":\"\","
+        "\"unit_price\":0}";
     for (unsigned int idx = 0; idx < 5; ++idx)
     {
         std::ostringstream squadPayload;
@@ -3054,7 +3127,9 @@ int main(int argc, char** argv)
         "\"dialogue_option_text\":\"\","
         "\"paused\":false,"
         "\"speed_multiplier\":0.0,"
-        "\"quantity\":0}";
+        "\"quantity\":0,"
+        "\"item_name\":\"\","
+        "\"unit_price\":0}";
     KenshiAgentTelemetry::NativeCommandRequest parsedAssign;
     if (!KenshiAgentTelemetry::ParseNativeCommandRequest(
             validAssignPayload,

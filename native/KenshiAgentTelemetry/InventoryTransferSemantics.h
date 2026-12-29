@@ -256,4 +256,56 @@ namespace KenshiAgentTelemetry
             : "item_partly_transferred";
         return total;
     }
+
+    // One order to move goods, paid for when they are bought or sold.
+    //
+    // The order says what whoever gave it was shown: the goods' name, and the
+    // price of one, 0 for goods that are not paid for. An inventory can change
+    // between showing and moving, so anything else in the slot, and any other
+    // price, is refused instead of moved or charged.
+    //
+    // Kenshi asks more to buy than it pays to sell, and those are two different
+    // numbers on the same item. Whoever receives the goods pays, for what
+    // arrived, also when only part of it fitted.
+    template <class InventoryT, class ItemT>
+    ItemMove MoveAsShown(
+        InventoryT& source,
+        InventoryT& destination,
+        const std::string& sectionName,
+        ItemT* named,
+        bool buying,
+        bool selling,
+        const std::string& shownName,
+        int shownPrice,
+        int quantity)
+    {
+        ItemMove refused;
+        const Goods goods(*named);
+        const int price =
+            buying ? goods.baseValue : selling ? goods.sellValue : 0;
+        if (goods.name != shownName)
+            refused.result = "goods_changed";
+        else if (price != shownPrice)
+            refused.result = "price_changed";
+        else if (CountGoods(*source.getSection(sectionName), goods) < quantity)
+            refused.result = "not_that_many";
+        else if (price > 0 &&
+                 static_cast<long long>(price) * quantity >
+                     destination.getMoney())
+            refused.result = "cant_afford";
+        else if (!destination.hasRoomForItem(named->getGameData()))
+            refused.result = "no_room";
+        else
+        {
+            const ItemMove move = MoveGoods(
+                source, destination, sectionName, named, goods, quantity);
+            if (price > 0 && move.arrived > 0)
+            {
+                destination.takeMoney(price * move.arrived);
+                source.takeMoney(-price * move.arrived);
+            }
+            return move;
+        }
+        return refused;
+    }
 }

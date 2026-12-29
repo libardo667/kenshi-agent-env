@@ -949,6 +949,7 @@ def _sell(item_name: str, slot_x: int) -> Action:
         slot_x=slot_x,
         slot_y=0,
         item_name=item_name,
+        unit_price=0,
         quantity=1,
     )
 

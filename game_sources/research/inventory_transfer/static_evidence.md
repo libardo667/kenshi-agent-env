@@ -29,6 +29,9 @@ container inside a shop, `Inventory::getCallbackCharacter` returns the shop's
 keeper. In run `20261229-alarm-03` that charged 2,610 cats for looting a Long
 Cleaver, paid into the crate that held it.
 
+A transfer also carries the name and the price of one that the agent was shown,
+and the mod refuses it when either no longer holds, before anything moves.
+
 Project-owned simplified pricing uses the item's virtual `getValueSingle`, the
 actual destination quantity change, and `Inventory::takeMoney` at RVA
 `0x744C20`. This path does not reproduce theft, haggling, faction, stolen-goods,

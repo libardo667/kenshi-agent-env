@@ -28,5 +28,7 @@
   "dialogue_option_text": "1. I'm looking to hire some bodyguards",
   "paused": false,
   "speed_multiplier": 0.0,
-  "quantity": 0
+  "quantity": 0,
+  "item_name": "",
+  "unit_price": 0
 }

@@ -293,6 +293,8 @@ def _wire_transfer(action: Action) -> WireFields:
         "slot_x": transfer.slot_x,
         "slot_y": transfer.slot_y,
         "quantity": transfer.quantity,
+        "item_name": transfer.item_name,
+        "unit_price": transfer.unit_price,
     }
 
 
@@ -328,6 +330,8 @@ WIRE_FIELD_DEFAULTS: WireFields = {
     "paused": False,
     "speed_multiplier": 0.0,
     "quantity": 0,
+    "item_name": "",
+    "unit_price": 0,
 }
 
 
@@ -1961,7 +1965,9 @@ TRANSFER_ITEM_DEFINITION = OperationDefinition(
         "Copy source_owner_id and destination_owner_id from open_inventories, "
         "and section_name, slot_x, slot_y, item_name from one item in the "
         "source's own sections. quantity is how many of those goods to move, up "
-        "to all that section holds."
+        "to all that section holds. unit_price is what the receiver pays for one: "
+        "item_base_value from an inventory that asks payment, item_sell_value to "
+        "one, and 0 otherwise."
     ),
     allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
     required_capabilities=frozenset(
@@ -1985,6 +1991,7 @@ TRANSFER_ITEM_DEFINITION = OperationDefinition(
         "slot_x",
         "slot_y",
         "item_name",
+        "unit_price",
     ),
     idempotency=IdempotencyPolicy.AT_MOST_ONCE,
     execution=OperationExecution.ATOMIC_HANDLER,

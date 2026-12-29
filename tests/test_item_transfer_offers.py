@@ -290,6 +290,7 @@ def test_a_transfer_is_not_bound_to_more_than_is_there() -> None:
         slot_y=0,
         item_name="Raw Iron",
         quantity=5,
+        unit_price=0,
     )
 
     bound = bind_transfer_item(action, _observation([_miner(), _barman()]))
@@ -348,6 +349,45 @@ def test_only_goods_that_are_paid_for_have_a_price() -> None:
     assert not any("cats" in text for text in descriptions.values())
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"item_base_value": 2600},
+        # Of no concern to a buyer.
+        {"item_sell_value": 1},
+        {"asks_payment": False},
+    ],
+)
+def test_goods_are_only_bought_at_the_price_that_was_shown(change: dict[str, object]) -> None:
+    def shop(**changes: object) -> Observation:
+        paid = changes.pop("asks_payment", True)
+        katana = _priced("Katana", 0, quantity=1, sells_for=100, costs=400)
+        barman = _barman().model_copy(
+            update={
+                "sections": _carried(katana.model_copy(update=changes)),
+                "asks_payment": paid,
+            }
+        )
+        return _observation([_miner(), barman])
+
+    chosen = next(
+        offer
+        for offer in offered_affordances(shop())
+        if offer.operation_arguments.get("source_owner_id") == "entity-barman"
+    )
+    assert "pays 400 cats" in chosen.description
+    order = bind_affordance(selection_for(chosen), shop()).operation
+    assert wire_fields_for(order)["unit_price"] == 400
+
+    bound = bind_transfer_item(order, shop(**change))
+
+    changed = "item_base_value" in change or "asks_payment" in change
+    assert isinstance(bound, BindingFailure) is changed
+    if isinstance(bound, BindingFailure):
+        assert "not 400" in bound.reason
+
+
 def test_affordance_set_keeps_transfer_mechanics_private() -> None:
     enumeration = enumerate_affordance_set(_observation([_fish(), _barman()]))
     event = enumeration.as_evidence(context_id="pc-1")
@@ -372,33 +412,6 @@ def test_affordance_set_keeps_transfer_mechanics_private() -> None:
         "operation_arguments",
     ):
         assert forbidden not in serialized
-
-
-def test_native_transfer_authority_is_the_inventory_model_not_auto_trade() -> None:
-    """Pin the call sites behind the proof-ledger description."""
-
-    from kenshi_agent.tooling.native_provenance import read_native_plugin_source
-
-    source = read_native_plugin_source(
-        Path(__file__).resolve().parents[1]
-        / "native"
-        / "KenshiAgentTelemetry"
-        / "KenshiAgentTelemetry.cpp"
-    )
-    transfer = source[
-        source.index("        if (isTransfer)\n") : source.index(
-            "        if (isContextAction || isResourceProduction)\n"
-        )
-    ]
-
-    assert "InventorySection* section" in transfer
-    assert "section->getItemAt" in transfer
-    # What it does with the items is tested by the mod's own protocol program.
-    assert "KenshiAgentTelemetry::MoveGoods(" in transfer
-    assert "KenshiAgentTelemetry::IsBoughtAndSold(" in transfer
-    assert "buying ? goods.baseValue : goods.sellValue" in transfer
-    assert "payer->takeMoney" in transfer
-    assert "RClickAutoTrade(" not in transfer
 
 
 def test_transfer_definition_admits_partial_transfer_and_labels_target_mismatch() -> None:
