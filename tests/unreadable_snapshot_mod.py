@@ -26,12 +26,18 @@ class UnreadableSnapshotMod:
         *,
         at_title: bool = False,
         odd_answers: Callable[[dict[str, Any]], None] | None = None,
+        loading_seconds: float = 0.0,
+        readable: bool = False,
     ) -> None:
         self.telemetry_path = folder / "telemetry.latest.json"
         self.request_path = folder / "native_command.request.json"
         self.paused = False
         self.at_title = at_title
         self.odd_answers = odd_answers
+        # Kenshi reports nothing while it loads.
+        self.loading_seconds = loading_seconds
+        self.loading = False
+        self.readable = readable
         self.sequence = 1
         self._answered: list[NativeCommandAcknowledgement] = []
         self.publish()
@@ -49,7 +55,7 @@ class UnreadableSnapshotMod:
                 available=True, commands=self._answered
             ),
         ).model_dump(mode="json")
-        if not self.at_title:
+        if not self.at_title and not self.readable:
             payload["roster"] = [
                 {"id": "somebody", "name": "Somebody", "work": {"odd": 1}}
             ]
@@ -66,6 +72,9 @@ class UnreadableSnapshotMod:
                 self.request_path.unlink()
                 if self.at_title:
                     assert request["command"] == "continue_game"
+                    self.loading = True
+                    await asyncio.sleep(self.loading_seconds)
+                    self.loading = False
                     self.at_title = False
                     self.publish()
                     continue

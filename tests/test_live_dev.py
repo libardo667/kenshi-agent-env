@@ -3,6 +3,7 @@ import inspect
 import json
 import os
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +35,7 @@ from kenshi_agent.core.transport import ActionReceipt, NativeCommandRequest
 from kenshi_agent.telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
 from kenshi_agent.tooling import live_dev, overlay
 from kenshi_agent.tooling.dev_cli import parse_args, render_reference
+from kenshi_agent.tooling.gpu_events import GpuTdrDetected
 from kenshi_agent.tooling.live_dev import (
     LaunchFailed,
     LaunchInterrupted,
@@ -629,52 +631,161 @@ def test_interrupted_recovery_pauses_even_when_the_snapshot_cannot_be_read(
     asyncio.run(scenario())
 
 
+_KENSHI_RUNS = {"kenshi_x64.exe"}
+
+
+async def _launch_that_ends_early(
+    mod: UnreadableSnapshotMod,
+    reader: TelemetryReader,
+    *,
+    timeout: float = 1.0,
+    health_check: Callable[[], None] | None = None,
+    stop_when: Callable[[], bool] | None = None,
+    process_names: Callable[[], set[str]] = lambda: _KENSHI_RUNS,
+) -> BaseException:
+    answering = asyncio.create_task(mod.answer())
+    launching = asyncio.create_task(
+        live_dev._load_world_paused(
+            _native_launch_config(mod.telemetry_path.parent),
+            reader,
+            LaunchController(),
+            command="continue_game",
+            timeout=timeout,
+            health_check=health_check,
+            process_names=process_names,
+        )
+    )
+    if stop_when is not None:
+        while not stop_when():
+            await asyncio.sleep(0.01)
+        # What asyncio does with the first Ctrl+C.
+        launching.cancel()
+    try:
+        await launching
+    except (Exception, asyncio.CancelledError) as exc:
+        return exc
+    finally:
+        answering.cancel()
+    raise AssertionError("the launch was meant to end early")
+
+
+@pytest.mark.parametrize("loading_seconds", [0.0, 0.6])
 @pytest.mark.parametrize(
-    "patience", [pytest.param(0.2, id="soon"), pytest.param(60.0, id="out of time")]
+    "ending", ["unreadable", "graphics reset", "out of time", "stopped", "all at once"]
 )
-@pytest.mark.parametrize("clock_fails_first", [False, True])
-def test_a_launch_that_fails_leaves_no_world_running(
+@pytest.mark.parametrize("trouble", [None, "half a file", "file in use"])
+def test_a_launch_that_ends_early_leaves_no_world_running(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    patience: float,
-    clock_fails_first: bool,
+    capsys: pytest.CaptureFixture[str],
+    loading_seconds: float,
+    ending: str,
+    trouble: str | None,
 ) -> None:
-    async def scenario() -> None:
-        monkeypatch.setattr(live_dev, "_UNREADABLE_WORLD_SECONDS", patience)
-        mod = UnreadableSnapshotMod(tmp_path, at_title=True)
-        reader = TelemetryReader(mod.telemetry_path, retries=1)
-        if clock_fails_first:
-            # Once the launch has given up, the next reading fails as well.
-            pausing = live_dev._pause_abandoned_world
-            read_clock = reader.read_clock
+    monkeypatch.setattr(live_dev, "_UNREADABLE_WORLD_SECONDS", 0.2)
+    mod = UnreadableSnapshotMod(
+        tmp_path,
+        at_title=True,
+        loading_seconds=loading_seconds,
+        readable=ending != "unreadable",
+    )
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+    under_way = (
+        (lambda: mod.loading) if loading_seconds else (lambda: not mod.at_title)
+    )
 
-            async def after_one_failure(*args: object) -> str:
-                failures = iter([True])
+    def reset() -> None:
+        if ending in ("graphics reset", "all at once") and under_way():
+            raise GpuTdrDetected("the graphics driver was reset")
 
-                def read() -> object:
-                    if next(failures, False):
-                        raise TelemetryReadError("half a file")
-                    return read_clock()
+    # Whatever goes wrong first while cleaning up is not the end of it.
+    failures = iter([True])
+    if trouble == "half a file":
+        read_clock = reader.read_clock
 
-                monkeypatch.setattr(reader, "read_clock", read)
-                return await pausing(*args)  # type: ignore[arg-type]
+        def read() -> object:
+            if not mod.at_title and next(failures, False):
+                raise TelemetryReadError("half a file")
+            return read_clock()
 
-            monkeypatch.setattr(live_dev, "_pause_abandoned_world", after_one_failure)
-        answering = asyncio.create_task(mod.answer())
-        with pytest.raises(LaunchFailed, match="its state is unreadable") as failure:
-            await live_dev._load_world_paused(
-                _native_launch_config(tmp_path),
-                reader,
-                LaunchController(),
-                command="continue_game",
-                timeout=1.0,
-            )
-        answering.cancel()
+        monkeypatch.setattr(reader, "read_clock", read)
+    elif trouble == "file in use":
+        write = live_dev.write_native_command_request_atomic
 
-        assert mod.paused is True
-        assert failure.value.__notes__ == ["The loaded world is paused."]
+        def write_unless_in_use(path: Path, request: NativeCommandRequest) -> None:
+            if request.command == "pause" and next(failures, False):
+                raise PermissionError(13, "Access is denied")
+            write(path, request)
 
-    asyncio.run(scenario())
+        monkeypatch.setattr(
+            live_dev, "write_native_command_request_atomic", write_unless_in_use
+        )
+
+    failure = asyncio.run(
+        _launch_that_ends_early(
+            mod,
+            reader,
+            # Runs out while Kenshi is loading, or never.
+            timeout=0.1 if ending == "out of time" and loading_seconds else 2.0,
+            health_check=reset,
+            stop_when=under_way if ending in ("stopped", "all at once") else None,
+        )
+    )
+
+    if ending == "out of time" and not loading_seconds:
+        # Nobody in the loaded world: the squad never appears.
+        assert isinstance(failure, TimeoutError)
+    assert not mod.at_title
+    assert mod.paused is True
+    assert "The loaded world is paused." in capsys.readouterr().err
+    expected = {"graphics reset": GpuTdrDetected, "stopped": asyncio.CancelledError}
+    if ending in expected and trouble != "file in use":
+        assert isinstance(failure, expected[ending])
+
+
+def test_a_launch_that_loads_nothing_says_so_without_waiting_for_a_world(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class DeafMod(UnreadableSnapshotMod):
+        async def answer(self) -> None:
+            while True:
+                self.publish()
+                await asyncio.sleep(0.01)
+
+    mod = DeafMod(tmp_path, at_title=True)
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+    started = time.monotonic()
+
+    failure = asyncio.run(_launch_that_ends_early(mod, reader, timeout=30.0))
+
+    assert "the mod never answered" in str(failure)
+    assert "This launch loaded no world." in capsys.readouterr().err
+    assert time.monotonic() - started < 10.0
+
+
+@pytest.mark.parametrize("still_running", [False, True])
+def test_a_launch_stops_waiting_for_a_world_when_kenshi_is_gone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    still_running: bool,
+) -> None:
+    monkeypatch.setattr(live_dev, "_ABANDONED_LOAD_SECONDS", 1.0)
+    mod = UnreadableSnapshotMod(tmp_path, at_title=True, loading_seconds=60.0)
+    reader = TelemetryReader(mod.telemetry_path, retries=1, max_age_seconds=0.1)
+
+    asyncio.run(
+        _launch_that_ends_early(
+            mod,
+            reader,
+            stop_when=lambda: mod.loading,
+            process_names=lambda: _KENSHI_RUNS if still_running else set(),
+        )
+    )
+
+    said = capsys.readouterr().err
+    assert ("Kenshi has closed" in said) is not still_running
+    assert ("will be running when it appears" in said) is still_running
 
 
 def test_interrupted_recovery_refuses_pause_without_native_identity() -> None:

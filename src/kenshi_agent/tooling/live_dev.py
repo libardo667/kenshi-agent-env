@@ -733,6 +733,37 @@ _UNANSWERED_TITLE_READINGS = 20
 # nobody is hurt in one the launcher cannot read.
 _UNREADABLE_WORLD_SECONDS = 3.0
 _ABANDONED_WORLD_SECONDS = 10.0
+# A world that was asked for took about 35 seconds to load on the laptop. This is
+# not the launch's own timeout: giving up early is what brought the launch here.
+_ABANDONED_LOAD_SECONDS = 120.0
+_PROCESS_CHECK_SECONDS = 2.0
+
+
+@dataclass(slots=True)
+class _WorldLoad:
+    """The world a launch asked the title screen for, once it has."""
+
+    request: NativeCommandRequest | None = None
+    title_identity: str | None = None
+    title_sequence: int = 0
+
+    def is_unanswered(self, snapshot: TelemetrySnapshot | ClockSnapshot) -> bool:
+        """Whether Kenshi has sat at its title screen too long to have heard."""
+
+        return (
+            self.request is not None
+            and snapshot.controller_commands.command_for(self.request.command_id) is None
+            and snapshot.identity_session_id == self.title_identity
+            and snapshot.sequence - self.title_sequence >= _UNANSWERED_TITLE_READINGS
+        )
+
+    def is_not_coming(self, snapshot: TelemetrySnapshot | ClockSnapshot) -> bool:
+        if self.request is None:
+            return True
+        answer = snapshot.controller_commands.command_for(self.request.command_id)
+        return self.is_unanswered(snapshot) or (
+            answer is not None and answer.status is NativeCommandStatus.REJECTED
+        )
 
 
 def _another_world_is_loaded(
@@ -774,8 +805,13 @@ async def _dispatch_native_startup_command(
     save_name: str = "",
     game_start_id: str = "",
     health_check: Callable[[], None] | None = None,
+    load: _WorldLoad | None = None,
 ) -> TelemetrySnapshot:
-    """Issue one exact title transition without acquiring desktop input."""
+    """Issue one exact title transition without acquiring desktop input.
+
+    `load` is filled in just before the request is written, so that a caller
+    knows a world may be on its way however this ends.
+    """
 
     if command not in TITLE_SCREEN_NATIVE_COMMANDS:
         raise ValueError(f"{command!r} is not a native title-screen command.")
@@ -822,9 +858,13 @@ async def _dispatch_native_startup_command(
             "Title telemetry unexpectedly named selected characters; no startup "
             "request was written."
         )
+    title_identity = snapshot.identity_session_id
+    load = load if load is not None else _WorldLoad()
+    load.request = request
+    load.title_identity = title_identity
+    load.title_sequence = snapshot.sequence
     write_native_command_request_atomic(_native_request_path(config), request)
 
-    title_identity = snapshot.identity_session_id
     unreadable_since: float | None = None
     unreadable: TelemetryReadError | None = None
     saw_acceptance = False
@@ -857,12 +897,7 @@ async def _dispatch_native_startup_command(
         saw_acceptance = (
             _raise_if_native_rejected(current_snapshot, request) or saw_acceptance
         )
-        if (
-            not saw_acceptance
-            and current_snapshot.identity_session_id == title_identity
-            and current_snapshot.sequence - snapshot.sequence
-            >= _UNANSWERED_TITLE_READINGS
-        ):
+        if not saw_acceptance and load.is_unanswered(current_snapshot):
             raise LaunchFailed(
                 f"Kenshi is still at its title screen and the mod never answered "
                 f"{command}, so the world was not loaded."
@@ -912,13 +947,15 @@ async def _load_world_paused(
     save_name: str = "",
     game_start_id: str = "",
     health_check: Callable[[], None] | None = None,
+    process_names: Callable[[], set[str]] | None = None,
 ) -> None:
     """Load a world from the title screen and hand it over paused.
 
-    However this fails, nobody will be watching the world it may have loaded, so
-    that world must not be left running.
+    However this ends early, Ctrl+C included, nobody will be watching the world
+    it may have loaded, so that world must not be left running.
     """
 
+    load = _WorldLoad()
     try:
         await _dispatch_native_startup_command(
             config,
@@ -929,6 +966,7 @@ async def _load_world_paused(
             game_start_id=game_start_id,
             timeout=timeout,
             health_check=health_check,
+            load=load,
         )
         await _ensure_native_launch_pause(
             config, reader, controller, timeout=timeout, health_check=health_check
@@ -936,8 +974,22 @@ async def _load_world_paused(
         await _confirm_ready_to_play(
             reader, controller, timeout=timeout, health_check=health_check
         )
-    except Exception as exc:
-        exc.add_note(await _pause_abandoned_world(config, reader, controller))
+    except (Exception, asyncio.CancelledError):
+        # Said here, because not every caller that ends this way prints an error.
+        print(
+            "The launch is ending early. Making sure it leaves no world running, "
+            "which can take until Kenshi has finished loading.",
+            file=sys.stderr,
+            flush=True,
+        )
+        outcome = await _pause_abandoned_world(
+            config,
+            reader,
+            controller,
+            load=load,
+            process_names=process_names or _running_process_names,
+        )
+        print(outcome, file=sys.stderr, flush=True)
         raise
 
 
@@ -945,24 +997,50 @@ async def _pause_abandoned_world(
     config: AppConfig,
     reader: TelemetryReader,
     controller: InputController,
+    *,
+    load: _WorldLoad,
+    process_names: Callable[[], set[str]],
 ) -> str:
-    """Pause whatever world is running, and say what became of it."""
+    """Pause the world a launch asked for, and say what became of it.
 
-    deadline = time.monotonic() + _ABANDONED_WORLD_SECONDS
+    Kenshi stops reporting while it loads, and its last report still says that it
+    is at the title screen. So once a world has been asked for, only an answer
+    that it is not coming means there is none.
+    """
+
+    if load.request is None:
+        return "This launch loaded no world."
+    deadline = time.monotonic() + _ABANDONED_LOAD_SECONDS
+    appeared = False
     problem = "the mod reported nothing fresh"
+    next_process_check = 0.0
     while time.monotonic() < deadline:
         try:
             clock = reader.read_clock()
-            if not clock.stale:
-                if not clock.snapshot.game.loaded:
-                    return "No world was loaded."
+            if clock.stale:
+                if time.monotonic() >= next_process_check:
+                    next_process_check = time.monotonic() + _PROCESS_CHECK_SECONDS
+                    if "kenshi_x64.exe" not in process_names():
+                        return "Kenshi has closed, so no world is running."
+            elif clock.snapshot.game.loaded:
+                if not appeared:
+                    appeared = True
+                    deadline = time.monotonic() + _ABANDONED_WORLD_SECONDS
                 await _ensure_native_launch_pause(
                     config, reader, controller, timeout=_ABANDONED_WORLD_SECONDS
                 )
                 return "The loaded world is paused."
-        except (TelemetryReadError, LaunchFailed, TimeoutError) as exc:
-            problem = str(exc)
+            elif load.is_not_coming(clock.snapshot):
+                return "This launch loaded no world."
+        except Exception as exc:
+            # Whatever went wrong, the world is still to be paused.
+            problem = str(exc) or type(exc).__name__
         await asyncio.sleep(0.1)
+    if not appeared:
+        return (
+            f"Kenshi was still loading after {_ABANDONED_LOAD_SECONDS:g} more seconds. "
+            "Its world will be running when it appears, so pause it there."
+        )
     return f"Kenshi could not be paused, so its world may be running: {problem}"
 
 
@@ -1434,7 +1512,7 @@ async def _launch(
         if monitor is not None:
             monitor.start()
     except (FileNotFoundError, LaunchFailed, OSError, RuntimeError, ValueError) as exc:
-        print(" ".join([str(exc), *getattr(exc, "__notes__", [])]), file=sys.stderr)
+        print(str(exc), file=sys.stderr)
         return 4
     if args.preflight_only:
         scenario_suffix = (
