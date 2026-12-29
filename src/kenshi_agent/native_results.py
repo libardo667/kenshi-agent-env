@@ -34,6 +34,19 @@ _MEANINGS: dict[str, str] = {
     "destination_refused_item": (
         "The receiving inventory would not take this item, so nothing moved."
     ),
+    "source_inventory_not_open": (
+        "The inventory it would come from is no longer open, so nothing moved. "
+        "Read which inventories are open now and choose from those."
+    ),
+    "destination_inventory_not_open": (
+        "The inventory it would go to is no longer open, so nothing moved. When "
+        "several people are sent to loot one thing, each who arrives takes the "
+        "place of the one before. Read who is open now and give it to them."
+    ),
+    "item_count_changed": (
+        "Goods moved, but the two inventories do not add up to what was asked "
+        "for. Read both before relying on either count."
+    ),
 }
 
 

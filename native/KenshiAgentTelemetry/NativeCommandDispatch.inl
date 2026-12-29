@@ -1856,13 +1856,11 @@
             // never enough.
             // Counted before anything moves, for the price and the proof.
             GameData* const pricedGameData = item->getGameData();
-            const int destinationHeldBefore =
-                pricedGameData != NULL
-                    ? destinationInventory->getNumItems(pricedGameData)
-                    : 0;
-            const unsigned int destinationBefore =
-                static_cast<unsigned int>(
-                    destinationInventory->getAllItems().size());
+            if (pricedGameData == NULL)
+            {
+                RejectNativeCommand(request, "item_kind_unknown");
+                return;
+            }
 
             // Moved through the inventory, not through the mouse handler.
             //
@@ -1880,8 +1878,8 @@
             // `Inventory` is the authority on items; `InventoryGUI` renders
             // them and handles clicks on them. So the move happens on the
             // model: `removeItemDontDestroy_returnsItem` off the source and
-            // `addItem` onto the destination, both public, both virtual, both
-            // dispatched through Kenshi's own vtable.
+            // `tryAddItem` onto the destination, both public, both virtual, both
+            // dispatched through Kenshi's own vtable, in `MoveItems`.
             //
             // A model-level move carries none of Kenshi's adjudication, so
             // running one against a shopkeeper's stock would take the goods
@@ -1980,118 +1978,47 @@
                     return;
                 }
             }
-            const int movedQuantity = transferQuantity;
-            if (!destinationInventory->hasRoomForItem(item->getGameData()))
+            if (!destinationInventory->hasRoomForItem(pricedGameData))
             {
                 RejectNativeCommand(request, "no_room");
                 return;
             }
-            Item* removed =
-                sourceInventory->removeItemDontDestroy_returnsItem(
-                    item, movedQuantity, false);
-            if (removed == NULL)
+            const KenshiAgentTelemetry::ItemMove move =
+                KenshiAgentTelemetry::MoveItems(
+                    *sourceInventory,
+                    *destinationInventory,
+                    item,
+                    pricedGameData,
+                    transferQuantity,
+                    shopTradeOpen && !sourceIsPlayer,
+                    shopTradeOpen && sourceIsPlayer);
+            // Whatever arrived is paid for, also when only part of it fitted.
+            if (shopTradeOpen && unitCost > 0 && move.arrived > 0)
             {
-                RejectNativeCommand(request, "source_would_not_release_item");
-                return;
+                const int charge = unitCost * move.arrived;
+                payer->takeMoney(charge);
+                payee->takeMoney(-charge);
             }
-            // `tryAddItem` rather than `addItem`: the four-argument form takes
-            // `dropOnFail` and `destroyOnFail`, and neither is an acceptable
-            // outcome for a refused transfer -- one puts the item on the floor
-            // and the other deletes it.
-            if (!destinationInventory->tryAddItem(removed, movedQuantity))
-            {
-                // Put it back rather than leaving it nowhere. An item removed
-                // from one inventory and refused by the other is destroyed by
-                // silence.
-                sourceInventory->tryAddItem(removed, movedQuantity);
-
-                // Then check, because "refused" was a lie. Measured live: two
-                // `destination_refused_item` rejections left two Building
-                // Material and one Iron Plates sitting in the buyer's pack with
-                // no money charged, because `tryAddItem` can place part of a
-                // stack, still answer false, and leave the rollback unable to
-                // reclaim what it already placed. Reporting a rejection while
-                // goods moved is a silent transfer of someone else's property.
-                //
-                // What is true is whatever the destination now holds. If it
-                // gained anything the move partly happened, so it is charged
-                // for and reported as partial rather than denied.
-                const int strandedGain =
-                    pricedGameData != NULL
-                        ? destinationInventory->getNumItems(pricedGameData) -
-                              destinationHeldBefore
-                        : 0;
-                if (strandedGain <= 0)
-                {
-                    RejectNativeCommand(request, "destination_refused_item");
-                    return;
-                }
-                if (shopTradeOpen && unitCost > 0 && payer != NULL && payee != NULL)
-                {
-                    const int strandedCharge = unitCost * strandedGain;
-                    payer->takeMoney(strandedCharge);
-                    payee->takeMoney(-strandedCharge);
-                }
-                AddNativeAcknowledgement(
-                    request, "completed", "item_partly_transferred", true, true);
-                g_lastNativeCommandResult = "item_partly_transferred";
-                g_lastNativeCommandTargetId = request.targetId;
-                return;
-            }
-            const unsigned int destinationAfter =
-                static_cast<unsigned int>(
-                    destinationInventory->getAllItems().size());
-            const int destinationHeldAfter =
-                pricedGameData != NULL
-                    ? destinationInventory->getNumItems(pricedGameData)
-                    : 0;
-            const bool destinationGained =
-                destinationAfter > destinationBefore ||
-                destinationHeldAfter > destinationHeldBefore;
-            const bool sourceSlotReleased =
-                section->getItemAt(request.slotX, request.slotY) != item;
-
+            const std::string result = move.result;
             g_lastNativeCommandTargetId = request.targetId;
-            if (!destinationGained && !sourceSlotReleased)
+            if (result == "item_transferred" ||
+                result == "item_partly_transferred")
             {
-                // Both sides say nothing happened. Reported as its own
-                // condition rather than as success, because a transfer that
-                // silently does nothing is the failure the conservation check
-                // exists to catch.
                 AddNativeAcknowledgement(
-                    request, "cancelled", "moved_without_moving", false, true);
-                g_lastNativeCommandResult = "moved_without_moving";
+                    request, "completed", move.result, true, true);
+            }
+            else if (result == "item_count_changed")
+            {
+                // Goods moved, but not the ones asked for. Never a success.
+                AddNativeAcknowledgement(
+                    request, "cancelled", move.result, true, true);
+            }
+            else
+            {
+                RejectNativeCommand(request, move.result);
                 return;
             }
-            if (shopTradeOpen && unitCost > 0 && payer != NULL && payee != NULL)
-            {
-                // Priced on what the destination actually gained, counted by
-                // the engine on both sides of the move.
-                //
-                // Measured twice live: a stack the shop displayed as 2 moved 3
-                // items, and the charge was 2. The source cannot be trusted for
-                // this -- a shopkeeper's inventory is a `ShopTraderInventory`,
-                // an aggregated view over several backing inventories, so its
-                // displayed stack under-reports what a removal will yield.
-                // Counting the source's loss reproduces the same lie. The
-                // destination is a plain `Inventory`, and `getNumItems` on it
-                // is the engine's own answer to how many arrived.
-                const int actuallyMoved =
-                    pricedGameData != NULL
-                        ? destinationInventory->getNumItems(pricedGameData) -
-                              destinationHeldBefore
-                        : 0;
-                const int charge =
-                    actuallyMoved > 0 ? unitCost * actuallyMoved : 0;
-                if (charge > 0)
-                {
-                    payer->takeMoney(charge);
-                    payee->takeMoney(-charge);
-                }
-            }
-            AddNativeAcknowledgement(
-                request, "completed", "item_transferred", true, true);
-            g_lastNativeCommandResult = "item_transferred";
+            g_lastNativeCommandResult = result;
             return;
         }
 

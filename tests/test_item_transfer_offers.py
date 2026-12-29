@@ -274,8 +274,8 @@ def test_native_transfer_authority_is_the_inventory_model_not_auto_trade() -> No
 
     assert "InventorySection* section" in transfer
     assert "section->getItemAt" in transfer
-    assert "removeItemDontDestroy_returnsItem" in transfer
-    assert "destinationInventory->tryAddItem" in transfer
+    # What it does with the items is tested by the mod's own protocol program.
+    assert "KenshiAgentTelemetry::MoveItems(" in transfer
     assert "InventoryGUI::getNPCTrader" in transfer
     assert "counterpartyIsNaturalResource" in transfer
     assert "counterpartyMatchesTrader" in transfer

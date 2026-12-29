@@ -19,6 +19,7 @@
 #include "WorldTargetProtocol.cpp"
 #include "GameplayCapabilities.generated.h"
 #include "InventoryScreenSemantics.h"
+#include "InventoryTransferSemantics.h"
 #include "RuntimeContextMenuSemantics.h"
 
 namespace
@@ -432,6 +433,110 @@ namespace
                     }
                 }
             }
+        }
+        return 0;
+    }
+
+    // One kind of item, in an inventory that keeps Kenshi's own conventions
+    // for adding and removing, as read from the running game.
+    struct FakeItem
+    {
+        explicit FakeItem(int count) : quantity(count) {}
+        int quantity;
+    };
+
+    struct FakeInventory
+    {
+        FakeInventory(int count, int capacity)
+            : stack(count), taken(0), room(capacity), dropped(0), lies(false)
+        {
+        }
+
+        int getNumItems(const int*) const { return stack.quantity; }
+
+        FakeItem* removeItemDontDestroy_returnsItem(
+            FakeItem* item, int howMany, bool returnCopyIfSomeLeft)
+        {
+            if (howMany >= item->quantity)
+            {
+                taken.quantity = item->quantity;
+                item->quantity = 0;
+                return &taken;
+            }
+            item->quantity -= howMany;
+            taken.quantity = howMany;
+            return returnCopyIfSomeLeft ? &taken : NULL;
+        }
+
+        bool tryAddItem(FakeItem* item, int quantity)
+        {
+            const int wanted = quantity + item->quantity - 1;
+            const int space = room - stack.quantity;
+            const int placed = wanted < space ? wanted : space;
+            stack.quantity += placed + (lies ? 1 : 0);
+            item->quantity = wanted - placed;
+            return item->quantity == 0;
+        }
+
+        bool addItem(FakeItem* item, int quantity, bool dropOnFail, bool)
+        {
+            if (tryAddItem(item, quantity))
+                return true;
+            if (dropOnFail)
+                dropped += item->quantity;
+            return false;
+        }
+
+        FakeItem stack;
+        FakeItem taken;
+        int room;
+        int dropped;
+        bool lies;
+    };
+
+    int TestItemsAreConservedByTransfers()
+    {
+        const int kind = 0;
+        // Every stack, request and amount of room up to a few items, between
+        // two ordinary inventories and with a shop on either side.
+        for (int shop = 0; shop < 3; ++shop)
+        for (int held = 1; held <= 6; ++held)
+        for (int asked = 1; asked <= held; ++asked)
+        for (int space = 0; space <= 7; ++space)
+        {
+            FakeInventory source(held, 6);
+            FakeInventory destination(2, 2 + space);
+            const KenshiAgentTelemetry::ItemMove move =
+                KenshiAgentTelemetry::MoveItems(
+                    source, destination, &source.stack, &kind, asked,
+                    shop == 1, shop == 2);
+            const int expected = asked < space ? asked : space;
+            const char* result = expected == asked
+                ? "item_transferred"
+                : expected > 0 ? "item_partly_transferred"
+                               : "destination_refused_item";
+            if (source.stack.quantity != held - expected ||
+                destination.stack.quantity != 2 + expected ||
+                source.dropped != 0 || move.arrived != expected ||
+                std::string(move.result) != result)
+            {
+                std::ostringstream detail;
+                detail << "moving " << asked << " of " << held
+                       << " into room for " << space << " left "
+                       << source.stack.quantity << " and gave "
+                       << destination.stack.quantity - 2 << " ("
+                       << move.result << ")";
+                return Fail(detail.str());
+            }
+        }
+        FakeInventory source(5, 5);
+        FakeInventory destination(0, 20);
+        destination.lies = true;
+        if (std::string(KenshiAgentTelemetry::MoveItems(
+                source, destination, &source.stack, &kind, 5,
+                false, false).result) != "item_count_changed")
+        {
+            return Fail("an item from nowhere was reported as a transfer");
         }
         return 0;
     }
@@ -1368,6 +1473,9 @@ int main(int argc, char** argv)
     const int inventoryScreenResult = TestInventoryScreenSemantics();
     if (inventoryScreenResult != 0)
         return inventoryScreenResult;
+    const int itemTransferResult = TestItemsAreConservedByTransfers();
+    if (itemTransferResult != 0)
+        return itemTransferResult;
     const int runtimeContextMenuResult = TestRuntimeContextMenuSemantics();
     if (runtimeContextMenuResult != 0)
         return runtimeContextMenuResult;

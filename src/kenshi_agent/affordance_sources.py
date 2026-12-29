@@ -592,7 +592,8 @@ def _object_order_consequence(order: str, machine: MachineState | None) -> str:
             return ""
         meaning = (
             "This is how a machine's output is collected: it opens the machine "
-            "beside that person's own inventory, then transfer_item takes items out."
+            "beside that person's own inventory, then transfer_item takes items out. "
+            "If several are sent, it shows whoever arrived last."
         )
         return f" {meaning} {facts}".rstrip()
     if not order.startswith("operate"):

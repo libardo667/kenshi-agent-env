@@ -116,6 +116,7 @@
 #include "ItemTypeVocabulary.generated.h"
 #include "TaskTypeVocabulary.generated.h"
 #include "InventoryScreenSemantics.h"
+#include "InventoryTransferSemantics.h"
 #include "NativeCommandProtocol.h"
 #include "NativeCommandTiming.h"
 #include "NativeMovementSemantics.h"
