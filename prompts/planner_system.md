@@ -138,7 +138,8 @@ safest play style.
   game's own reading. When `output_full` is true the machine has stopped, and
   sending or leaving people on it earns nothing. Empty it first: `loot_target`
   opens it beside that person's own inventory, then `transfer_item` moves the
-  goods across. Ore is bulky, so a full backpack takes only part of it; use
+  goods across. It takes a `quantity`, so move or sell all you mean to in one
+  step rather than a piece at a time. Ore is bulky, so a full backpack takes only part of it; use
   somebody with room, or make room, then put people back to work.
   Income comes from carrying the output off and selling it, so a mining plan
   is work, collect, repeat, sell. A missing input (`inputs_empty`) or missing

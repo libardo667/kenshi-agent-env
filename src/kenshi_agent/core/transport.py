@@ -160,9 +160,10 @@ class NativeCommandRequest(StrictModel):
     # ordinal gears above it are ours, and stay ours.
     paused: bool = False
     speed_multiplier: float = Field(default=0.0, ge=0.0, le=1000.0)
-    # How many of a stack to move; 0 means the whole stack. Explicit because a
-    # buy is priced by it, and an implicit count is one the agent never chose.
-    quantity: int = Field(default=0, ge=0, le=1000)
+    # How many of the same goods to move. A transfer always names it, because a
+    # buy is priced by it and an implicit count is one the agent never chose. No
+    # other command has one. The limit is what the mod's own integer can hold.
+    quantity: int = Field(default=0, ge=0, le=2_147_483_647)
 
     @model_validator(mode="after")
     def validate_native_fences(self) -> NativeCommandRequest:
@@ -189,6 +190,8 @@ class NativeCommandRequest(StrictModel):
             dialogue_option_index=self.dialogue_option_index,
             dialogue_option_text=self.dialogue_option_text,
         )
+        if (self.quantity > 0) != (self.command == "transfer_item"):
+            raise ValueError("a transfer, and only a transfer, says how many")
         return self
 
 

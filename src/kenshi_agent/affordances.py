@@ -271,8 +271,8 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
         sources=frozenset({AffordanceSource.INVENTORY}),
         operation_kinds=frozenset({"transfer_item"}),
         denominator=(
-            "Every item in every open inventory, offered into every other open "
-            "inventory."
+            "Every kind of goods in every section of every open inventory, offered "
+            "into every other open inventory with how many to move."
         ),
         completeness_boundary=(
             "Uncapped across the currently exported open inventories. Native model "

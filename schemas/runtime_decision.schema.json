@@ -1298,7 +1298,7 @@
     },
     "TransferItemAction": {
       "additionalProperties": false,
-      "description": "Move one item between two open inventories, whatever owns them.\n\nLooting a body, buying from a shop, handing something to a squadmate and\nemptying a mining crate are one model-level move with different owners.\nThe plug-in removes the item from the source `Inventory` and tries to add it\nto the destination. When a shop trade is open, the project applies a\ndeliberately simplified price from `Item::getValueSingle`; it does not call\n`InventoryGUI::RClickAutoTrade` or inherit Kenshi's theft, faction-standing,\nstolen-goods, or haggling adjudication.\n\nThe slot is the address. `InventorySection::getItemAt(x, y)` resolves the\nsource item, so `(section_name, slot_x, slot_y)` names it to the model,\nunlike a cell label read off a widget, which names a picture of it.",
+      "description": "Move some of one kind of goods between two open inventories.\n\nLooting a body, buying from a shop, handing something to a squadmate and\nemptying a mining crate are one model-level move with different owners.\nThe plug-in removes the item from the source `Inventory` and tries to add it\nto the destination. When a shop trade is open, the project applies a\ndeliberately simplified price from `Item::getValueSingle`; it does not call\n`InventoryGUI::RClickAutoTrade` or inherit Kenshi's theft, faction-standing,\nstolen-goods, or haggling adjudication.\n\nThe slot is the address. `InventorySection::getItemAt(x, y)` resolves the\nsource item, so `(section_name, slot_x, slot_y)` names it to the model,\nunlike a cell label read off a widget, which names a picture of it.\n\n`quantity` may be more than that one slot holds. Kenshi gives some goods a\nslot each, so the rest come from other slots of the same section holding the\nsame goods.",
       "properties": {
         "kind": {
           "const": "transfer_item",
@@ -1341,6 +1341,12 @@
           "minLength": 1,
           "title": "Item Name",
           "type": "string"
+        },
+        "quantity": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "title": "Quantity",
+          "type": "integer"
         }
       },
       "required": [
@@ -1349,7 +1355,8 @@
         "section_name",
         "slot_x",
         "slot_y",
-        "item_name"
+        "item_name",
+        "quantity"
       ],
       "title": "TransferItemAction",
       "type": "object"

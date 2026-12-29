@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstring>
 
 namespace KenshiAgentTelemetry
 {
@@ -114,5 +115,98 @@ namespace KenshiAgentTelemetry
         else
             move.result = "item_transferred";
         return move;
+    }
+
+    // What makes two items interchangeable to whoever is trading them: the same
+    // kind at the same prices. A worse-made sword of the same kind is not.
+    template <class DataT>
+    struct Goods
+    {
+        template <class ItemT>
+        explicit Goods(const ItemT& item)
+            : data(item.getGameData()),
+              sellValue(item.getValueSingle(true)),
+              baseValue(item.getValueSingle(false))
+        {
+        }
+
+        template <class ItemT>
+        bool Include(const ItemT* item) const
+        {
+            return item != NULL && item->quantity > 0 &&
+                item->getGameData() == data &&
+                item->getValueSingle(true) == sellValue &&
+                item->getValueSingle(false) == baseValue;
+        }
+
+        DataT* data;
+        int sellValue;
+        int baseValue;
+    };
+
+    template <class SectionT, class DataT>
+    int CountGoods(const SectionT& section, const Goods<DataT>& goods)
+    {
+        int count = 0;
+        for (size_t index = 0; index < section.getItems().size(); ++index)
+        {
+            if (goods.Include(section.getItems()[index].item))
+                count += section.getItems()[index].item->quantity;
+        }
+        return count;
+    }
+
+    // Move `quantity` of the same goods out of one section, starting with the
+    // slot that was named.
+    //
+    // Kenshi does not stack everything: raw iron takes a slot apiece in a pack.
+    // Selling fourteen pieces one slot at a time was fourteen decisions, and
+    // the agent that had to make them sold one and forgot the rest.
+    //
+    // An item belongs to the destination once it has moved, or no longer exists
+    // because it joined a stack there, so the next one is looked up afresh.
+    template <class InventoryT, class SectionT, class ItemT, class DataT>
+    ItemMove MoveGoods(
+        InventoryT& source,
+        InventoryT& destination,
+        const SectionT& section,
+        ItemT* named,
+        const Goods<DataT>& goods,
+        int quantity)
+    {
+        ItemMove total;
+        ItemT* item = named;
+        while (item != NULL && total.arrived < quantity)
+        {
+            const int wanted = quantity - total.arrived;
+            const ItemMove move = MoveItems(
+                source,
+                destination,
+                item,
+                goods.data,
+                wanted < item->quantity ? wanted : item->quantity);
+            total.arrived += move.arrived;
+            if (std::strcmp(move.result, "item_transferred") != 0)
+            {
+                const bool miscounted =
+                    std::strcmp(move.result, "item_count_changed") == 0;
+                total.result = total.arrived > 0 && !miscounted
+                    ? "item_partly_transferred"
+                    : move.result;
+                return total;
+            }
+            item = NULL;
+            for (size_t index = 0;
+                 item == NULL && index < section.getItems().size();
+                 ++index)
+            {
+                if (goods.Include(section.getItems()[index].item))
+                    item = section.getItems()[index].item;
+            }
+        }
+        total.result = total.arrived == quantity
+            ? "item_transferred"
+            : "item_partly_transferred";
+        return total;
     }
 }

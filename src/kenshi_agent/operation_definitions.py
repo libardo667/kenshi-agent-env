@@ -292,6 +292,7 @@ def _wire_transfer(action: Action) -> WireFields:
         "section_name": transfer.section_name,
         "slot_x": transfer.slot_x,
         "slot_y": transfer.slot_y,
+        "quantity": transfer.quantity,
     }
 
 
@@ -1944,11 +1945,13 @@ TRANSFER_ITEM_DEFINITION = OperationDefinition(
     ),
     operation_type=TransferItemAction,
     summary=(
-        "Move one item between two open inventories, whatever owns them. "
+        "Move a chosen number of one kind of goods between two open inventories, "
+        "whatever owns them. "
         "Looting a body, buying from a shop, handing something to a squadmate "
         "and emptying a crate are one inventory-model act with different owners. "
-        "Open both inventories first, then name the source slot. Native code "
-        "removes from the source and tries to add to the destination; when a "
+        "Open both inventories first, then name the source slot and how many. "
+        "Native code takes them from that slot and then from others in the same "
+        "section holding the same goods, and adds them to the destination; when a "
         "shop trade is open, the project charges a simplified buy or sell value "
         "from Item::getValueSingle. This does not reproduce Kenshi's theft, "
         "faction-standing, stolen-goods, or haggling rules. Success requires an "
@@ -1957,7 +1960,8 @@ TRANSFER_ITEM_DEFINITION = OperationDefinition(
     argument_source=(
         "Copy source_owner_id and destination_owner_id from open_inventories, "
         "and section_name, slot_x, slot_y, item_name from one item in the "
-        "source's own sections."
+        "source's own sections. quantity is how many of those goods to move, up "
+        "to all that section holds."
     ),
     allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
     required_capabilities=frozenset(

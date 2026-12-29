@@ -1128,6 +1128,25 @@ class InventorySlotItem(StrictModel):
     w: int = Field(ge=0)
     h: int = Field(ge=0)
 
+    def same_goods_as(self, other: InventorySlotItem) -> bool:
+        """Whether the two are interchangeable to somebody trading them.
+
+        Kenshi gives some goods a slot each, so several slots can hold the same
+        thing. A worse-made sword of the same name has another price.
+        """
+
+        return (
+            self.item_name,
+            self.item_type,
+            self.item_base_value,
+            self.item_sell_value,
+        ) == (
+            other.item_name,
+            other.item_type,
+            other.item_base_value,
+            other.item_sell_value,
+        )
+
 
 class InventorySectionView(StrictModel):
     """One named grid within an inventory."""
@@ -1139,6 +1158,13 @@ class InventorySectionView(StrictModel):
     width: int = Field(ge=0)
     height: int = Field(ge=0)
     items: list[InventorySlotItem] = Field(default_factory=list, max_length=128)
+
+    def count_of(self, goods: InventorySlotItem) -> int:
+        """How many of the same goods this section holds, over all its slots."""
+
+        return sum(
+            item.item_quantity for item in self.items if item.same_goods_as(goods)
+        )
 
 
 class OpenInventory(StrictModel):

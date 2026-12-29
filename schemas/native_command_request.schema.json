@@ -224,7 +224,7 @@
     },
     "quantity": {
       "default": 0,
-      "maximum": 1000,
+      "maximum": 2147483647,
       "minimum": 0,
       "title": "Quantity",
       "type": "integer"

@@ -525,10 +525,10 @@ class KenshiResourceMechanics:
         started: datetime,
         command: CommandDispatchContext,
     ) -> ActionReceipt:
-        """Move one item between two open inventories, with no pointer at all.
+        """Move goods between two open inventories, with no pointer at all.
 
-        Native code resolves the exact model slot, removes the item from the
-        source inventory, and tries to add it to the destination. Shop transfers
+        Native code resolves the exact model slot, removes the goods from the
+        source inventory, and tries to add them to the destination. Shop transfers
         use the project's explicit simplified price. A terminal acknowledgement
         still is not enough by itself: later inventory and money telemetry is the
         evidence that goods and funds actually moved.
@@ -538,7 +538,10 @@ class KenshiResourceMechanics:
             action_kind=action.kind,
             contract_version=operations.TRANSFER_ITEM_DEFINITION.version,
             target_id=action.source_owner_id,
-            resolved_label=f"{action.item_name} to {action.destination_owner_id}",
+            resolved_label=(
+                f"{action.quantity} {action.item_name} "
+                f"to {action.destination_owner_id}"
+            ),
             source_revision=command.based_on_revision,
             revalidation=(
                 "Re-proved both inventories open and the named item still in its "

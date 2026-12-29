@@ -1739,15 +1739,24 @@ def bind_transfer_item(
             f"({action.slot_x}, {action.slot_y}) in {action.section_name!r} now "
             f"holds {slot.item_name!r}, not {action.item_name!r}."
         )
+    held_there = section.count_of(slot)
+    if action.quantity > held_there:
+        return _unbound(
+            f"{source.owner_name!r} has {held_there} {slot.item_name!r} in "
+            f"{action.section_name!r}, not {action.quantity}."
+        )
     return BoundNamedTarget(
         reason=(
-            f"Bound {slot.item_name!r} at ({action.slot_x}, {action.slot_y}) in "
+            f"Bound {action.quantity} {slot.item_name!r} from "
+            f"({action.slot_x}, {action.slot_y}) in "
             f"{action.section_name!r} of {source.owner_name!r} for transfer to "
             f"{destination.owner_name!r}. Whether Kenshi permits it is Kenshi's "
             "answer at dispatch."
         ),
         target_id=action.source_owner_id,
-        resolved_label=f"{slot.item_name} to {destination.owner_name}",
+        resolved_label=(
+            f"{action.quantity} {slot.item_name} to {destination.owner_name}"
+        ),
         source_revision=observation.world_revision,
     )
 

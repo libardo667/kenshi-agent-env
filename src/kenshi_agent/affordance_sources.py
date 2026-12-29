@@ -35,10 +35,14 @@ from .core.telemetry import (
     CharacterState,
     ContextActionKind,
     DiscoveredObject,
+    InventorySectionView,
+    InventorySlotItem,
     MachineState,
     NearbyEntity,
+    OpenInventory,
     TaskEntry,
     TelemetrySnapshot,
+    UIState,
     WorldTarget,
     inventory_owner_distance_from_primary,
     inventory_owner_is_within_trade_authoring_distance,
@@ -1173,15 +1177,43 @@ def _dialogue_option_offers(observation: Observation) -> Iterable[AffordanceOffe
 # direction, so every offer was buying and not one sale was ever offered. The
 # agent was told, in effect, that selling did not exist.
 #
-# The structural fix is to stop enumerating the cartesian product of items and
-# destinations and make the item a *parameter* of one move -- enumerate verbs,
-# parameterize nouns -- so the offer set stops scaling with world size. Until
-# that lands, completeness beats compactness: an offer set that is merely large
-# is a cost, while one that is quietly partial is a lie.
+# What repeats is said once: goods that fill several slots are one offer with a
+# number to choose. Fourteen pieces of ore were fourteen offers that read the
+# same, and the agent sold one of them and lost track of the rest.
+
+
+def _different_goods(section: InventorySectionView) -> list[InventorySlotItem]:
+    """One slot for each kind of goods in a section, in the order they lie."""
+
+    found: list[InventorySlotItem] = []
+    for item in section.items:
+        if not any(item.same_goods_as(earlier) for earlier in found):
+            found.append(item)
+    return found
+
+
+def _shop_price(
+    ui: UIState,
+    source: OpenInventory,
+    destination: OpenInventory,
+    item: InventorySlotItem,
+) -> str:
+    """What an open shop charges or pays for one, and what the payer has."""
+
+    if source.player_owned == destination.player_owned:
+        return ""
+    keeper = destination if source.player_owned else source
+    if keeper.owner_kind != "character" or keeper.owner_name != ui.shop_trader_name:
+        return ""
+    price = item.item_sell_value if source.player_owned else item.item_base_value
+    return (
+        f" {destination.owner_name!r} pays {price} cats for each and has "
+        f"{destination.money}."
+    )
 
 
 def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]:
-    """Offer moving each item in each open inventory to each other open one.
+    """Offer moving the goods in each open inventory to each other open one.
 
     Uncurated on purpose, in the same way orders are. Looting, buying, selling
     and giving are not four kinds of offer here; they are this offer with
@@ -1219,7 +1251,10 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                 # Worn gear is offered. It is most of what a body has, and the
                 # refusal that hid it was inherited from a crash that turned out
                 # to be a calling convention, not equipment.
-                for item in section.items:
+                for item in _different_goods(section):
+                    held = section.count_of(item)
+                    if held < 1:
+                        continue
                     operation_arguments: dict[str, JsonValue] = {
                         "source_owner_id": source.owner_id,
                         "destination_owner_id": destination.owner_id,
@@ -1232,26 +1267,44 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                     # exact item.  The planner does not.  Give it one opaque
                     # semantic target and retain the two engine-owned inventory
                     # identities separately in affordance-set evidence.
+                    target_id = _opaque_semantic_target_id(
+                        "inventory-transfer",
+                        operation_arguments,
+                    )
+                    parameters: tuple[AffordanceParameterSpec, ...] = ()
+                    if held == 1:
+                        operation_arguments["quantity"] = 1
+                    else:
+                        parameters = (
+                            AffordanceParameterSpec(
+                                name="quantity",
+                                kind=AffordanceParameterKind.INTEGER,
+                                description=f"How many to move, up to all {held}.",
+                                minimum=1,
+                                maximum=held,
+                            ),
+                        )
+                    count = f" x{held}" if held > 1 else ""
                     yield _offer(
                         observation,
                         source=AffordanceSource.INVENTORY,
                         semantic="transfer_item",
                         description=(
-                            f"Move {item.item_name!r}"
-                            f"{f' x{item.item_quantity}' if item.item_quantity > 1 else ''}"
-                            f" from {source.owner_name!r} "
-                            f"to {destination.owner_name!r} through the native "
-                            "inventory model and declared shop-pricing rule."
+                            f"Move {item.item_name!r}{count} from "
+                            f"{source.owner_name!r} "
+                            f"({'worn, ' if section.equipped else ''}in "
+                            f"{section.name!r}) to {destination.owner_name!r}."
+                            + _shop_price(telemetry.ui, source, destination, item)
                         ),
                         operation_kind="transfer_item",
                         target=AffordanceTarget(
-                            target_id=_opaque_semantic_target_id(
-                                "inventory-transfer",
-                                operation_arguments,
+                            target_id=target_id,
+                            label=(
+                                f"{item.item_name}{count} to {destination.owner_name}"
                             ),
-                            label=f"{item.item_name} to {destination.owner_name}",
                             kind="inventory_transfer",
                         ),
+                        parameters=parameters,
                         arguments=operation_arguments,
                         applicable_targets=(
                             AffordanceSetTarget(

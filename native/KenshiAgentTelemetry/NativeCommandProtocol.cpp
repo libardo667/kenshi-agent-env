@@ -659,9 +659,10 @@ namespace KenshiAgentTelemetry
                 rejectionReason = "malformed_request";
                 return false;
             }
-            if (request.quantity < 0 ||
-                request.quantity > 1000 ||
-                (request.command != "transfer_item" && request.quantity != 0))
+            // A transfer always says how many; nothing else has a number to say.
+            if (request.command == "transfer_item"
+                    ? request.quantity < 1
+                    : request.quantity != 0)
             {
                 rejectionReason = "malformed_request";
                 return false;

@@ -1846,9 +1846,9 @@
             // permitted, not that an item moved, and those are separable -- the
             // operation this replaces already knew that a click receipt is
             // never enough.
-            // Counted before anything moves, for the price and the proof.
-            GameData* const pricedGameData = item->getGameData();
-            if (pricedGameData == NULL)
+            // Read before anything moves, for the price and the proof.
+            const KenshiAgentTelemetry::Goods<GameData> goods(*item);
+            if (goods.data == NULL)
             {
                 RejectNativeCommand(request, "item_kind_unknown");
                 return;
@@ -1871,7 +1871,7 @@
             // them and handles clicks on them. So the move happens on the
             // model: `removeItemDontDestroy_returnsItem` off the source and
             // `tryAddItem` onto the destination, both public, both virtual, both
-            // dispatched through Kenshi's own vtable, in `MoveItems`.
+            // dispatched through Kenshi's own vtable, in `MoveGoods`.
             //
             // A model-level move carries none of Kenshi's adjudication, so
             // running one against a shopkeeper's stock would take the goods
@@ -1938,16 +1938,15 @@
                 activeNpcTrader &&
                 (sourceIsPlayer != destinationIsPlayer) &&
                 counterpartyMatchesTrader;
-            // How many, chosen by the agent rather than implied by the stack.
-            // Zero means the whole stack, which is what this always silently
-            // did -- one buy took every Dried Fish the Barman had, and nothing
-            // in the request said so.
-            const int available = item->quantity > 0 ? item->quantity : 1;
-            const int requested =
-                request.quantity > 0 ? request.quantity : available;
-            const int transferQuantity =
-                requested < available ? requested : available;
-            int price = 0;
+            // How many, chosen by the agent rather than implied by a stack, and
+            // drawn from every slot of this section that holds the same goods.
+            const int available =
+                KenshiAgentTelemetry::CountGoods(*section, goods);
+            if (available < request.quantity)
+            {
+                RejectNativeCommand(request, "not_that_many");
+                return;
+            }
             int unitCost = 0;
             Inventory* payer = NULL;
             Inventory* payee = NULL;
@@ -1956,32 +1955,33 @@
                 // Buying is the player receiving; selling is the player giving.
                 // Kenshi asks more to buy than it pays to sell, and those are
                 // two different numbers on the same item.
-                const int unitPrice =
-                    item->getValueSingle(!destinationIsPlayer);
-                unitCost = unitPrice;
+                unitCost =
+                    destinationIsPlayer ? goods.baseValue : goods.sellValue;
                 payer = destinationInventory;
                 payee = sourceInventory;
                 // Affordability is checked against the most this can cost; the
                 // charge itself is levied on the count that actually moved.
-                price = unitPrice * transferQuantity;
+                const long long price =
+                    static_cast<long long>(unitCost) * request.quantity;
                 if (price > 0 && payer->getMoney() < price)
                 {
                     RejectNativeCommand(request, "cant_afford");
                     return;
                 }
             }
-            if (!destinationInventory->hasRoomForItem(pricedGameData))
+            if (!destinationInventory->hasRoomForItem(goods.data))
             {
                 RejectNativeCommand(request, "no_room");
                 return;
             }
             const KenshiAgentTelemetry::ItemMove move =
-                KenshiAgentTelemetry::MoveItems(
+                KenshiAgentTelemetry::MoveGoods(
                     *sourceInventory,
                     *destinationInventory,
+                    *section,
                     item,
-                    pricedGameData,
-                    transferQuantity);
+                    goods,
+                    request.quantity);
             // Whatever arrived is paid for, also when only part of it fitted.
             if (shopTradeOpen && unitCost > 0 && move.arrived > 0)
             {

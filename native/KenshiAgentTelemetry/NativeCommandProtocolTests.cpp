@@ -443,9 +443,17 @@ namespace
 
     struct FakeItem
     {
-        explicit FakeItem(int count) : quantity(count), kind(&FAKE_KIND) {}
+        explicit FakeItem(int count, int value = 100)
+            : quantity(count), price(value), kind(&FAKE_KIND)
+        {
+        }
         const int* getGameData() const { return kind; }
+        int getValueSingle(bool isPlayer) const
+        {
+            return isPlayer ? price / 4 : price;
+        }
         int quantity;
+        int price;
         const int* kind;
     };
 
@@ -727,6 +735,78 @@ namespace
             {
                 return Fail("counts that do not add up passed as a transfer");
             }
+        }
+        return 0;
+    }
+
+    // Kenshi gives some goods a slot each, so a number is made up from slots.
+    int TestGoodsAreGatheredFromEverySlotThatHoldsThem()
+    {
+        using namespace KenshiAgentTelemetry;
+        for (int first = 0; first <= 2; ++first)
+        for (int second = 1; second <= 2; ++second)
+        for (int third = 0; third <= 2; ++third)
+        for (int asked = 1; asked <= first + second + third; ++asked)
+        for (int space = 0; space <= 7; ++space)
+        {
+            FakeInventory source(first, 20);
+            FakeInventory destination(1, 1 + space);
+            // The same kind at another price lies between them.
+            FakeItem worse(3, 60);
+            FakeItem named(second);
+            FakeItem last(third);
+            FakeItem* const others[] = { &worse, &named, &last };
+            for (int slot = 0; slot < 3; ++slot)
+            {
+                FakeSection::SectionItem entry;
+                entry.item = others[slot];
+                source.pack.items.push_back(entry);
+            }
+            const Goods<const int> goods(named);
+            if (CountGoods(source.pack, goods) != first + second + third)
+                return Fail("goods in several slots were not counted together");
+            const ItemMove move = MoveGoods(
+                source, destination, source.pack, &named, goods, asked);
+            const int expected = asked < space ? asked : space;
+            const char* result = expected == asked
+                ? "item_transferred"
+                : expected > 0 ? "item_partly_transferred"
+                               : "destination_refused_item";
+            const int left =
+                source.stack.quantity + named.quantity + last.quantity;
+            // The slot that was named goes first.
+            const int fromNamed = second < expected ? second : expected;
+            const bool namedFirst = space < asked ||
+                named.quantity == second - fromNamed;
+            if (move.arrived != expected ||
+                destination.stack.quantity != 1 + expected ||
+                left != first + second + third - expected ||
+                worse.quantity != 3 || source.dropped != 0 || !namedFirst ||
+                std::string(move.result) != result)
+            {
+                std::ostringstream detail;
+                detail << "moving " << asked << " from slots of " << first
+                       << ", " << second << " and " << third
+                       << " into room for " << space << " gave "
+                       << move.arrived << " and left " << left << " ("
+                       << move.result << ")";
+                return Fail(detail.str());
+            }
+        }
+
+        // Counts that do not add up are never called a partial success.
+        FakeInventory source(1, 20);
+        FakeInventory destination(0, 20);
+        destination.invents = true;
+        FakeItem named(1);
+        FakeSection::SectionItem entry;
+        entry.item = &named;
+        source.pack.items.push_back(entry);
+        if (std::string(MoveGoods(
+                source, destination, source.pack, &named,
+                Goods<const int>(named), 2).result) != "item_count_changed")
+        {
+            return Fail("invented goods passed as a transfer");
         }
         return 0;
     }
@@ -1943,6 +2023,10 @@ int main(int argc, char** argv)
     const int requestWatchResult = TestRequestsAreNeverTakenForLeftovers();
     if (requestWatchResult != 0)
         return requestWatchResult;
+    const int gatheringResult =
+        TestGoodsAreGatheredFromEverySlotThatHoldsThem();
+    if (gatheringResult != 0)
+        return gatheringResult;
     const int itemTransferResult = TestItemsAreConservedByTransfers();
     if (itemTransferResult != 0)
         return itemTransferResult;
@@ -2626,6 +2710,39 @@ int main(int argc, char** argv)
     }
     if (rejectionReason != "malformed_request")
         return Fail("invalid direction did not fail as malformed_request");
+
+    // A transfer says how many, however many that is. Nothing else does.
+    const struct { const char* file; const char* quantity; bool accepted; }
+        quantities[] = {
+            { "valid_transfer_item_request.json", "2", true },
+            { "valid_transfer_item_request.json", "2000000", true },
+            { "valid_transfer_item_request.json", "0", false },
+            { "valid_transfer_item_request.json", "-1", false },
+            { "valid_pause_request.json", "0", true },
+            { "valid_pause_request.json", "1", false },
+        };
+    for (size_t index = 0; index < sizeof(quantities) / sizeof(quantities[0]); ++index)
+    {
+        std::string payload = ReadFile(prefix + quantities[index].file);
+        const std::string key = "\"quantity\": ";
+        const size_t start = payload.find(key);
+        if (start == std::string::npos)
+            return Fail(std::string("no quantity in ") + quantities[index].file);
+        const size_t digits = start + key.size();
+        payload.replace(
+            digits,
+            payload.find_first_not_of("-0123456789", digits) - digits,
+            quantities[index].quantity);
+        KenshiAgentTelemetry::NativeCommandRequest counted;
+        if (KenshiAgentTelemetry::ParseNativeCommandRequest(
+                payload, counted, rejectionReason) !=
+            quantities[index].accepted)
+        {
+            return Fail(
+                std::string("a quantity of ") + quantities[index].quantity +
+                " in " + quantities[index].file + " was judged wrongly");
+        }
+    }
 
     const std::string acknowledgementPayload =
         ReadFile(prefix + "valid_direction_acknowledgement.json");

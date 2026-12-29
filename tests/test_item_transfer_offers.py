@@ -9,11 +9,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 
-from kenshi_agent.affordances import enumerate_affordance_set, offered_affordances
+import pytest
+from pydantic import ValidationError
+
+from kenshi_agent.affordances import (
+    AffordanceChoiceError,
+    AffordanceSelection,
+    bind_affordance,
+    enumerate_affordance_set,
+    offered_affordances,
+    resolve_selection,
+    selection_for,
+)
 from kenshi_agent.core.observation import Observation
-from kenshi_agent.core.operation import ControlMode
+from kenshi_agent.core.operation import ControlMode, TransferItemAction
 from kenshi_agent.core.telemetry import (
     CharacterState,
     GameState,
@@ -24,8 +37,13 @@ from kenshi_agent.core.telemetry import (
     UIState,
     Vec3,
 )
+from kenshi_agent.core.transport import NativeCommandRequest
 from kenshi_agent.core.world import WorldStateRevision
-from kenshi_agent.operation_definitions import NATIVE_TRANSFER_CAPABILITY
+from kenshi_agent.operation_binders import BindingFailure, bind_transfer_item
+from kenshi_agent.operation_definitions import (
+    NATIVE_TRANSFER_CAPABILITY,
+    wire_fields_for,
+)
 
 
 def _item(name: str, x: int, y: int, quantity: int = 1) -> InventorySlotItem:
@@ -212,21 +230,124 @@ def test_worn_gear_is_offered_because_a_body_is_mostly_wearing_it() -> None:
         "Halfpants",
     }
 
-def test_identically_named_items_stay_distinguishable_by_slot() -> None:
-    hoarder = _inventory(
-        "entity-hoarder",
-        "Hoarder",
-        player_owned=False,
-        sections=_carried(_item("Water", 1, 1), _item("Water", 9, 9)),
+def _priced(
+    name: str, slot: int, *, quantity: int, sells_for: int, costs: int
+) -> InventorySlotItem:
+    return _item(name, slot, 0, quantity).model_copy(
+        update={"item_sell_value": sells_for, "item_base_value": costs}
     )
 
-    offers = _transfer_offers([_fish(), hoarder])
-    water_offers = [
-        offer for offer in offers if offer.operation_arguments["item_name"] == "Water"
+
+def _miner() -> OpenInventory:
+    """Raw iron fills a slot apiece, and one sword is worse than the others."""
+
+    return _inventory(
+        "entity-fish",
+        "Fish",
+        player_owned=True,
+        sections=_carried(
+            _priced("Raw Iron", 0, quantity=1, sells_for=95, costs=380),
+            _priced("Katana", 1, quantity=1, sells_for=50, costs=200),
+            _priced("Raw Iron", 2, quantity=1, sells_for=95, costs=380),
+            _priced("Katana", 3, quantity=1, sells_for=20, costs=80),
+            _priced("Raw Iron", 4, quantity=2, sells_for=95, costs=380),
+        ),
+    )
+
+
+def test_goods_that_fill_several_slots_are_one_offer_with_a_number_to_choose() -> None:
+    observation = _observation([_miner(), _barman()])
+    from_fish = [
+        offer
+        for offer in offered_affordances(observation)
+        if offer.operation_arguments.get("source_owner_id") == "entity-fish"
     ]
 
-    assert len(water_offers) == 2
-    assert len({offer.target.target_id for offer in water_offers if offer.target}) == 2
+    assert Counter(offer.operation_arguments["item_name"] for offer in from_fish) == {
+        "Raw Iron": 1,
+        "Katana": 2,
+    }
+    iron = next(offer for offer in from_fish if offer.parameters)
+    assert [(spec.name, spec.minimum, spec.maximum) for spec in iron.parameters] == [
+        ("quantity", 1, 4)
+    ]
+
+    for quantity in range(1, 5):
+        bound = bind_affordance(selection_for(iron, quantity=quantity), observation)
+        assert wire_fields_for(bound.operation)["quantity"] == quantity
+
+    with pytest.raises(AffordanceChoiceError, match="exceeds its offered maximum"):
+        bind_affordance(selection_for(iron, quantity=5), observation)
+
+
+def test_a_transfer_is_not_bound_to_more_than_is_there() -> None:
+    action = TransferItemAction(
+        source_owner_id="entity-fish",
+        destination_owner_id="entity-barman",
+        section_name="backpack_content",
+        slot_x=0,
+        slot_y=0,
+        item_name="Raw Iron",
+        quantity=5,
+    )
+
+    bound = bind_transfer_item(action, _observation([_miner(), _barman()]))
+
+    assert isinstance(bound, BindingFailure)
+    assert "has 4 'Raw Iron'" in bound.reason
+
+
+@pytest.mark.parametrize(
+    ("fixture", "quantity", "accepted"),
+    [
+        ("valid_transfer_item_request.json", 1, True),
+        ("valid_transfer_item_request.json", 2_000_000, True),
+        ("valid_transfer_item_request.json", 0, False),
+        ("valid_pause_request.json", 0, True),
+        ("valid_pause_request.json", 1, False),
+    ],
+)
+def test_a_transfer_and_only_a_transfer_says_how_many(
+    fixture: str, quantity: int, accepted: bool
+) -> None:
+    folder = Path(__file__).parent / "fixtures" / "native_commands"
+    request = json.loads((folder / fixture).read_text(encoding="utf-8"))
+    request["quantity"] = quantity
+
+    with nullcontext() if accepted else pytest.raises(ValidationError):
+        NativeCommandRequest.model_validate(request)
+
+
+def test_an_open_shop_says_what_each_costs_and_what_the_payer_has() -> None:
+    selling = "'Barman' pays 95 cats for each and has 1000."
+    buying = "'Fish' pays 380 cats for each and has 1000."
+    stocked = _barman().model_copy(
+        update={
+            "sections": _carried(
+                _priced("Raw Iron", 0, quantity=1, sells_for=95, costs=380)
+            )
+        }
+    )
+
+    def described(trader: str | None) -> dict[object, str]:
+        observation = _observation([_miner(), stocked])
+        assert observation.telemetry is not None
+        ui = observation.telemetry.ui.model_copy(update={"shop_trader_name": trader})
+        observation = observation.model_copy(
+            update={"telemetry": observation.telemetry.model_copy(update={"ui": ui})}
+        )
+        return {
+            offer.operation_arguments["source_owner_id"]: offer.description
+            for offer in offered_affordances(observation)
+            if offer.operation_arguments.get("item_name") == "Raw Iron"
+        }
+
+    trading = described("Barman")
+    assert selling in trading["entity-fish"]
+    assert buying in trading["entity-barman"]
+    # Nobody pays for what is handed over or looted.
+    for trader in (None, "Somebody Else"):
+        assert not any("cats" in text for text in described(trader).values())
 
 
 def test_affordance_set_keeps_transfer_mechanics_private() -> None:
@@ -275,23 +396,16 @@ def test_native_transfer_authority_is_the_inventory_model_not_auto_trade() -> No
     assert "InventorySection* section" in transfer
     assert "section->getItemAt" in transfer
     # What it does with the items is tested by the mod's own protocol program.
-    assert "KenshiAgentTelemetry::MoveItems(" in transfer
+    assert "KenshiAgentTelemetry::MoveGoods(" in transfer
     assert "InventoryGUI::getNPCTrader" in transfer
     assert "counterpartyIsNaturalResource" in transfer
     assert "counterpartyMatchesTrader" in transfer
-    assert "item->getValueSingle" in transfer
+    assert "goods.baseValue : goods.sellValue" in transfer
     assert "payer->takeMoney" in transfer
     assert "RClickAutoTrade(" not in transfer
 
 
 def test_transfer_definition_admits_partial_transfer_and_labels_target_mismatch() -> None:
-    import pytest
-
-    from kenshi_agent.affordances import (
-        AffordanceChoiceError,
-        AffordanceSelection,
-        resolve_selection,
-    )
     from kenshi_agent.operation_definitions import TRANSFER_ITEM_DEFINITION
 
     assert TRANSFER_ITEM_DEFINITION.native_terminal_success_reasons == frozenset(

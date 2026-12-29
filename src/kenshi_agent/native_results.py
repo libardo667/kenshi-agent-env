@@ -22,9 +22,17 @@ _MEANINGS: dict[str, str] = {
         "set up."
     ),
     "item_partly_transferred": (
-        "Only part of the stack fitted. The rest stayed where it was, and the "
-        "receiving inventory has no space for more of it until something is "
-        "moved out. Somebody else may have room."
+        "Only some of them fitted. The rest stayed where they were, and the "
+        "receiving inventory has no space for more until something is moved out. "
+        "Somebody else may have room."
+    ),
+    "not_that_many": (
+        "There are fewer of these goods there than were asked for, so nothing "
+        "moved. Read how many there are now."
+    ),
+    "cant_afford": (
+        "Whoever receives the goods has too little money for that many, so "
+        "nothing moved. A smaller number may do."
     ),
     "no_room": (
         "The receiving inventory has no space for this item, so nothing moved. "

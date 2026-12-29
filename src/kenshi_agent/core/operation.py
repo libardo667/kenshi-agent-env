@@ -432,7 +432,7 @@ class SelectDialogueOptionAction(StrictModel):
 
 
 class TransferItemAction(StrictModel):
-    """Move one item between two open inventories, whatever owns them.
+    """Move some of one kind of goods between two open inventories.
 
     Looting a body, buying from a shop, handing something to a squadmate and
     emptying a mining crate are one model-level move with different owners.
@@ -445,6 +445,10 @@ class TransferItemAction(StrictModel):
     The slot is the address. `InventorySection::getItemAt(x, y)` resolves the
     source item, so `(section_name, slot_x, slot_y)` names it to the model,
     unlike a cell label read off a widget, which names a picture of it.
+
+    `quantity` may be more than that one slot holds. Kenshi gives some goods a
+    slot each, so the rest come from other slots of the same section holding the
+    same goods.
     """
 
     kind: Literal["transfer_item"] = "transfer_item"
@@ -458,6 +462,7 @@ class TransferItemAction(StrictModel):
     # Copied from the observed slot so a moved or swapped item is refused rather
     # than transferred by position alone.
     item_name: str = Field(min_length=1, max_length=200)
+    quantity: int = Field(ge=1, le=2_147_483_647)
 
 
 class MoveInDirectionAction(StrictModel):
