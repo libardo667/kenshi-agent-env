@@ -264,14 +264,14 @@ namespace KenshiAgentTelemetry
             const float dx = positions[index].x - destinationX;
             const float dz = positions[index].z - destinationZ;
             const float distanceSquared = dx * dx + dz * dz;
-            if (distanceSquared <= reach * reach &&
-                (positions[index].sameSideOfWall ||
-                 distanceSquared <=
-                     WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE))
-            {
+            const bool onTheirSide =
+                positions[index].sameSideOfWall ||
+                distanceSquared <=
+                    WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE;
+            if (onTheirSide && distanceSquared <= reach * reach)
                 somebodyThere = true;
-            }
-            if (positions[index].walking ||
+            // Somebody shut outside is not with the group, however near.
+            if (positions[index].walking || !onTheirSide ||
                 distanceSquared > standingTolerance * standingTolerance)
             {
                 gathered = false;

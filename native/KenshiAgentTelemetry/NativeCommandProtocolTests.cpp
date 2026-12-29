@@ -1061,7 +1061,8 @@ namespace
         int heldUpFrame,
         bool lastNeverStops,
         float reach = KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE,
-        bool sameSideOfWall = true)
+        bool sameSideOfWall = true,
+        size_t shutOutFrom = static_cast<size_t>(-1))
     {
         using namespace KenshiAgentTelemetry;
         NativeMovementStallWindow window;
@@ -1086,7 +1087,8 @@ namespace
                     walking = true;
                 positions[member].x = at[member];
                 positions[member].walking = walking;
-                positions[member].sameSideOfWall = sameSideOfWall;
+                positions[member].sameSideOfWall =
+                    sameSideOfWall && member < shutOutFrom;
                 if (at[member] > farthest)
                     farthest = at[member];
             }
@@ -1178,6 +1180,24 @@ namespace
                 -1.0f)
             {
                 return Fail("somebody outside the bar reached the barman");
+            }
+        }
+        // One of them at the counter does not speak for those shut outside.
+        for (int people = 2; people <= 6; ++people)
+        for (int away = 13; away <= 24 + 12 * (people - 1); away += 6)
+        {
+            std::vector<float> split(people, static_cast<float>(away));
+            split[0] = 10.0f;
+            if (FarthestAtGroupArrival(
+                    split, split, 0, 0, false, WALK_TO_PERSON_REACH) < 0.0f)
+            {
+                return Fail("a group that was all inside never arrived");
+            }
+            if (FarthestAtGroupArrival(
+                    split, split, 0, 0, false, WALK_TO_PERSON_REACH, true, 1) !=
+                -1.0f)
+            {
+                return Fail("people shut outside arrived with the one inside");
             }
         }
         return 0;
