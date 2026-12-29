@@ -361,7 +361,7 @@ options:
 ```text
 usage: ./dev remote start [-h] [--timeout TIMEOUT] [--scenario SCENARIO | --game-start GAME_START] [--objective OBJECTIVE] [--campaign CAMPAIGN] [--prompt-file PROMPT_FILE] [--advisor-corpus-file ADVISOR_CORPUS_FILE] [--steps STEPS] [--run-id RUN_ID] [--control {plan-only,live}] [--focus-display]
 
-Start one agent run. Takes the same options as './dev run'.
+Start one agent run. Takes the same options and environment settings as './dev run'. Prompt and corpus files must be part of the deployed commit.
 
 options:
   -h, --help                  show this help message and exit

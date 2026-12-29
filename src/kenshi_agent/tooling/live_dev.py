@@ -1519,46 +1519,41 @@ async def _wait_for_paused_native_commands_terminal(
             continue
 
 
-def _quicksave_signature(save_roots: list[Path]) -> tuple[int, int, int]:
-    """Newest write, file count and total size across the quicksave folders."""
+def _quicksave_finished(log: bytes) -> bool:
+    """Whether Kenshi's own log shows a quicksave started and then completed."""
 
-    stats = [
-        entry.stat()
-        for root in save_roots
-        for entry in (root / "quicksave").rglob("*")
-        if entry.is_file()
-    ]
-    return (
-        max((item.st_mtime_ns for item in stats), default=0),
-        len(stats),
-        sum(item.st_size for item in stats),
-    )
+    started = False
+    for line in log.decode("utf-8", "replace").splitlines():
+        if "[SaveFileSystem] Saving " in line:
+            started = line.rstrip().lower().endswith("\\quicksave")
+        elif started and "[SaveFileSystem] Done." in line:
+            return True
+    return False
 
 
 async def _quicksave(
     controller: InputController,
-    save_roots: list[Path],
+    info_log: Path,
     *,
     timeout_seconds: float,
-    settle_seconds: float = 1.0,
 ) -> None:
-    """Press Kenshi's quicksave key and wait for a finished save on disk."""
+    """Press Kenshi's quicksave key and wait for Kenshi to log it as done.
 
-    before = _quicksave_signature(save_roots)
+    Kenshi writes a save as many files from its own thread, so quiet files are
+    not evidence that it has finished. It logs that itself.
+    """
+
+    before = info_log.stat().st_size
     await controller.execute_safety(KeyAction(key="f5", hold_seconds=0.15))
     deadline = time.monotonic() + timeout_seconds
-    latest = before
-    unchanged_since = time.monotonic()
     while time.monotonic() < deadline:
-        await asyncio.sleep(min(0.25, settle_seconds / 2))
-        current = _quicksave_signature(save_roots)
-        if current != latest:
-            latest = current
-            unchanged_since = time.monotonic()
-        elif latest[0] > before[0] and time.monotonic() - unchanged_since >= settle_seconds:
-            return
+        await asyncio.sleep(0.1)
+        with info_log.open("rb") as handle:
+            handle.seek(before)
+            if _quicksave_finished(handle.read()):
+                return
     raise LaunchFailed(
-        "No finished quicksave appeared on disk, so Kenshi was left open and paused."
+        "Kenshi did not log a finished quicksave, so it was left open and paused."
     )
 
 
@@ -1578,7 +1573,7 @@ async def _close(args: argparse.Namespace) -> int:
             if state == "loaded_paused":
                 await _quicksave(
                     _controller(config),
-                    [_kenshi_save_root(), _kenshi_root() / "save"],
+                    _kenshi_root() / "kenshi_info.log",
                     timeout_seconds=args.timeout,
                 )
                 print("Quicksaved.")

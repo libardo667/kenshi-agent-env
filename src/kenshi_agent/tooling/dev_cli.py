@@ -13,6 +13,15 @@ from pathlib import Path
 from typing import Protocol
 
 LIVE_CONFIG = "config/live.yaml"
+# Environment settings a run honours, wherever that run is started from.
+RUN_OVERRIDES = (
+    "KENSHI_AGENT_OPENROUTER_MODEL",
+    "KENSHI_AGENT_REASONING_EFFORT",
+    "KENSHI_AGENT_ADVISOR_MODEL",
+    "KENSHI_AGENT_ADVISOR_REASONING_EFFORT",
+    "KENSHI_AGENT_ADVISOR_CADENCE_STEPS",
+    "KENSHI_AGENT_ADVISOR_MAX_CALLS",
+)
 # Two modes, because there were never really three.
 #
 # `polite-live` saved and restored the host cursor and foreground window around
@@ -186,7 +195,10 @@ def _add_remote_command(
     start = actions.add_parser(
         "start",
         help="Start an agent run there. It continues without this connection.",
-        description="Start one agent run. Takes the same options as './dev run'.",
+        description=(
+            "Start one agent run. Takes the same options and environment settings as "
+            "'./dev run'. Prompt and corpus files must be part of the deployed commit."
+        ),
         formatter_class=formatter_class,
     )
     _add_run_options(start)

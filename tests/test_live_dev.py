@@ -2852,58 +2852,72 @@ def test_game_executable_override_must_be_an_exact_exe(
 
 
 class SavingController(LaunchController):
-    """Kenshi writing a quicksave over several moments after the key press."""
+    """Kenshi logging a save the way 1.0.65 does, in timed steps."""
 
-    def __init__(self, folder: Path, chunks: int) -> None:
+    def __init__(self, log: Path, lines: list[str]) -> None:
         super().__init__()
-        self.folder = folder
-        self.chunks = chunks
-        self.finished = False
+        self.log = log
+        self.lines = lines
+        self.written: list[str] = []
 
     async def execute_safety(self, action: PrimitiveInputAction) -> ActionReceipt:
         import asyncio
 
         async def write() -> None:
-            for index in range(self.chunks):
-                await asyncio.sleep(0.03)
-                (self.folder / f"part-{index}").write_text("x" * (index + 1))
-            self.finished = True
+            for line in self.lines:
+                await asyncio.sleep(0.15)
+                with self.log.open("a", encoding="utf-8") as handle:
+                    handle.write(f"{{0x00004080}} 2026-11-02 02:42:40 [info]: {line}\n")
+                self.written.append(line)
 
         self.writer = asyncio.create_task(write())
         return await super().execute_safety(action)
 
 
-def test_quicksave_waits_for_the_whole_save(tmp_path: Path) -> None:
+SAVING = r"[SaveFileSystem] Saving C:\Users\you\AppData\Local\kenshi\save"
+SAVE_DONE = "[SaveFileSystem] Done."
+
+
+def _info_log(tmp_path: Path) -> Path:
+    log = tmp_path / "kenshi_info.log"
+    log.write_text(f"earlier: {SAVING}\\quicksave\nearlier: {SAVE_DONE}\n", encoding="utf-8")
+    return log
+
+
+def test_quicksave_waits_until_kenshi_says_that_save_is_done(tmp_path: Path) -> None:
     import asyncio
 
-    folder = tmp_path / "quicksave"
-    folder.mkdir()
-    (folder / "quick.save").write_text("old")
+    lines = [
+        f"{SAVING}\\autosave1",
+        SAVE_DONE,
+        f"{SAVING}\\quicksave",
+        "** Thread 'Saving' (0x00004c34) start **",
+        SAVE_DONE,
+    ]
 
     async def scenario() -> None:
-        controller = SavingController(folder, chunks=5)
-        await live_dev._quicksave(
-            controller, [tmp_path], timeout_seconds=5.0, settle_seconds=0.1
-        )
-        assert controller.finished
+        controller = SavingController(_info_log(tmp_path), lines)
+        await live_dev._quicksave(controller, controller.log, timeout_seconds=5.0)
+        assert controller.written == lines
         assert [getattr(action, "key", None) for action in controller.safety_actions] == ["f5"]
 
     asyncio.run(scenario())
 
 
-def test_quicksave_refuses_when_no_new_save_appears(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "lines", [[], [f"{SAVING}\\quicksave"], [f"{SAVING}\\autosave1", SAVE_DONE]]
+)
+def test_quicksave_refuses_a_save_kenshi_did_not_finish(
+    tmp_path: Path, lines: list[str]
+) -> None:
     import asyncio
 
-    folder = tmp_path / "quicksave"
-    folder.mkdir()
-    (folder / "quick.save").write_text("old")
+    async def scenario() -> None:
+        controller = SavingController(_info_log(tmp_path), lines)
+        with pytest.raises(LaunchFailed, match="left open and paused"):
+            await live_dev._quicksave(controller, controller.log, timeout_seconds=0.7)
 
-    with pytest.raises(LaunchFailed, match="left open and paused"):
-        asyncio.run(
-            live_dev._quicksave(
-                LaunchController(), [tmp_path], timeout_seconds=0.4, settle_seconds=0.1
-            )
-        )
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("saved", [True, False])
@@ -2932,7 +2946,6 @@ def test_stop_with_save_only_closes_after_the_save(
     monkeypatch.setattr(live_dev, "load_config", lambda _path: _native_launch_config(tmp_path))
     monkeypatch.setattr(live_dev, "_controller", lambda _config: LaunchController())
     monkeypatch.setattr(live_dev, "_telemetry_read", lambda _config: None)
-    monkeypatch.setattr(live_dev, "_kenshi_save_root", lambda: tmp_path)
     monkeypatch.setattr(live_dev, "_kenshi_root", lambda: tmp_path)
     monkeypatch.setattr(live_dev, "_recover_kenshi_safe_state", recover)
     monkeypatch.setattr(live_dev, "_quicksave", quicksave)

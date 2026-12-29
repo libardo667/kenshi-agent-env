@@ -22,12 +22,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .dev_cli import RUN_OVERRIDES
 from .remote_host import INCOMING_REF
 
 HOST_SCRIPT = Path(__file__).with_name("remote_host.py")
 SETTINGS_FILE = "remote.local.toml"
 SSH_FAILED = 255
 RECONNECT_SECONDS = 300.0
+START_WAIT_SECONDS = 600.0
 _SSH_OPTIONS = (
     "-o", "BatchMode=yes",
     "-o", "ConnectTimeout=8",
@@ -211,6 +213,11 @@ def render_status(state: dict[str, Any]) -> list[str]:
             if state["mod_matches"]
             else "not known to match this code; deploy before starting a run"
         ),
+        *(
+            []
+            if state["packages_match"]
+            else ["Python  packages are out of date for this code; deploy before starting a run"]
+        ),
     ]
 
 
@@ -239,15 +246,59 @@ def _deploy(link: Link, args: argparse.Namespace, repo_dir: Path) -> int:
     return code
 
 
-def _start(link: Link, args: argparse.Namespace, run_arguments: list[str]) -> int:
+def _shared_file(path: Path, repo_dir: Path) -> tuple[str, str]:
+    """One project file as the laptop will see it: relative path and content ID."""
+
+    resolved = path.expanduser().resolve()
+    if not resolved.is_file():
+        raise RemoteError(f"There is no file at {path}.")
+    try:
+        relative = resolved.relative_to(repo_dir.resolve()).as_posix()
+    except ValueError:
+        raise RemoteError(
+            f"{path} is outside the project, so the laptop does not have it. "
+            "Add it to the project, commit and deploy."
+        ) from None
+    blob = subprocess.run(
+        ["git", "hash-object", "--", relative],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return relative, blob
+
+
+def _start(
+    link: Link, args: argparse.Namespace, run_arguments: list[str], repo_dir: Path
+) -> int:
     run_id = args.run_id
     if run_id is None:
         run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ-remote")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", run_id):
         raise RemoteError("A run ID may use letters, numbers, dots, dashes and underscores.")
-    # Always spelled out last, so the other side can find the run by its ID.
+    # The last spelling of an option wins, so these replace what was typed.
     arguments = [*run_arguments, "--run-id", run_id]
-    code, _ = link.run("start", run_id=run_id, arguments=arguments)
+    files: dict[str, str] = {}
+    for option, path in (
+        ("--prompt-file", args.prompt_file),
+        ("--advisor-corpus-file", args.advisor_corpus_file),
+    ):
+        if path is not None:
+            relative, blob = _shared_file(path, repo_dir)
+            files[relative] = blob
+            arguments += [option, relative]
+    environment = {name: os.environ[name] for name in RUN_OVERRIDES if name in os.environ}
+    for name, value in environment.items():
+        print(f"Using {name}={value} from this computer.")
+    code, _ = link.run(
+        "start",
+        run_id=run_id,
+        arguments=arguments,
+        files=files,
+        environment=environment,
+        wait=START_WAIT_SECONDS,
+    )
     if code == 0:
         print("Follow it with './dev remote watch'. It keeps going if this connection drops.")
     return code
@@ -328,7 +379,7 @@ def run(args: argparse.Namespace, raw_argv: list[str], repo_dir: Path) -> int:
             return _deploy(link, args, repo_dir)
         if args.remote_action == "start":
             # Already validated by the same parser `./dev run` uses there.
-            return _start(link, args, raw_argv[raw_argv.index("start") + 1 :])
+            return _start(link, args, raw_argv[raw_argv.index("start") + 1 :], repo_dir)
         if args.remote_action == "watch":
             return _watch(link, args)
         if args.remote_action == "pause":

@@ -16,17 +16,9 @@ from typing import NoReturn
 REPO_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO_DIR / "src"))
 
-from kenshi_agent.tooling.dev_cli import LIVE_CONFIG, build_parser  # noqa: E402
+from kenshi_agent.tooling.dev_cli import LIVE_CONFIG, RUN_OVERRIDES, build_parser  # noqa: E402
 
-RUNTIME_OVERRIDES = (
-    "KENSHI_AGENT_OPENROUTER_MODEL",
-    "KENSHI_AGENT_REASONING_EFFORT",
-    "KENSHI_AGENT_ADVISOR_MODEL",
-    "KENSHI_AGENT_ADVISOR_REASONING_EFFORT",
-    "KENSHI_AGENT_ADVISOR_CADENCE_STEPS",
-    "KENSHI_AGENT_ADVISOR_MAX_CALLS",
-    "WSL_DISTRO_NAME",
-)
+FORWARDED_VARIABLES = (*RUN_OVERRIDES, "WSL_DISTRO_NAME")
 
 
 class _SignalExit(Exception):
@@ -44,6 +36,7 @@ class _SignalGate:
 
     def __init__(self) -> None:
         self._held = False
+        self._recovering = False
         self._pending: int | None = None
 
     def install(self) -> None:
@@ -51,15 +44,19 @@ class _SignalGate:
             signal.signal(number, self._receive)
 
     def _receive(self, number: int, _frame: object) -> None:
+        if self._recovering and number == signal.SIGTERM:
+            # The run is already over and Kenshi is being paused. That is what
+            # a stop request wants, so let it finish.
+            return
         if self._held:
             self._pending = number
         else:
             self._raise(number)
 
-    @staticmethod
-    def _raise(number: int) -> NoReturn:
+    def _raise(self, number: int) -> NoReturn:
         if number == signal.SIGINT:
             raise KeyboardInterrupt
+        self.recovering()
         raise _SignalExit(128 + number)
 
     def hold(self) -> None:
@@ -70,6 +67,10 @@ class _SignalGate:
         pending, self._pending = self._pending, None
         if pending is not None:
             self._raise(pending)
+
+
+    def recovering(self) -> None:
+        self._recovering = True
 
 
 _GATE = _SignalGate()
@@ -185,7 +186,7 @@ def _windows_python() -> Path:
 def _forwarded_environment() -> dict[str, str]:
     environment = os.environ.copy()
     entries = [item for item in environment.get("WSLENV", "").split(":") if item]
-    for name in RUNTIME_OVERRIDES:
+    for name in FORWARDED_VARIABLES:
         if name not in environment:
             continue
         entry = f"{name}/w"
@@ -337,8 +338,11 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         status = _run_windows(executable, windows_argv, environment=environment)
+        if status != 0:
+            _GATE.recovering()
     except KeyboardInterrupt:
         status = 130
+        _GATE.recovering()
     except _SignalExit as exc:
         status = exc.status
     if args.command != "run" or status == 0:
@@ -356,7 +360,15 @@ def main(argv: list[str] | None = None) -> int:
         "--config",
         windows_argv[windows_argv.index("--config") + 1],
     ]
-    _run_windows(executable, recovery_argv, environment=environment)
+    try:
+        recovered = _run_windows(executable, recovery_argv, environment=environment)
+    except KeyboardInterrupt:
+        recovered = 130
+    if recovered != 0:
+        print(
+            "Recovery did not finish. Run './dev recover' to pause Kenshi.",
+            file=sys.stderr,
+        )
     return status
 
 

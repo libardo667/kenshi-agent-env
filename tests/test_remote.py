@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from kenshi_agent.tooling import remote_host
+from kenshi_agent.tooling import dev_cli, remote_host
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="./dev remote runs from Linux or WSL")
 
@@ -52,6 +53,11 @@ case "$*" in
 esac
 cd /
 exec sh -c "$*"
+"""
+
+UV = """#!/bin/sh
+echo "uv $1" >> "$FAKE/steps.log"
+[ ! -e "$FAKE/uv-broken" ]
 """
 
 POWERSHELL = """#!/usr/bin/env python3
@@ -92,7 +98,7 @@ with (fake / "steps.log").open("a") as log:
     log.write("dev " + " ".join(sys.argv[1:]) + "\\n")
 if command == "stop":
     (fake / "game-open").unlink()
-if command == "recover":
+if command == "recover" and not (fake / "stuck-playing").exists():
     (fake / "playing").unlink(missing_ok=True)
 if command == "run":
     def stop(*_):
@@ -102,14 +108,40 @@ if command == "run":
     signal.signal(signal.SIGTERM, stop)
     if (fake / "run-broken").exists():
         print("no model key", flush=True)
+        time.sleep(6.5)  # recovery runs before the exit is known
         sys.exit(4)
+    (fake / "model").write_text(os.environ.get("KENSHI_AGENT_OPENROUTER_MODEL", "laptop's own"))
     (fake / "game-open").touch()
     (fake / "playing").touch()
+    events = pathlib.Path("runs", sys.argv[len(sys.argv) - sys.argv[::-1].index("--run-id")])
+    events.mkdir(parents=True, exist_ok=True)
+    (events / "events.jsonl").touch()
     for index in range(40):
         print(f"turn {index} of this run", flush=True)
     while not (fake / "finish").exists():
         time.sleep(0.05)
     print("the last line", flush=True)
+"""
+
+
+# Windows Python behind the real ``./dev``: a run that fails on request, and a
+# recovery that takes long enough to be interrupted.
+WINDOWS_PYTHON = """#!/usr/bin/env python3
+import os, pathlib, sys, time
+fake = pathlib.Path(os.environ["FAKE"])
+if "recover" in sys.argv:
+    (fake / "recovering").touch()
+    time.sleep(2)
+    (fake / "playing").unlink(missing_ok=True)
+elif "run" in sys.argv:
+    (fake / "game-open").touch()
+    (fake / "playing").touch()
+    events = pathlib.Path("runs", sys.argv[sys.argv.index("--run-id") + 1])
+    events.mkdir(parents=True)
+    (events / "events.jsonl").touch()
+    while not (fake / "crash").exists():
+        time.sleep(0.05)
+    sys.exit(4)
 """
 
 
@@ -124,7 +156,7 @@ class Laptop:
         binaries.mkdir(parents=True)
         self._script(binaries / "ssh", SSH)
         self._script(binaries / "wslpath", '#!/bin/sh\n[ "$1" = -w ] && shift\necho "$1"\n')
-        self._script(binaries / "uv", '#!/bin/sh\necho "uv $1" >> "$FAKE/steps.log"\n')
+        self._script(binaries / "uv", UV)
         self._script(self.fake / "powershell", POWERSHELL)
         self.settings.write_text(
             f'host = "you@127.0.0.1"\nport = 2222\nrepo = "{self.there}"\n'
@@ -143,6 +175,8 @@ class Laptop:
             "GIT_COMMITTER_NAME": "t",
             "GIT_COMMITTER_EMAIL": "t@example.com",
         }
+        self.kenshi.mkdir()
+        (self.kenshi / "kenshi_x64.exe").touch()
         self.here.mkdir()
         self.git(self.here, "init", "-q", "-b", "main")
         self._script(self.here / "dev", DEV)
@@ -152,10 +186,27 @@ class Laptop:
             "pyproject.toml": "[project]\n",
             "uv.lock": "one\n",
             "agent.py": "one\n",
+            "src/kenshi_agent/tooling/dev_cli.py": Path(dev_cli.__file__).read_text(),
         }.items():
             self.write(self.here, name, text)
         self.commit("one")
         self.git(root, "clone", "-q", str(self.here), str(self.there))
+
+    def use_the_real_wrapper(self) -> None:
+        shutil.copy(ROOT / "dev", self.here / "dev")
+        shutil.copytree(
+            ROOT / "src/kenshi_agent",
+            self.here / "src/kenshi_agent",
+            ignore=shutil.ignore_patterns("__pycache__"),
+            dirs_exist_ok=True,
+        )
+        self.write(self.here, ".gitignore", "runs/\nstaging/\n__pycache__/\n")
+        self.commit("the real wrapper")
+        appdata = self.fake / "appdata"
+        self._script(self.fake / "bin/powershell.exe", f'#!/bin/sh\necho "{appdata}"\n')
+        python = appdata / "KenshiAgent/venvs/kenshi-agent-env/Scripts/python.exe"
+        python.parent.mkdir(parents=True, exist_ok=True)
+        self._script(python, WINDOWS_PYTHON)
 
     @staticmethod
     def _script(path: Path, text: str) -> None:
@@ -455,7 +506,116 @@ def test_a_run_that_dies_at_once_is_a_failed_start(laptop: Laptop) -> None:
     result = laptop.remote("start")
     assert result.returncode != 0
     assert "no model key" in result.stdout
-    assert "ended straight away (exit 4)" in result.stderr
+    assert "ended before the agent began (exit 4)" in result.stderr
+
+
+def test_pausing_during_recovery_lets_the_recovery_finish(laptop: Laptop) -> None:
+    laptop.use_the_real_wrapper()
+    _started(laptop)
+    laptop.flag("crash")
+    while not (laptop.fake / "recovering").exists():
+        time.sleep(0.02)
+    result = laptop.remote("pause")
+    assert not (laptop.fake / "playing").exists(), "the game was left without a controller"
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in (laptop.there / "runs/.remote/first.log").read_text()
+    assert "first ended (exit 4)" in laptop.remote("watch").stdout
+
+
+def test_a_wrong_kenshi_folder_is_refused_before_anything_changes(laptop: Laptop) -> None:
+    (laptop.kenshi / "kenshi_x64.exe").unlink()
+    laptop.write(laptop.here, "agent.py", "two\n")
+    laptop.commit("two")
+    before = laptop.head()
+    result = laptop.remote("deploy")
+    assert result.returncode != 0
+    assert "Set kenshi_dir" in result.stderr
+    assert laptop.head() == before
+    assert not (laptop.kenshi / "mods").exists()
+
+
+def test_a_failed_package_update_blocks_runs_until_it_is_fixed(laptop: Laptop) -> None:
+    assert laptop.remote("deploy").returncode == 0
+    laptop.write(laptop.here, "uv.lock", "two\n")
+    laptop.commit("new lock file")
+    broken = laptop.flag("uv-broken")
+    assert laptop.remote("deploy").returncode != 0
+    assert "packages are out of date" in laptop.remote("status").stdout
+    refused = laptop.remote("start")
+    assert refused.returncode != 0
+    assert "packages on the laptop were not updated" in refused.stderr
+
+    broken.unlink()
+    assert laptop.remote("deploy").returncode == 0
+    assert "packages" not in laptop.remote("status").stdout
+
+
+def test_deploy_accepts_uncommitted_work_an_earlier_incoming_commit_holds(
+    laptop: Laptop,
+) -> None:
+    for text in ("two\n", "three\n"):
+        laptop.write(laptop.here, "agent.py", text)
+        target = laptop.commit(text)
+    laptop.write(laptop.there, "agent.py", "two\n")
+    result = laptop.remote("deploy")
+    assert result.returncode == 0, result.stderr
+    assert laptop.head() == target
+    assert (laptop.there / "agent.py").read_text() == "three\n"
+
+
+def test_deploy_keeps_ignored_laptop_files_a_commit_would_replace(laptop: Laptop) -> None:
+    laptop.write(laptop.there, "staging/notes.txt", "mine\n")
+    laptop.write(laptop.here, "staging/notes.txt", "theirs\n")
+    laptop.git(laptop.here, "add", "-f", "staging/notes.txt")
+    laptop.commit("track notes")
+    refused = laptop.remote("deploy")
+    assert refused.returncode != 0
+    assert "staging/notes.txt" in refused.stderr
+    assert (laptop.there / "staging/notes.txt").read_text() == "mine\n"
+
+
+def test_an_old_commit_cannot_strand_an_open_game(laptop: Laptop) -> None:
+    parser = "src/kenshi_agent/tooling/dev_cli.py"
+    text = (laptop.here / parser).read_text()
+    laptop.write(laptop.here, parser, text.replace('"--save"', '"--other"'))
+    laptop.write(laptop.here, "native/mod.cpp", "mod old")
+    laptop.commit("before stop --save")
+    before = laptop.head()
+    laptop.flag("game-open")
+    refused = laptop.remote("deploy", "--close-game")
+    assert refused.returncode != 0
+    assert "cannot quicksave" in refused.stderr
+    assert laptop.head() == before
+
+
+def test_start_carries_this_computers_run_settings(laptop: Laptop, tmp_path: Path) -> None:
+    laptop.write(laptop.here, "prompts/mine.md", "be brave\n")
+    laptop.commit("prompt")
+    assert laptop.remote("deploy").returncode == 0
+
+    outside = tmp_path / "elsewhere.md"
+    outside.write_text("x")
+    refused = laptop.remote("start", "--prompt-file", str(outside))
+    assert refused.returncode == 3
+    assert "outside the project" in refused.stderr
+
+    prompt = laptop.here / "prompts/mine.md"
+    prompt.write_text("edited since\n")
+    assert "not the same on the laptop" in laptop.remote(
+        "start", "--prompt-file", str(prompt)
+    ).stderr
+
+    prompt.write_text("be brave\n")
+    laptop.env["KENSHI_AGENT_OPENROUTER_MODEL"] = "chosen/here"
+    # The stand-in shares one environment; a real SSH session does not.
+    ssh = laptop.fake / "bin/ssh"
+    ssh.write_text(ssh.read_text().replace(
+        "exec sh", "unset KENSHI_AGENT_OPENROUTER_MODEL\nexec sh"))
+    started = laptop.remote("start", "--prompt-file", str(prompt), "--run-id", "chosen")
+    assert started.returncode == 0, started.stderr
+    assert (laptop.fake / "model").read_text() == "chosen/here"
+    run = next(step for step in laptop.steps() if step.startswith("dev run"))
+    assert run.endswith("--prompt-file prompts/mine.md")
 
 
 def test_the_laptop_half_runs_alone_on_its_older_python() -> None:
