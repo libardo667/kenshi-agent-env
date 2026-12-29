@@ -24,7 +24,6 @@ from ...core.transport import (
 )
 from ...input_boundary import ExecutionToken
 from ...operation_definitions import BoundOperation
-from ...squad_alarm import squad_alarm
 from ..types import (
     ActiveOperation,
     OperationContext,
@@ -172,7 +171,7 @@ class WaitHandler:
         update = asyncio.ensure_future(subscription.get())
         try:
             while not waiting.done():
-                alarm = self._alarm(context)
+                alarm = context.world.squad.news
                 if alarm is not None:
                     return self._cut_short(bound, context, started, alarm)
                 await asyncio.wait({waiting, update}, return_when=asyncio.FIRST_COMPLETED)
@@ -187,14 +186,6 @@ class WaitHandler:
             for task in (waiting, update):
                 task.cancel()
             await asyncio.gather(waiting, update, return_exceptions=True)
-
-    @staticmethod
-    def _alarm(context: OperationContext) -> str | None:
-        decided_from = context.world.decided_from
-        latest = context.world.latest
-        if decided_from is None or latest is None:
-            return None
-        return squad_alarm(decided_from, latest)
 
     @staticmethod
     def _cut_short(
@@ -235,6 +226,7 @@ class WaitHandler:
             pause_before_replan=(
                 latest.telemetry is not None and latest.telemetry.game.paused is False
             ),
+            handed_back=True,
         )
 
     async def cancel(

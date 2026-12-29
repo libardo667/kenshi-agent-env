@@ -60,6 +60,7 @@ class OperationSubmissionResult:
     staged_patch: StagedPatch | None = None
     interrupted: bool = False
     pause_before_replan: bool = False
+    handed_back: bool = False
     retry_authorized: bool = False
 
 
@@ -147,6 +148,7 @@ class OperationExecutionService:
             staged_patch=staged,
             interrupted=result.interrupted,
             pause_before_replan=result.pause_before_replan,
+            handed_back=result.handed_back,
             retry_authorized=(bound.definition.idempotency is IdempotencyPolicy.SAFE_TO_RETRY),
         )
 

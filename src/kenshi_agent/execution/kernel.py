@@ -166,6 +166,7 @@ class KernelResult:
     staged_patch: object | None = None
     interrupted: bool = False
     pause_before_replan: bool = False
+    handed_back: bool = False
 
 
 class ExecutionKernel:
@@ -358,6 +359,7 @@ class ExecutionKernel:
                 staged_patch=handled.staged_patch,
                 interrupted=handled.status is OperationStatus.INTERRUPTED,
                 pause_before_replan=handled.pause_before_replan,
+                handed_back=handled.handed_back,
             )
 
         if bound.definition.controller_verified or (

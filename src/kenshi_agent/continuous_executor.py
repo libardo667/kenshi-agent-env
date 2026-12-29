@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .affordances import terminal_affordance_receipt
 from .condition_evaluation import evaluate_conditions
@@ -46,6 +46,8 @@ class PlanExecutionResult:
     # Which steps actually finished, so the plan outcome can say what was done
     # rather than only why the plan stopped.
     completed_step_ids: tuple[str, ...] = ()
+    # The plan was cut short to ask the agent, not because it went wrong.
+    handed_back: bool = False
 
 
 def _unmet_postcondition_reason(
@@ -436,7 +438,7 @@ class ContinuousPlanExecutor:
                     step_id = step.on_success
                     break
 
-                if step_result.pause_before_replan:
+                if step_result.pause_before_replan or step_result.handed_back:
                     self._close_affordance(
                         plan,
                         step,
@@ -462,7 +464,7 @@ class ContinuousPlanExecutor:
                         emit_step_cancelled=False,
                     )
                     return self._require_pause_before_replan(
-                        aborted,
+                        replace(aborted, handed_back=step_result.handed_back),
                         observation,
                         step_result.reason,
                     )
@@ -723,16 +725,7 @@ class ContinuousPlanExecutor:
                 action=StopAction(reason="Cannot confirm a safe pause before replanning."),
                 confidence=1.0,
             )
-        return PlanExecutionResult(
-            observation=result.observation,
-            actions_completed=result.actions_completed,
-            completed=result.completed,
-            terminated=result.terminated,
-            success=result.success,
-            reason=result.reason,
-            reflex_decision=decision,
-            completed_step_ids=result.completed_step_ids,
-        )
+        return replace(result, reflex_decision=decision)
 
     @staticmethod
     def _first_non_true(

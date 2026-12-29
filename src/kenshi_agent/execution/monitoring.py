@@ -26,7 +26,6 @@ from ..future_planning import FuturePlanningPolicy, FuturePlanningSession
 from ..input_boundary import ExecutionToken
 from ..options import OptionLifecycleError, OptionStatus
 from ..planning import PlanningClock
-from ..squad_alarm import squad_alarm
 from ..world_state import WorldStateStore
 from .monitor_types import (
     MonitoredOperation,
@@ -155,7 +154,6 @@ class OperationMonitor:
         timed_out = False
         interrupted = False
         alarm: str | None = None
-        decided_from = self.state_store.decided_from or start_observation
 
         try:
             while option.poll().status is OptionStatus.RUNNING:
@@ -214,9 +212,7 @@ class OperationMonitor:
                 if heed_squad_alarm:
                     # Kept once seen: the order may still be on its way to
                     # Kenshi, and its receipt has to arrive before leaving it.
-                    alarm = alarm or squad_alarm(
-                        decided_from, self.state_store.latest or start_observation
-                    )
+                    alarm = self.state_store.squad.news or alarm
                 if (
                     alarm is not None
                     and option.transition is not None
@@ -224,8 +220,10 @@ class OperationMonitor:
                 ):
                     await option.cancel(
                         f"Stopped watching because {alarm}. The order was not taken "
-                        "back, so whoever can will still carry it out unless you "
-                        "give another."
+                        "back, so whoever can will carry on with it unless you give "
+                        "another. Anything that was to follow once they got there, "
+                        "such as going in through a town's gates, needs ordering "
+                        "again."
                     )
                     break
 

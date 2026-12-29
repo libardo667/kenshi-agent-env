@@ -12,6 +12,7 @@ from ... import native_commands
 from ... import operation_definitions as operations
 from ...config import PlanningConfig
 from ...core.evidence import SemanticActionReceipt
+from ...core.lifecycle import MonitorDisposition
 from ...core.observation import Observation
 from ...core.operation import (
     Action,
@@ -56,6 +57,7 @@ from ...options import (
     StatefulNativeMovementOption,
     StatefulThreatResponseOption,
 )
+from ...squad_alarm import order_starts_a_fight
 from ..monitor_types import (
     MonitoredOperation,
     MonitoredOperationResult,
@@ -233,6 +235,14 @@ class NativeMovementHandler:
         if observation is None:
             raise RuntimeError("No current observation is available for movement.")
         action = cast(NativeMovementAction, bound.operation)
+        if (
+            isinstance(action, PerformCharacterOrderAction)
+            and order_starts_a_fight(action.order)
+            and observation.telemetry is not None
+        ):
+            context.world.squad.fight_was_ordered(
+                observation.telemetry.selected_character_ids
+            )
         option = StatefulNativeMovementOption(
             option_id=(
                 f"native-movement-{context.scope.plan_id}-"
@@ -242,14 +252,7 @@ class NativeMovementHandler:
             operation=partial(self.operation, action),
             require_paused_start=self.planning_config.require_paused_between_actions,
         )
-        return await run_prepared_option(
-            option,
-            observation,
-            context,
-            # Attacking somebody is one of these orders, and then a fight is the
-            # result. None of them is watched for more than a few seconds.
-            heed_squad_alarm=not isinstance(action, PerformCharacterOrderAction),
-        )
+        return await run_prepared_option(option, observation, context)
 
     async def cancel(
         self,
@@ -284,15 +287,18 @@ class ThreatResponseHandler:
             withdrawal_operation=self.withdrawal_operation,
             pause_operation=partial(self.pause_operation, PauseAction(paused=True)),
         )
-        return await run_prepared_option(
-            option,
-            observation,
-            context,
-            allow_concurrent=False,
-            # It is the answer to a fight, and it watches the squad itself.
-            heed_squad_alarm=False,
-            finalize=option.finish,
-        )
+        try:
+            return await run_prepared_option(
+                option,
+                observation,
+                context,
+                allow_concurrent=False,
+                # It is the answer to a fight, and it watches the squad itself.
+                heed_squad_alarm=False,
+                finalize=option.finish,
+            )
+        finally:
+            context.world.squad.fight_was_answered()
 
     async def cancel(
         self,
@@ -362,6 +368,10 @@ def monitored_operation_result(monitored: MonitoredOperationResult) -> Operation
             and monitored.transition.observation.telemetry is not None
             and monitored.transition.observation.telemetry.game.paused is False
         ),
+        handed_back=(
+            monitored.lifecycle is not None
+            and monitored.lifecycle.monitor is MonitorDisposition.DETACHED_ON_SQUAD_ALARM
+        ),
     )
 
 
@@ -382,6 +392,7 @@ def _transition_result(
     reason: str,
     staged_patch: object | None = None,
     pause_before_replan: bool = False,
+    handed_back: bool = False,
 ) -> OperationResult:
     return OperationResult(
         status=status,
@@ -393,6 +404,7 @@ def _transition_result(
         monitoring_started=True,
         staged_patch=staged_patch,
         pause_before_replan=pause_before_replan,
+        handed_back=handed_back,
     )
 
 

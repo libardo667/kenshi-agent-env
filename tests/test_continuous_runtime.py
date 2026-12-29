@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -568,6 +568,7 @@ def runtime_for(
     memory: MemoryStore | None = None,
     reporter: ConsoleDecisionReporter | None = None,
     require_paused_between_actions: bool = True,
+    max_consecutive_replans: int = 3,
 ) -> tuple[AgentRuntime, SessionLogger]:
     safety = SafetyConfig(
         allow_action_kinds=[
@@ -611,6 +612,7 @@ def runtime_for(
             concurrent_option_planning_delay_seconds=(concurrent_option_planning_delay_seconds),
             max_native_assisted_actions_per_plan=max_native_assisted_actions_per_plan,
             require_paused_between_actions=require_paused_between_actions,
+            max_consecutive_replans=max_consecutive_replans,
         ),
         planning_clock=clock,
         observation_clock=observation_clock,
@@ -1032,6 +1034,7 @@ class SquadUnderWayEnvironment(RevisionEnvironment):
     def __init__(self, *, clock: PlanningClock, trouble: str | None) -> None:
         super().__init__(clock=clock, control_mode=ControlMode.NATIVE_ASSISTED)
         self.paused = False
+        self.began = datetime.now(UTC)
         self.trouble = trouble
         self.zill_fighting = False
         self.zill_conscious = True
@@ -1074,6 +1077,8 @@ class SquadUnderWayEnvironment(RevisionEnvironment):
                 "mode": "live",
                 "telemetry": current.telemetry.model_copy(
                     update={
+                        # One second to a snapshot.
+                        "captured_at": self.began + timedelta(seconds=self.sequence),
                         "capabilities": [
                             *current.telemetry.capabilities,
                             "control.move_in_direction",
@@ -1159,6 +1164,10 @@ class SquadUnderWayEnvironment(RevisionEnvironment):
                     self.zill_fighting = True
                 elif self.trouble == "knocked out":
                     self.zill_conscious = False
+                elif self.trouble == "a second ambush":
+                    self.zill_fighting = False
+            elif self.observations_under_way == 20 and self.trouble == "a second ambush":
+                self.zill_fighting = True
             elif self.observations_under_way == 40:
                 self.finished.set()
         return self.observation()
@@ -1171,7 +1180,9 @@ class SquadUnderWayPlanner(Planner):
         action: Action,
         *,
         attacked_while_thinking: bool = False,
+        then_a_bad_plan: bool = False,
     ) -> None:
+        self.then_a_bad_plan = then_a_bad_plan
         self.environment = environment
         self.action = action
         self.attacked_while_thinking = attacked_while_thinking
@@ -1179,7 +1190,8 @@ class SquadUnderWayPlanner(Planner):
 
     async def decide(self, observation: Observation) -> PlannerOutput:
         self.shown.append(observation)
-        if len(self.shown) > 1:
+        bad_plan = self.then_a_bad_plan and len(self.shown) == 2
+        if len(self.shown) > 1 and not bad_plan:
             return PlannerDecision(
                 intent="Stop.",
                 rationale="The squad was heard.",
@@ -1193,7 +1205,9 @@ class SquadUnderWayPlanner(Planner):
             plan_id="under-way",
             plan_version=1,
             objective="Get somewhere, or let time pass.",
-            control_mode=observation.control_mode,
+            control_mode=(
+                ControlMode.INTERFACE_ONLY if bad_plan else observation.control_mode
+            ),
             based_on_revision=observation.world_revision,
             assumptions=[fresh()],
             steps=[
@@ -1238,6 +1252,7 @@ def run_under_way(
     trouble: str | None,
     already_fighting: bool = False,
     attacked_while_thinking: bool = False,
+    then_a_bad_plan: bool = False,
 ) -> tuple[SquadUnderWayEnvironment, SquadUnderWayPlanner, str]:
     async def scenario() -> tuple[SquadUnderWayEnvironment, SquadUnderWayPlanner]:
         clock = FakeClock()
@@ -1245,7 +1260,10 @@ def run_under_way(
         environment = SquadUnderWayEnvironment(clock=clock, trouble=trouble)
         environment.zill_fighting = already_fighting
         planner = SquadUnderWayPlanner(
-            environment, action, attacked_while_thinking=attacked_while_thinking
+            environment,
+            action,
+            attacked_while_thinking=attacked_while_thinking,
+            then_a_bad_plan=then_a_bad_plan,
         )
         runtime, logger = runtime_for(
             tmp_path,
@@ -1258,6 +1276,7 @@ def run_under_way(
             control_mode=ControlMode.NATIVE_ASSISTED,
             max_native_assisted_actions_per_plan=1,
             require_paused_between_actions=False,
+            max_consecutive_replans=1,
         )
         try:
             run = asyncio.create_task(runtime.run(max_steps=3))
@@ -1299,6 +1318,33 @@ def test_trouble_under_way_pauses_and_asks_the_agent_at_once(
     assert len(planner.shown) == 2
     shown = planner.shown[1].telemetry
     assert shown is not None and shown.game.paused is True
+    # News, not a telling-off: carrying on is one of the choices.
+    feedback = planner.shown[1].planner_feedback
+    assert feedback is not None and news in feedback
+    assert "Do not repeat" not in feedback
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+def test_trouble_does_not_count_against_the_agent(tmp_path: Path, action: Action) -> None:
+    """One unusable plan is allowed here, and being attacked is not one."""
+
+    _, planner, _ = run_under_way(
+        tmp_path, action, trouble="attacked", then_a_bad_plan=True
+    )
+
+    assert len(planner.shown) == 3
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+def test_a_second_ambush_is_news_after_a_known_fight(
+    tmp_path: Path, action: Action
+) -> None:
+    environment, _, message = run_under_way(
+        tmp_path, action, trouble="a second ambush", already_fighting=True
+    )
+
+    assert "Zill got into a fight" in message
+    assert not environment.finished.is_set()
 
 
 @pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)

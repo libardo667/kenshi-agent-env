@@ -489,7 +489,7 @@ class RunCoordinator:
                     planner_observation = planner_observation.model_copy(
                         update={"planner_feedback": effective_feedback}
                     )
-                state_store.decide_from(planner_observation)
+                state_store.squad.told(planner_observation)
                 if self.reporter is not None:
                     self.reporter.planning_started(observation.step_index)
                 planner_source = "planner"
@@ -1012,6 +1012,13 @@ class RunCoordinator:
                     planner_feedback = None
                     if steps_completed >= max_steps:
                         stop_reason = "Maximum action count reached after plan completion."
+                    continue
+
+                if result.handed_back:
+                    # Nothing was wrong with the plan. Something happened that the
+                    # agent should weigh, and carrying on is one of its choices.
+                    planner_feedback = bounded_text(result.reason, 900)
+                    pending_reflex = result.reflex_decision
                     continue
 
                 consecutive_replans += 1
