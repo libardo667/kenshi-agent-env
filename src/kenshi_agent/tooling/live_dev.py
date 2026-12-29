@@ -32,6 +32,7 @@ from ..core.observation import Observation
 from ..core.operation import (
     ControlMode,
     HotkeyAction,
+    KeyAction,
 )
 from ..core.scenario import MANAGED_SAVE_NAME, ScenarioFixtureManifest
 from ..core.telemetry import (
@@ -1518,11 +1519,69 @@ async def _wait_for_paused_native_commands_terminal(
             continue
 
 
+def _quicksave_signature(save_roots: list[Path]) -> tuple[int, int, int]:
+    """Newest write, file count and total size across the quicksave folders."""
+
+    stats = [
+        entry.stat()
+        for root in save_roots
+        for entry in (root / "quicksave").rglob("*")
+        if entry.is_file()
+    ]
+    return (
+        max((item.st_mtime_ns for item in stats), default=0),
+        len(stats),
+        sum(item.st_size for item in stats),
+    )
+
+
+async def _quicksave(
+    controller: InputController,
+    save_roots: list[Path],
+    *,
+    timeout_seconds: float,
+    settle_seconds: float = 1.0,
+) -> None:
+    """Press Kenshi's quicksave key and wait for a finished save on disk."""
+
+    before = _quicksave_signature(save_roots)
+    await controller.execute_safety(KeyAction(key="f5", hold_seconds=0.15))
+    deadline = time.monotonic() + timeout_seconds
+    latest = before
+    unchanged_since = time.monotonic()
+    while time.monotonic() < deadline:
+        await asyncio.sleep(min(0.25, settle_seconds / 2))
+        current = _quicksave_signature(save_roots)
+        if current != latest:
+            latest = current
+            unchanged_since = time.monotonic()
+        elif latest[0] > before[0] and time.monotonic() - unchanged_since >= settle_seconds:
+            return
+    raise LaunchFailed(
+        "No finished quicksave appeared on disk, so Kenshi was left open and paused."
+    )
+
+
 async def _close(args: argparse.Namespace) -> int:
-    if os.name != "nt":
+    if not _windows_runtime():
         raise SystemExit("The live developer stop command must run with Windows Python.")
     config = load_config(_config_path(args))
     try:
+        if args.save:
+            state = await _recover_kenshi_safe_state(
+                config,
+                _controller(config),
+                _telemetry_read(config),
+                timeout_seconds=args.timeout,
+                process_names=_running_process_names,
+            )
+            if state == "loaded_paused":
+                await _quicksave(
+                    _controller(config),
+                    [_kenshi_save_root(), _kenshi_root() / "save"],
+                    timeout_seconds=args.timeout,
+                )
+                print("Quicksaved.")
         safe_state = await _close_kenshi_safely(
             config,
             _controller(config),

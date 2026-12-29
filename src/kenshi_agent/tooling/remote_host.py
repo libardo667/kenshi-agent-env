@@ -1,0 +1,559 @@
+"""The game computer's half of ``./dev remote``.
+
+``remote.py`` sends this file over SSH and runs it from standard input, so it
+works whatever version of the project is checked out there. That is also why it
+imports nothing from the package and stays compatible with Python 3.10, the
+system Python of the WSL release the live setup uses.
+
+It never infers a state it could not read. A failed Windows query is an error,
+not "Kenshi is closed".
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+SYSTEM32 = "/mnt/c/Windows/System32"
+POWERSHELL = f"{SYSTEM32}/WindowsPowerShell/v1.0/powershell.exe"
+DEPLOYED_REF = "refs/kae/deployed"
+INCOMING_REF = "refs/kae/incoming"
+AGENT_COMMAND = re.compile(r"kenshi_agent(?:\.tooling\.live_dev|\.cli)?\"?\s+run\b")
+FAILED = 4
+
+_WINDOWS_QUERY = (
+    "$ErrorActionPreference='Stop';"
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+    "$p=@(Get-CimInstance Win32_Process -Filter "
+    "\"Name='Kenshi_x64.exe' OR Name='python.exe'\" |"
+    " Select-Object ProcessId,Name,CommandLine);"
+    "ConvertTo-Json -Compress -InputObject ([pscustomobject]@{"
+    "local_app_data=[Environment]::GetFolderPath('LocalApplicationData');"
+    "processes=$p})"
+)
+
+
+class HostError(RuntimeError):
+    """A plain-language reason this computer could not do what was asked."""
+
+
+def say(message: str) -> None:
+    print(message, flush=True)
+
+
+class Host:
+    def __init__(self, request: dict[str, Any]) -> None:
+        self.repo = Path(request["repo"]).expanduser().resolve()
+        if not (self.repo / "dev").is_file():
+            raise HostError(f"There is no kenshi-agent-env checkout at {self.repo}.")
+        self.kenshi_dir = Path(request["kenshi_dir"])
+        self.powershell = str(request.get("powershell") or POWERSHELL)
+        self.state = self.repo / "runs" / ".remote"
+        self._windows: dict[str, Any] | None = None
+        os.environ["PATH"] = os.pathsep.join(
+            [
+                str(Path.home() / ".local" / "bin"),
+                os.environ.get("PATH", ""),
+                SYSTEM32,
+                str(Path(POWERSHELL).parent),
+            ]
+        )
+
+    # -- Windows ---------------------------------------------------------
+
+    def _query_windows(self) -> dict[str, Any] | None:
+        try:
+            result = subprocess.run(
+                [self.powershell, "-NoProfile", "-Command", _WINDOWS_QUERY],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=30,
+            )
+            if result.returncode != 0:
+                return None
+            payload = json.loads(result.stdout.decode("utf-8-sig"))
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            return None
+        if not isinstance(payload, dict) or not isinstance(payload.get("processes"), list):
+            return None
+        return payload
+
+    def windows(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Kenshi and Python processes on Windows, or an error; never a guess."""
+
+        if self._windows is not None and not refresh:
+            return self._windows
+        payload = self._query_windows()
+        if payload is None:
+            # An SSH session has no Windows bridge of its own. Borrow one from
+            # a WSL session that is still open.
+            sockets = sorted(
+                Path("/run/WSL").glob("*_interop"),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            )
+            for socket in sockets:
+                os.environ["WSL_INTEROP"] = str(socket)
+                payload = self._query_windows()
+                if payload is not None:
+                    break
+        if payload is None:
+            raise HostError(
+                "WSL is running but Windows did not answer from it. Open a WSL window "
+                "on the laptop, then try again."
+            )
+        self._windows = payload
+        if not os.environ.get("WSL_DISTRO_NAME"):
+            root = self._text("wslpath", "-w", "/")
+            parts = [part for part in root.split("\\") if part]
+            if len(parts) >= 2:
+                os.environ["WSL_DISTRO_NAME"] = parts[1]
+        return payload
+
+    def game_running(self) -> bool:
+        return any(
+            str(process.get("Name", "")).lower() == "kenshi_x64.exe"
+            for process in self.windows()["processes"]
+        )
+
+    def windows_agents(self) -> list[int]:
+        return [
+            int(process["ProcessId"])
+            for process in self.windows()["processes"]
+            if AGENT_COMMAND.search(str(process.get("CommandLine") or ""))
+        ]
+
+    def local_app_data(self) -> Path:
+        return Path(self._text("wslpath", self.windows()["local_app_data"]))
+
+    # -- Runs ------------------------------------------------------------
+
+    def wrappers(self) -> dict[int, str | None]:
+        """Live ``./dev run`` processes of this checkout, with their run IDs."""
+
+        found: dict[int, str | None] = {}
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                argv = (entry / "cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+                if Path(os.readlink(entry / "cwd")) != self.repo:
+                    continue
+            except OSError:
+                continue
+            # `python3 ./dev run ...`: the script is one of the first two words.
+            for index in range(min(2, len(argv) - 1)):
+                if Path(argv[index]).name == "dev" and argv[index + 1] == "run":
+                    # The last one wins, as it does in argparse.
+                    named = [
+                        argv[place + 1]
+                        for place, word in enumerate(argv[:-1])
+                        if word == "--run-id"
+                    ]
+                    found[int(entry.name)] = named[-1] if named else None
+        return found
+
+    def refuse_during_run(self) -> None:
+        wrappers = self.wrappers()
+        if wrappers or self.windows_agents():
+            name = next((run_id for run_id in wrappers.values() if run_id), "An agent run")
+            raise HostError(f"{name} is still going. Use './dev remote pause' first.")
+
+    def latest_run(self) -> str | None:
+        logs = sorted(self.state.glob("*.log"), key=lambda path: path.stat().st_mtime)
+        return logs[-1].stem if logs else None
+
+    # -- Game state ------------------------------------------------------
+
+    def _read_telemetry(self) -> dict[str, Any] | None:
+        path = self.local_app_data() / "KenshiAgent" / "telemetry.latest.json"
+        try:
+            payload = json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    def game(self) -> dict[str, Any]:
+        """What the game is doing, judged by whether the mod is still writing.
+
+        Comparing two samples avoids trusting that two clocks agree.
+        """
+
+        if not self.game_running():
+            return {"state": "closed"}
+        first = self._read_telemetry()
+        deadline = time.monotonic() + 4.0
+        latest = first
+        while time.monotonic() < deadline:
+            time.sleep(0.25)
+            latest = self._read_telemetry() or latest
+            if first is None:
+                first = latest
+            elif latest and latest.get("sequence") != first.get("sequence"):
+                break
+        else:
+            return {"state": "silent"}
+        assert latest is not None
+        world = latest.get("game") or {}
+        if not world.get("loaded"):
+            return {"state": "no_world"}
+        return {
+            "state": "paused" if world.get("paused") is True else "playing",
+            "location": world.get("location_name"),
+            "money": world.get("money"),
+            "squad": [
+                {"name": member.get("name"), "conscious": member.get("conscious")}
+                for member in latest.get("roster") or []
+            ],
+        }
+
+    # -- Code and mod ----------------------------------------------------
+
+    def _text(self, *command: str) -> str:
+        result = subprocess.run(
+            command, cwd=self.repo, stdin=subprocess.DEVNULL, capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            raise HostError(f"{command[0]} failed: {result.stderr.strip()}")
+        return result.stdout.strip()
+
+    def git(self, *arguments: str) -> str:
+        return self._text("git", *arguments)
+
+    def step(self, label: str, *command: str) -> None:
+        say(f"==> {label}")
+        result = subprocess.run(command, cwd=self.repo, stdin=subprocess.DEVNULL)
+        if result.returncode != 0:
+            raise HostError(f"{label} failed with exit code {result.returncode}.")
+
+    def powershell_script(self, label: str, script: str, *arguments: str) -> None:
+        self.step(
+            label,
+            self.powershell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            self._text("wslpath", "-w", str(self.repo / "scripts" / script)),
+            *arguments,
+        )
+
+    @property
+    def mod_directory(self) -> Path:
+        return self.kenshi_dir / "mods" / "KenshiAgentTelemetry"
+
+    def _installed_mod_hash(self) -> str | None:
+        try:
+            dll = (self.mod_directory / "KenshiAgentTelemetry.dll").read_bytes()
+        except OSError:
+            return None
+        return hashlib.sha256(dll).hexdigest()
+
+    def _record(self, name: str) -> dict[str, Any]:
+        try:
+            payload = json.loads((self.state / f"{name}.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    def _write_record(self, name: str, payload: dict[str, Any]) -> None:
+        self.state.mkdir(parents=True, exist_ok=True)
+        temporary = self.state / f"{name}.json.tmp"
+        temporary.write_text(json.dumps(payload), encoding="utf-8")
+        temporary.replace(self.state / f"{name}.json")
+
+    def _native_tree(self, revision: str) -> str:
+        return self.git("rev-parse", f"{revision}:native")
+
+    def _dependencies(self, revision: str) -> dict[str, str]:
+        return {
+            name: self.git("rev-parse", f"{revision}:{name}")
+            for name in ("pyproject.toml", "uv.lock")
+        }
+
+    def mod_matches(self, revision: str) -> bool:
+        record = self._record("mod")
+        return bool(record) and record == {
+            "dll": self._installed_mod_hash(),
+            "source": self._native_tree(revision),
+        }
+
+    def refuse_to_lose_work(self, target: str) -> None:
+        """Allow replacing local files only where the new commit already holds them."""
+
+        if subprocess.run(
+            ["git", "diff", "--cached", "--quiet"], cwd=self.repo
+        ).returncode != 0:
+            raise HostError("The laptop checkout has staged changes. Commit them there first.")
+        entries = subprocess.run(
+            ["git", "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        paths = [entry[3:] for entry in entries.split("\0") if entry]
+        different = []
+        for path in paths:
+            local = self.repo / path
+            wanted = subprocess.run(
+                ["git", "rev-parse", "--verify", "--quiet", f"{target}:{path}"],
+                cwd=self.repo,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            if local.is_symlink():
+                current = "symlink"
+            elif local.is_file():
+                current = self.git("hash-object", "--", path)
+            else:
+                current = ""
+            if current != wanted:
+                different.append(path)
+        if different:
+            shown = "\n  ".join(different[:10])
+            more = f"\n  and {len(different) - 10} more" if len(different) > 10 else ""
+            raise HostError(
+                "The laptop has work this commit does not contain, so nothing was changed:"
+                f"\n  {shown}{more}"
+            )
+        holders = self.git("for-each-ref", "--contains", "HEAD", "--format=%(refname)")
+        if not holders:
+            raise HostError(
+                "The laptop has commits that are on no branch. Put them on a branch there first."
+            )
+
+
+def status(host: Host, request: dict[str, Any]) -> int:
+    del request
+    wrappers = host.wrappers()
+    run_id = next(iter(wrappers.values()), None)
+    print(
+        json.dumps(
+            {
+                "commit": host.git("log", "-1", "--format=%h %s"),
+                "local_changes": len(
+                    host.git("status", "--porcelain", "--untracked-files=all").splitlines()
+                ),
+                "mod_matches": host.mod_matches("HEAD"),
+                "agent_running": bool(wrappers or host.windows_agents()),
+                "run_id": run_id,
+                "latest_run": host.latest_run(),
+                "game": host.game(),
+            }
+        )
+    )
+    return 0
+
+
+def locate(host: Host, request: dict[str, Any]) -> int:
+    del request
+    print(json.dumps({"repo": str(host.repo)}))
+    return 0
+
+
+def install(host: Host, request: dict[str, Any]) -> int:
+    target = host.git("rev-parse", "--verify", f"{INCOMING_REF}^{{commit}}")
+    if target != request["commit"]:
+        raise HostError("The commit that arrived is not the one that was sent. Try again.")
+    host.refuse_during_run()
+    host.refuse_to_lose_work(target)
+    build_mod = not host.mod_matches(target)
+    if build_mod and host.game_running() and not request["close_game"]:
+        raise HostError(
+            "This commit needs a new build of the mod, and Kenshi has the old one open. "
+            "Nothing was changed. Add --close-game to quicksave and close it first."
+        )
+    dependencies = host._record("dependencies") or host._dependencies("HEAD")
+    # Recorded before the checkout moves, so a failure later is still visible.
+    host._write_record("dependencies", dependencies)
+
+    host.git("checkout", "--quiet", "--force", "--detach", target)
+    host.git("update-ref", DEPLOYED_REF, target)
+    say(f"==> Code is at {host.git('log', '-1', '--format=%h %s')}")
+
+    wanted = host._dependencies(target)
+    if dependencies != wanted:
+        host.step(
+            "Update Python packages in WSL",
+            "uv", "sync", "--frozen", "--extra", "dev", "--extra", "evogen",
+        )
+        host.powershell_script(
+            "Update Python packages on Windows", "bootstrap_live_windows.ps1", "-WithOpenAI"
+        )
+        host._write_record("dependencies", wanted)
+
+    if not build_mod:
+        say("==> The installed mod already matches this code")
+        return 0
+    if host.game_running():
+        host.step("Quicksave and close Kenshi", "./dev", "stop", "--save", "--timeout", "30")
+        host.windows(refresh=True)
+        if host.game_running():
+            raise HostError("Kenshi is still open, so the mod was not replaced.")
+    built = host.local_app_data() / "KenshiAgent/build/native/bin/KenshiAgentTelemetry.dll"
+    host.powershell_script("Build and test the mod", "build_native.ps1")
+    host.powershell_script(
+        "Collect the mod files", "stage_native.ps1", "-BuiltDll", host._text(
+            "wslpath", "-w", str(built)
+        )
+    )
+    host.mod_directory.mkdir(parents=True, exist_ok=True)
+    for staged in sorted((host.repo / "staging" / "KenshiAgentTelemetry").iterdir()):
+        shutil.copyfile(staged, host.mod_directory / staged.name)
+    host.step(
+        "Check the installed mod against its source",
+        "uv", "run", "--frozen", "--no-sync", "python", "scripts/check_native_provenance.py",
+        "--built", str(built),
+        "--installed", str(host.mod_directory / "KenshiAgentTelemetry.dll"),
+    )
+    host._write_record(
+        "mod", {"dll": host._installed_mod_hash(), "source": host._native_tree(target)}
+    )
+    return 0
+
+
+def start(host: Host, request: dict[str, Any]) -> int:
+    run_id = request["run_id"]
+    host.refuse_during_run()
+    if not host.mod_matches("HEAD"):
+        raise HostError(
+            "The mod installed in Kenshi was not built from the laptop's current code. "
+            "Run './dev remote deploy' first."
+        )
+    host.state.mkdir(parents=True, exist_ok=True)
+    log = host.state / f"{run_id}.log"
+    if log.exists() or (host.repo / "runs" / run_id).exists():
+        raise HostError(f"There is already a run called {run_id}.")
+    exit_file = host.state / f"{run_id}.exit"
+    with log.open("wb") as output:
+        subprocess.Popen(
+            [
+                "sh", "-c", '"$@"; echo $? > "$0"', str(exit_file),
+                "python3", "./dev", "run", *request["arguments"],
+            ],
+            cwd=host.repo,
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        if exit_file.exists():
+            say(log.read_text("utf-8", "replace").rstrip())
+            raise HostError(f"The run ended straight away (exit {exit_file.read_text().strip()}).")
+        time.sleep(0.1)
+    say(f"Started {run_id} from {host.git('log', '-1', '--format=%h %s')}.")
+    return 0
+
+
+def follow(host: Host, request: dict[str, Any]) -> int:
+    """Copy a run's console output from a byte offset until the run is over."""
+
+    run_id = request["run_id"]
+    log = host.state / f"{run_id}.log"
+    if not log.is_file():
+        raise HostError(f"There is no remote run called {run_id}.")
+    exit_file = host.state / f"{run_id}.exit"
+    with log.open("rb") as source:
+        source.seek(request["offset"])
+        absent = 0
+        while True:
+            # Sampled before reading: output written before the exit is not lost.
+            # The exit record lands just after the process goes, so allow for that.
+            absent = 0 if run_id in host.wrappers().values() else absent + 1
+            over = exit_file.exists() or absent > 4
+            while chunk := source.read(65536):
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
+            if over:
+                break
+            if os.getppid() == 1:  # the SSH session is gone
+                return FAILED
+            time.sleep(0.5)
+    return 0
+
+
+def outcome(host: Host, request: dict[str, Any]) -> int:
+    run_id = request["run_id"] or host.latest_run()
+    code = None
+    if run_id is not None:
+        try:
+            code = int((host.state / f"{run_id}.exit").read_text())
+        except (OSError, ValueError):
+            code = None
+    print(json.dumps({"run_id": run_id, "exit": code}))
+    return 0
+
+
+def pause(host: Host, request: dict[str, Any]) -> int:
+    wrappers = host.wrappers()
+    if wrappers:
+        for pid in wrappers:
+            os.kill(pid, signal.SIGTERM)
+        say("Stopping the agent and pausing Kenshi...")
+        deadline = time.monotonic() + request["timeout"]
+        while host.wrappers():
+            if time.monotonic() > deadline:
+                raise HostError(
+                    "The agent has not stopped. Press F12 on the laptop to stop it there."
+                )
+            time.sleep(0.2)
+        host.windows(refresh=True)
+    if agents := host.windows_agents():
+        raise HostError(
+            f"An agent is running directly on Windows (process {agents[0]}), outside "
+            "./dev. Press F12 on the laptop to stop it."
+        )
+    game = host.game()
+    if game["state"] == "playing" and not wrappers:
+        host.step("Pause Kenshi", "./dev", "recover")
+        game = host.game()
+    if game["state"] == "closed":
+        say("No agent is running, and Kenshi is closed.")
+    elif game["state"] == "paused":
+        say("No agent is running, and Kenshi is paused.")
+    elif game["state"] == "no_world":
+        say("No agent is running, and Kenshi is open with no world loaded.")
+    elif game["state"] == "silent":
+        raise HostError(
+            "No agent is running, but Kenshi is open and the mod has stopped reporting, "
+            "so I can't confirm it is paused."
+        )
+    else:
+        raise HostError("The agent stopped but Kenshi is still playing. Pause it on the laptop.")
+    return 0
+
+
+VERBS = {
+    "status": status,
+    "locate": locate,
+    "install": install,
+    "start": start,
+    "follow": follow,
+    "outcome": outcome,
+    "pause": pause,
+}
+
+
+def main(argv: list[str]) -> int:
+    request = json.loads(argv[0])
+    try:
+        return VERBS[request["verb"]](Host(request), request)
+    except HostError as exc:
+        print(str(exc), file=sys.stderr)
+        return FAILED
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

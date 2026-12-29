@@ -550,7 +550,7 @@
   "schema_version": 1,
   "source_inventory": {
     "event_type_count": 90,
-    "fingerprint": "6789a26b15ed73bdef9149c97486684926017c68005df68d947a0067a0085df1",
+    "fingerprint": "dbd97a5bcfa6a52f3ff15d6952f9563ce3e6bd6805ef24c944d901a9a141015a",
     "open_string_sinks": [
       {
         "expression": "event_type",
@@ -665,6 +665,18 @@
         "owner": "_emit_affordance_menu",
         "sink_kind": "reviewed_non_event.write",
         "source_file": "kenshi_agent/tooling/live_dev.py"
+      },
+      {
+        "expression": "chunk",
+        "owner": "_follow",
+        "sink_kind": "reviewed_non_event.write",
+        "source_file": "kenshi_agent/tooling/remote.py"
+      },
+      {
+        "expression": "chunk",
+        "owner": "follow",
+        "sink_kind": "reviewed_non_event.write",
+        "source_file": "kenshi_agent/tooling/remote_host.py"
       },
       {
         "expression": "data",

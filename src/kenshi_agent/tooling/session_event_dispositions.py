@@ -210,6 +210,18 @@ APPROVED_OPEN_SINKS: tuple[OpenSink, ...] = (
         "json.dumps(payload, separators=(',', ':')) + '\\n'",
     ),
     OpenSink(
+        "kenshi_agent/tooling/remote.py",
+        "_follow",
+        "reviewed_non_event.write",
+        "chunk",
+    ),
+    OpenSink(
+        "kenshi_agent/tooling/remote_host.py",
+        "follow",
+        "reviewed_non_event.write",
+        "chunk",
+    ),
+    OpenSink(
         "kenshi_agent/tooling/trajectory_export.py",
         "_write_bytes",
         "reviewed_non_event.write",

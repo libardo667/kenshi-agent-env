@@ -1,0 +1,13 @@
+# For `./dev remote`, when Kenshi runs on another computer.
+# Copy this to remote.local.toml in the repository root. Git ignores that file.
+
+# How SSH reaches WSL on the computer with Kenshi: user@address or an SSH alias.
+host = "you@127.0.0.1"
+# Leave out to use the port from your SSH configuration.
+port = 2222
+
+# The project checkout on that computer.
+repo = "~/kenshi-agent-env"
+
+# Only needed when Kenshi is not in Steam's default folder.
+# kenshi_dir = "/mnt/d/SteamLibrary/steamapps/common/Kenshi"

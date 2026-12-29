@@ -148,6 +148,7 @@ def test_live_dev_exposes_only_the_approved_top_level_commands() -> None:
         "generation-manifest",
         "capability-manifest",
         "trajectory-export",
+        "remote",
     }
 
 
@@ -2848,3 +2849,98 @@ def test_game_executable_override_must_be_an_exact_exe(
 
     with pytest.raises(FileNotFoundError, match="exact .exe"):
         _game_executable()
+
+
+class SavingController(LaunchController):
+    """Kenshi writing a quicksave over several moments after the key press."""
+
+    def __init__(self, folder: Path, chunks: int) -> None:
+        super().__init__()
+        self.folder = folder
+        self.chunks = chunks
+        self.finished = False
+
+    async def execute_safety(self, action: PrimitiveInputAction) -> ActionReceipt:
+        import asyncio
+
+        async def write() -> None:
+            for index in range(self.chunks):
+                await asyncio.sleep(0.03)
+                (self.folder / f"part-{index}").write_text("x" * (index + 1))
+            self.finished = True
+
+        self.writer = asyncio.create_task(write())
+        return await super().execute_safety(action)
+
+
+def test_quicksave_waits_for_the_whole_save(tmp_path: Path) -> None:
+    import asyncio
+
+    folder = tmp_path / "quicksave"
+    folder.mkdir()
+    (folder / "quick.save").write_text("old")
+
+    async def scenario() -> None:
+        controller = SavingController(folder, chunks=5)
+        await live_dev._quicksave(
+            controller, [tmp_path], timeout_seconds=5.0, settle_seconds=0.1
+        )
+        assert controller.finished
+        assert [getattr(action, "key", None) for action in controller.safety_actions] == ["f5"]
+
+    asyncio.run(scenario())
+
+
+def test_quicksave_refuses_when_no_new_save_appears(tmp_path: Path) -> None:
+    import asyncio
+
+    folder = tmp_path / "quicksave"
+    folder.mkdir()
+    (folder / "quick.save").write_text("old")
+
+    with pytest.raises(LaunchFailed, match="left open and paused"):
+        asyncio.run(
+            live_dev._quicksave(
+                LaunchController(), [tmp_path], timeout_seconds=0.4, settle_seconds=0.1
+            )
+        )
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_stop_with_save_only_closes_after_the_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, saved: bool
+) -> None:
+    import argparse
+    import asyncio
+
+    order: list[str] = []
+
+    async def recover(*_args, **_kwargs):
+        order.append("pause")
+        return "loaded_paused"
+
+    async def quicksave(*_args, **_kwargs) -> None:
+        order.append("save")
+        if not saved:
+            raise LaunchFailed("no save")
+
+    async def close(*_args, **_kwargs):
+        order.append("close")
+        return "loaded_paused"
+
+    monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
+    monkeypatch.setattr(live_dev, "load_config", lambda _path: _native_launch_config(tmp_path))
+    monkeypatch.setattr(live_dev, "_controller", lambda _config: LaunchController())
+    monkeypatch.setattr(live_dev, "_telemetry_read", lambda _config: None)
+    monkeypatch.setattr(live_dev, "_kenshi_save_root", lambda: tmp_path)
+    monkeypatch.setattr(live_dev, "_kenshi_root", lambda: tmp_path)
+    monkeypatch.setattr(live_dev, "_recover_kenshi_safe_state", recover)
+    monkeypatch.setattr(live_dev, "_quicksave", quicksave)
+    monkeypatch.setattr(live_dev, "_close_kenshi_safely", close)
+
+    result = asyncio.run(
+        live_dev._close(argparse.Namespace(config=None, timeout=1.0, save=True))
+    )
+
+    assert order == (["pause", "save", "close"] if saved else ["pause", "save"])
+    assert (result == 0) is saved

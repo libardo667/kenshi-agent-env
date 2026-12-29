@@ -137,6 +137,78 @@ def _add_display_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_run_options(parser: argparse.ArgumentParser) -> None:
+    """Every option of one agent run, shared by ``run`` and ``remote start``."""
+
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Maximum seconds for each bounded startup wait.",
+    )
+    _add_start_source(parser)
+    _add_agent_options(parser)
+    _add_display_option(parser)
+
+
+def _add_remote_command(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    *,
+    formatter_class: _FormatterFactory,
+) -> None:
+    remote = commands.add_parser(
+        "remote",
+        help="Deploy to, start, watch and pause Kenshi on another computer.",
+        description=(
+            "Work here while Kenshi and its agent run on another computer over SSH. "
+            "Set it up by copying config/remote.example.toml to remote.local.toml."
+        ),
+        formatter_class=formatter_class,
+    )
+    actions = remote.add_subparsers(dest="remote_action", required=True, metavar="ACTION")
+    status = actions.add_parser(
+        "status",
+        help="Show the connection, game, agent, code and mod.",
+        formatter_class=formatter_class,
+    )
+    status.add_argument("--json", action="store_true", help="Print the state as one JSON object.")
+    deploy = actions.add_parser(
+        "deploy",
+        help="Send one commit and rebuild the mod if its source changed.",
+        formatter_class=formatter_class,
+    )
+    deploy.add_argument("revision", nargs="?", default="HEAD", help="Commit to send.")
+    deploy.add_argument(
+        "--close-game",
+        action="store_true",
+        help="If the mod must be rebuilt while Kenshi is open, quicksave and close it.",
+    )
+    start = actions.add_parser(
+        "start",
+        help="Start an agent run there. It continues without this connection.",
+        description="Start one agent run. Takes the same options as './dev run'.",
+        formatter_class=formatter_class,
+    )
+    _add_run_options(start)
+    watch = actions.add_parser(
+        "watch",
+        help="Follow a run as it happens, reconnecting if the link drops.",
+        formatter_class=formatter_class,
+    )
+    watch.add_argument("run_id", nargs="?", help="Run to follow; the latest when omitted.")
+    pause = actions.add_parser(
+        "pause",
+        help="Stop the agent and confirm that Kenshi is paused.",
+        formatter_class=formatter_class,
+    )
+    pause.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Maximum seconds to wait for the agent to stop.",
+    )
+
+
 def _scenario_capture_parser(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     *,
@@ -282,15 +354,7 @@ def build_parser(
         ),
         formatter_class=formatter,
     )
-    run.add_argument(
-        "--timeout",
-        type=float,
-        default=60.0,
-        help="Maximum seconds for each bounded startup wait.",
-    )
-    _add_start_source(run)
-    _add_agent_options(run)
-    _add_display_option(run)
+    _add_run_options(run)
     run.set_defaults(resume_launcher=False, preflight_only=False)
 
     commands.add_parser(
@@ -392,6 +456,11 @@ def build_parser(
         type=float,
         default=15.0,
         help="Maximum seconds for safe pause and close confirmation.",
+    )
+    stop.add_argument(
+        "--save",
+        action="store_true",
+        help="Quicksave first, and stay open unless a new save reaches the disk.",
     )
 
     scenario = commands.add_parser(
@@ -551,6 +620,8 @@ def build_parser(
         "--output", type=Path, required=True,
         help="New output bundle directory; publication is atomic and never overwrites.",
     )
+
+    _add_remote_command(commands, formatter_class=formatter)
 
     return parser
 
