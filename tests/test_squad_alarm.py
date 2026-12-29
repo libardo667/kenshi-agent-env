@@ -8,17 +8,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from kenshi_agent.config import PlanningConfig
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import (
     ControlMode,
-    PerformCharacterOrderAction,
     RespondToImmediateThreatAction,
 )
 from kenshi_agent.core.telemetry import CharacterState, GameState, TelemetrySnapshot, Vec3
 from kenshi_agent.core.world import WorldStateRevision
 from kenshi_agent.execution.handlers import movement
-from kenshi_agent.squad_alarm import SquadWatch, order_starts_a_fight
+from kenshi_agent.squad_alarm import SquadWatch
 
 START = datetime(2026, 12, 29, tzinfo=UTC)
 
@@ -164,30 +162,22 @@ def test_what_happened_after_the_agent_looked_is_still_news() -> None:
     assert squad.watch.news is None
 
 
-def test_the_fight_somebody_was_sent_into_is_not_news() -> None:
-    squad = Squad()
-    squad.watch.fight_was_ordered(["Zill"])
-    squad.live(20)
-    squad.fighting = {"Zill"}
-    squad.live(1)
-    squad.fighting = {"Zill", "Ruka"}
-    squad.live(1)
-    assert squad.watch.news is None
-    # Only that one: the next fight was not asked for.
-    squad.fighting = set()
-    squad.live(20)
-    squad.fighting = {"Zill"}
-    squad.live(1)
-    assert squad.watch.news == "Zill got into a fight"
-
-
 def test_an_answered_fight_is_not_news_but_somebody_knocked_out_in_it_is() -> None:
     squad = Squad()
     squad.fighting, squad.unconscious = {"Zill"}, {"Ruka"}
     squad.live(1)
     assert squad.watch.news == "Zill got into a fight and Ruka lost consciousness"
-    squad.watch.fight_was_answered()
+    squad.watch.fight_was_answered("Zill")
     assert squad.watch.news == "Ruka lost consciousness"
+
+
+def test_answering_one_fight_does_not_answer_another_far_away() -> None:
+    squad = Squad()
+    squad.at["Ruka"] = 5000.0
+    squad.fighting = {"Zill", "Ruka"}
+    squad.live(1)
+    squad.watch.fight_was_answered("Zill")
+    assert squad.watch.news == "Ruka got into a fight"
 
 
 def test_a_stale_snapshot_is_not_believed() -> None:
@@ -195,21 +185,6 @@ def test_a_stale_snapshot_is_not_believed() -> None:
     squad.stale, squad.fighting = True, {"Zill"}
     squad.live(5)
     assert squad.watch.news is None
-
-
-@pytest.mark.parametrize(
-    ("order", "fight"),
-    [
-        ("melee_attack", True),
-        ("unprovoked_focused_melee_attack", True),
-        ("stealth_knockout", True),
-        ("player_talk_to", False),
-        ("loot_target", False),
-        ("first_aid_order", False),
-    ],
-)
-def test_which_orders_start_a_fight(order: str, fight: bool) -> None:
-    assert order_starts_a_fight(order) is fight
 
 
 def run_handler(
@@ -241,27 +216,6 @@ def run_handler(
     bound = SimpleNamespace(operation=action)
     asyncio.run(handler.execute(bound, context))  # type: ignore[attr-defined]
     return squad, seen
-
-
-@pytest.mark.parametrize(
-    ("order", "news"),
-    [
-        ("melee_attack", "Ruka lost consciousness"),
-        ("loot_target", "Zill got into a fight and Ruka lost consciousness"),
-    ],
-)
-def test_attacking_somebody_is_the_order_that_expects_a_fight(
-    monkeypatch: pytest.MonkeyPatch, order: str, news: str
-) -> None:
-    async def operation(*_args: object, **_options: object) -> None: ...
-
-    squad, options = run_handler(
-        monkeypatch,
-        movement.NativeMovementHandler(operation, PlanningConfig()),  # type: ignore[arg-type]
-        PerformCharacterOrderAction(target_id="bandit", order=order),
-    )
-    assert squad.watch.news == news
-    assert options.get("heed_squad_alarm", True) is True
 
 
 def test_responding_to_a_threat_is_not_interrupted_by_that_threat(

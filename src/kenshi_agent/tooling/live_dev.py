@@ -825,6 +825,7 @@ async def _dispatch_native_startup_command(
 
     title_identity = snapshot.identity_session_id
     unreadable_since: float | None = None
+    unreadable: TelemetryReadError | None = None
     saw_acceptance = False
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -838,24 +839,16 @@ async def _dispatch_native_startup_command(
         try:
             current = reader.read()
         except TelemetryReadError as exc:
-            if not _another_world_is_loaded(reader, title_identity):
-                unreadable_since = None
-            elif unreadable_since is None:
-                unreadable_since = time.monotonic()
+            unreadable = exc
+            if unreadable_since is None:
+                if _another_world_is_loaded(reader, title_identity):
+                    unreadable_since = time.monotonic()
             elif time.monotonic() - unreadable_since >= _UNREADABLE_WORLD_SECONDS:
-                await _ensure_native_launch_pause(
-                    config,
-                    reader,
-                    controller,
-                    timeout=timeout,
-                    health_check=health_check,
-                )
-                raise LaunchFailed(
-                    f"The world loaded and is paused, but its state is unreadable: {exc}"
-                ) from exc
+                break
             await asyncio.sleep(0.1)
             continue
         unreadable_since = None
+        unreadable = None
         if current.stale:
             await asyncio.sleep(0.1)
             continue
@@ -899,6 +892,23 @@ async def _dispatch_native_startup_command(
             )
             return current_snapshot
         await asyncio.sleep(0.1)
+    if _another_world_is_loaded(reader, title_identity):
+        # Nobody will be watching this world, so it must not keep running.
+        await _ensure_native_launch_pause(
+            config,
+            reader,
+            controller,
+            timeout=timeout,
+            health_check=health_check,
+        )
+        raise LaunchFailed(
+            "The world loaded and is paused, but "
+            + (
+                f"its state is unreadable: {unreadable}"
+                if unreadable is not None
+                else "the mod never reported a squad in it."
+            )
+        )
     acceptance = " after native acceptance" if saw_acceptance else ""
     raise TimeoutError(
         f"Timed out waiting for {command} to produce a loaded player squad"

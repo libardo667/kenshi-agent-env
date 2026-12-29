@@ -405,13 +405,12 @@ def test_a_pause_during_a_run_needs_only_the_clock(tmp_path: Path) -> None:
 
         mod.paused = False
         mod.publish()
-        started = datetime.now(UTC)
-        receipt = await mechanics._pause_receipt(
-            PauseAction(paused=True), started, safety=False
+        ordinary = await mechanics.pause(
+            PauseAction(paused=True), command=command, token=None
         )
         answering.cancel()
         assert mod.paused is True
-        assert receipt.executed is True
+        assert ordinary.receipt.executed is True
 
     asyncio.run(scenario())
 

@@ -298,6 +298,13 @@ class KenshiRuntimeMechanics:
     async def pause(
         self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
     ) -> Transition:
+        typed = cast(PauseAction, action)
+        if typed.paused and self._surface.can_pause_without_input():
+            # Stopping the clock sends nothing to the desktop, so there is no
+            # input boundary to cross and only the clock has to be readable.
+            return await self._surface.run_control_pause(
+                typed, command=command, receipt=self._execute_runtime_pause
+            )
         return await self._surface.run_exact(
             action, command=command, token=token, receipt=self._execute_runtime_pause
         )

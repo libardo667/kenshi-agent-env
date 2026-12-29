@@ -10,7 +10,6 @@ and the agent may well decide to carry on.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from math import hypot
@@ -24,18 +23,6 @@ FIGHT_OVER_AFTER_SECONDS = 10.0
 SAME_FIGHT_UNITS = 200.0
 """About twenty metres: somebody joining in this near is not a second fight."""
 
-ORDERED_FIGHT_SECONDS = 60.0
-"""How long somebody sent to attack may take to get there."""
-
-_VIOLENT_ORDER_WORDS = ("attack", "knockout", "kill", "kidnap", "arrest", "shoot")
-
-
-def order_starts_a_fight(order: str) -> bool:
-    """Whether a fight is what this character order asks for."""
-
-    return any(word in order for word in _VIOLENT_ORDER_WORDS)
-
-
 @dataclass(slots=True)
 class _Member:
     alive: bool | None
@@ -48,6 +35,7 @@ class _Member:
 @dataclass(frozen=True, slots=True)
 class _News:
     sequence: int
+    member_id: str
     name: str
     what: str
 
@@ -68,7 +56,6 @@ class SquadWatch:
 
     def __init__(self) -> None:
         self._members: dict[str, _Member] = {}
-        self._ordered_to_fight: dict[str, float] = {}
         self._news: list[_News] = []
         self._played = 0.0
         self._last: tuple[datetime, bool] | None = None
@@ -112,9 +99,9 @@ class SquadWatch:
             if member.in_combat is True:
                 seen.fought_at = self._played
         if member.alive is False and seen.alive is True:
-            self._news.append(_News(sequence, member.name, "died"))
+            self._news.append(_News(sequence, member.id, member.name, "died"))
         elif member.conscious is False and seen.conscious is True:
-            self._news.append(_News(sequence, member.name, "lost consciousness"))
+            self._news.append(_News(sequence, member.id, member.name, "lost consciousness"))
         if member.alive is not None:
             seen.alive = member.alive
         if member.conscious is not None:
@@ -124,10 +111,9 @@ class SquadWatch:
         if member.in_combat is True:
             if (
                 not self._fighting(seen)
-                and self._played > self._ordered_to_fight.pop(member.id, -1.0)
                 and not any(_near(seen, other) for other in known_fights)
             ):
-                self._news.append(_News(sequence, member.name, _FIGHT))
+                self._news.append(_News(sequence, member.id, member.name, _FIGHT))
             seen.fought_at = self._played
 
     def _fighting(self, member: _Member) -> bool:
@@ -143,19 +129,25 @@ class SquadWatch:
         if telemetry is not None:
             self._news = [item for item in self._news if item.sequence > telemetry.sequence]
 
-    def fight_was_ordered(self, member_ids: Iterable[str]) -> None:
-        """These people were sent to attack somebody, so their fight is no news."""
+    def fight_was_answered(self, actor_id: str) -> None:
+        """This person's response to their fight has run, whoever joined them.
 
-        for member_id in member_ids:
-            self._ordered_to_fight[member_id] = self._played + ORDERED_FIGHT_SECONDS
+        A fight somewhere else is still news.
+        """
 
-    def fight_was_answered(self) -> None:
-        """The agent's response to the fight has run, whoever was drawn in."""
-
-        self._news = [item for item in self._news if item.what != _FIGHT]
+        actor = self._members.get(actor_id)
+        if actor is None:
+            return
+        self._news = [
+            item
+            for item in self._news
+            if item.what != _FIGHT or not _near(self._members[item.member_id], actor)
+        ]
 
 
 def _near(one: _Member, other: _Member) -> bool:
+    if one is other:
+        return True
     if one.x is None or one.z is None or other.x is None or other.z is None:
         return False
     return hypot(one.x - other.x, one.z - other.z) <= SAME_FIGHT_UNITS

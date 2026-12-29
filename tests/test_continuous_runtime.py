@@ -1322,6 +1322,9 @@ def test_trouble_under_way_pauses_and_asks_the_agent_at_once(
     feedback = planner.shown[1].planner_feedback
     assert feedback is not None and news in feedback
     assert "Do not repeat" not in feedback
+    assert [item.disposition for item in planner.shown[1].recent_plan_outcomes] == [
+        "handed_back"
+    ]
 
 
 @pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)

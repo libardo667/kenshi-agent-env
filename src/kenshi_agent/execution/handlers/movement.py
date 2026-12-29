@@ -57,7 +57,6 @@ from ...options import (
     StatefulNativeMovementOption,
     StatefulThreatResponseOption,
 )
-from ...squad_alarm import order_starts_a_fight
 from ..monitor_types import (
     MonitoredOperation,
     MonitoredOperationResult,
@@ -235,14 +234,6 @@ class NativeMovementHandler:
         if observation is None:
             raise RuntimeError("No current observation is available for movement.")
         action = cast(NativeMovementAction, bound.operation)
-        if (
-            isinstance(action, PerformCharacterOrderAction)
-            and order_starts_a_fight(action.order)
-            and observation.telemetry is not None
-        ):
-            context.world.squad.fight_was_ordered(
-                observation.telemetry.selected_character_ids
-            )
         option = StatefulNativeMovementOption(
             option_id=(
                 f"native-movement-{context.scope.plan_id}-"
@@ -298,7 +289,7 @@ class ThreatResponseHandler:
                 finalize=option.finish,
             )
         finally:
-            context.world.squad.fight_was_answered()
+            context.world.squad.fight_was_answered(action.actor_id)
 
     async def cancel(
         self,

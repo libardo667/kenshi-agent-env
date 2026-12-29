@@ -532,6 +532,9 @@ class KenshiControlSurface:
             return None
         return None if result.stale else result.snapshot.game.paused
 
+    def can_pause_without_input(self) -> bool:
+        return self._port.execute_actions and self.native_time_control_available()
+
     def native_time_control_available(self) -> bool:
         """Whether the plug-in can be asked to control the clock right now.
 

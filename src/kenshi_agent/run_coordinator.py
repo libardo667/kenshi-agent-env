@@ -950,6 +950,8 @@ class RunCoordinator:
                         if result.terminated
                         else PlanDisposition.COMPLETED
                         if result.completed
+                        else PlanDisposition.HANDED_BACK
+                        if result.handed_back
                         else PlanDisposition.FAILED
                     ),
                     reason=result.reason,

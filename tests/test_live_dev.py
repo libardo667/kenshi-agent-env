@@ -629,11 +629,14 @@ def test_interrupted_recovery_pauses_even_when_the_snapshot_cannot_be_read(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(
+    "patience", [pytest.param(0.2, id="soon"), pytest.param(60.0, id="out of time")]
+)
 def test_a_launch_pauses_a_world_it_cannot_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, patience: float
 ) -> None:
     async def scenario() -> None:
-        monkeypatch.setattr(live_dev, "_UNREADABLE_WORLD_SECONDS", 0.2)
+        monkeypatch.setattr(live_dev, "_UNREADABLE_WORLD_SECONDS", patience)
         mod = UnreadableSnapshotMod(tmp_path, at_title=True)
         answering = asyncio.create_task(mod.answer())
         with pytest.raises(LaunchFailed, match="is paused, but its state is unreadable"):
@@ -642,7 +645,7 @@ def test_a_launch_pauses_a_world_it_cannot_read(
                 TelemetryReader(mod.telemetry_path, retries=1),
                 LaunchController(),
                 command="continue_game",
-                timeout=3.0,
+                timeout=1.0,
             )
         answering.cancel()
 
