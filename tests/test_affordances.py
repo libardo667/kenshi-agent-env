@@ -29,6 +29,7 @@ from kenshi_agent.core.telemetry import (
     KnownMapDestination,
     NearbyEntity,
     NormalizedPointerBounds,
+    PlatoonState,
     ResourceOutputItem,
     TelemetrySnapshot,
     UIState,
@@ -64,6 +65,9 @@ def _observation(
     stale: bool = False,
     active_shop_trader_count: int = 0,
     money: int | None = None,
+    platoons: list[PlatoonState] | None = None,
+    platoons_complete: bool = False,
+    active_platoon_id: str | None = None,
 ) -> Observation:
     effective_ui = ui or UIState()
     effective_ui = effective_ui.model_copy(
@@ -99,6 +103,9 @@ def _observation(
             ),
             ui=effective_ui,
             roster=roster or [],
+            platoons=platoons or [],
+            platoons_complete=platoons_complete,
+            active_platoon_id=active_platoon_id,
             primary_character_id=primary_character_id,
             selected_character_ids=selected_character_ids or [],
             nearby_entities=nearby or [],
@@ -110,7 +117,7 @@ def _observation(
     )
 
 
-def test_character_adapter_exposes_one_runtime_chosen_squad_reunion() -> None:
+def test_character_adapter_exposes_every_separated_squad_reunion() -> None:
     bark = CharacterState(
         id="entity-bark",
         name="Bark",
@@ -154,13 +161,21 @@ def test_character_adapter_exposes_one_runtime_chosen_squad_reunion() -> None:
         if offer.operation_kind == "regroup_with_squad_member"
     ]
 
-    assert len(offers) == 1
-    assert offers[0].semantic == "reunite_squad"
-    assert offers[0].target is not None
-    assert offers[0].target.target_id == plant.id
-    assert offers[0].operation_arguments == {
+    assert len(offers) == 2
+    assert {offer.semantic for offer in offers} == {"reunite_squad"}
+    by_target = {
+        offer.target.target_id: offer
+        for offer in offers
+        if offer.target is not None
+    }
+    assert set(by_target) == {plant.id, ruka.id}
+    assert by_target[plant.id].operation_arguments == {
         "actor_id": bark.id,
         "target_id": plant.id,
+    }
+    assert by_target[ruka.id].operation_arguments == {
+        "actor_id": bark.id,
+        "target_id": ruka.id,
     }
 
 
@@ -408,12 +423,10 @@ def test_group_selection_can_issue_broadcast_orders_and_still_narrow() -> None:
     operation_kinds = {offer.operation_kind for offer in offers}
 
     # Narrowing the selection stays available; it is no longer the only thing a
-    # group can do. Productive mining is the sole authored natural-resource
-    # verb: the lower-level indefinite job remains routable but cannot lure the
-    # planner into generic waits. Two are selected, capacity is one, and only
-    # Bark is an accepted operator.
+    # group can do. Both standing background mining (`perform_context_action`)
+    # and single-cycle monitored mining (`produce_resource_output`) are offered.
     assert "select_squad_member_exact" in operation_kinds
-    assert "perform_context_action" not in operation_kinds
+    assert "perform_context_action" in operation_kinds
     assert "produce_resource_output" in operation_kinds
     resource_descriptions = "\n".join(
         offer.description
@@ -469,7 +482,8 @@ def test_resource_offer_descriptions_bound_complete_long_operator_sets() -> None
     ]
 
     assert {offer.operation_kind for offer in resource_offers} == {
-        "produce_resource_output"
+        "perform_context_action",
+        "produce_resource_output",
     }
     assert all(len(offer.description) <= 500 for offer in resource_offers)
     assert all("2/2 operator slots occupied" in offer.description for offer in resource_offers)
@@ -526,8 +540,7 @@ def test_resource_offer_produces_one_more_than_exact_observed_output() -> None:
         "target_id": resource.id,
         "minimum_output_quantity": 2,
     }
-    assert "Travel/path to 'Copper Resource' at 1x" in offers[0].description
-    assert "only after exact operator admission" in offers[0].description
+    assert "Travel/path to 'Copper Resource' and work until" in offers[0].description
     assert "reaches 2, one more than the observed 1" in offers[0].description
     bound = bind_affordance(selection_for(offers[0]), observation)
     assert bound.operation.minimum_output_quantity == 2
@@ -896,14 +909,14 @@ def test_runtime_wait_offer_exposes_live_safe_bounds() -> None:
     assert len(waits) == 1
     assert len(waits[0].parameters) == 1
     assert waits[0].parameters[0].minimum == 0
-    assert waits[0].parameters[0].maximum == 8
+    assert waits[0].parameters[0].maximum == 60
     assert len(speeds) == 1
-    assert speeds[0].semantic == "restore_normal_speed"
+    assert speeds[0].semantic == "set_playback_speed"
     assert len(speeds[0].parameters) == 1
     assert speeds[0].parameters[0].minimum == 1
-    assert speeds[0].parameters[0].maximum == 1
-    assert "operation" in speeds[0].description
-    assert "stationary/local gate" in speeds[0].description
+    assert speeds[0].parameters[0].maximum == 3
+    assert "3x" in speeds[0].description
+    assert "5x" in speeds[0].description
 
 
 def test_reviewed_first_aid_context_order_uses_the_generic_native_route() -> None:
@@ -1363,3 +1376,150 @@ def test_open_window_ui_controls_are_projected_and_authorable_when_enabled() -> 
     assert bound_checkbox.operation.widget_name == "0,000,000,0D5,3E1,230_CheckBox"
     assert bound_checkbox.operation.window_name == "Pay Bounty"
 
+
+
+def test_squad_platoon_and_multiselection_affordances_cover_reunion_and_multi_squad_cases() -> None:
+    caps = [
+        "control.select_squad_member",
+        "control.add_squad_member_to_selection",
+        "control.remove_squad_member_from_selection",
+        "control.select_platoon",
+        "control.assign_character_to_platoon",
+        "control.split_character_to_new_platoon",
+        "identity.stable_handles",
+        "roster.basic",
+        "selection.complete",
+        "platoons.membership",
+        "platoons.active",
+    ]
+    zill = CharacterState(id="char-zill", name="Zill", platoon_id="platoon-0", alive=True)
+    slowline = CharacterState(
+        id="char-slowline", name="Slowline", platoon_id="platoon-0", alive=True
+    )
+    ruka = CharacterState(id="char-ruka", name="Ruka", platoon_id="platoon-1", alive=True)
+    platoons_two = [
+        PlatoonState(id="platoon-0", name="Nameless_0", member_ids=["char-zill", "char-slowline"]),
+        PlatoonState(id="platoon-1", name="Nameless_1", member_ids=["char-ruka"]),
+    ]
+
+    obs = _observation(
+        capabilities=caps,
+        roster=[zill, slowline, ruka],
+        platoons=platoons_two,
+        platoons_complete=True,
+        active_platoon_id="platoon-0",
+        primary_character_id="char-zill",
+        selected_character_ids=["char-zill"],
+    )
+    offers = offered_affordances(obs)
+    by_sem_target = {
+        (offer.semantic, offer.target.target_id if offer.target else None): offer
+        for offer in offers
+    }
+
+    assert ("add_to_selection", "char-slowline") in by_sem_target
+    assert ("add_to_selection", "char-ruka") in by_sem_target
+    assert ("add_to_selection", "char-zill") not in by_sem_target
+    assert not [offer for offer in offers if offer.semantic == "remove_from_selection"]
+
+    # Active platoon-0 only has Zill selected (Slowline unselected), so both platoons offer select.
+    assert ("select_platoon", "platoon-0") in by_sem_target
+    assert ("select_platoon", "platoon-1") in by_sem_target
+
+    # Two platoons -> zero-parameter direct reassignment for all three living members.
+    ruka_assign = by_sem_target[("assign_to_platoon", "char-ruka")]
+    assert ruka_assign.parameters == ()
+    bound_assign = bind_affordance(selection_for(ruka_assign), obs)
+    assert bound_assign.operation.kind == "assign_character_to_platoon"
+    assert bound_assign.operation.target_id == "char-ruka"
+    assert bound_assign.operation.destination_platoon_id == "platoon-0"
+
+    # Split is offered for multi-member platoon-0, withheld for solo Ruka in platoon-1.
+    assert ("split_to_new_platoon", "char-zill") in by_sem_target
+    assert ("split_to_new_platoon", "char-slowline") in by_sem_target
+    assert ("split_to_new_platoon", "char-ruka") not in by_sem_target
+    bound_split = bind_affordance(
+        selection_for(by_sem_target[("split_to_new_platoon", "char-slowline")]),
+        obs,
+    )
+    assert bound_split.operation.kind == "split_character_to_new_platoon"
+    assert bound_split.operation.target_id == "char-slowline"
+
+    bound_add = bind_affordance(
+        selection_for(by_sem_target[("add_to_selection", "char-ruka")]),
+        obs,
+    )
+    assert bound_add.operation.kind == "add_squad_member_to_selection"
+    assert bound_add.operation.target_id == "char-ruka"
+
+    bound_platoon = bind_affordance(
+        selection_for(by_sem_target[("select_platoon", "platoon-0")]),
+        obs,
+    )
+    assert bound_platoon.operation.kind == "select_platoon"
+    assert bound_platoon.operation.target_id == "platoon-0"
+
+    # Once all living members of active platoon-0 are selected, select_platoon is withheld for it
+    # and remove_from_selection becomes available for both selected members.
+    multi_obs = _observation(
+        capabilities=caps,
+        roster=[zill, slowline, ruka],
+        platoons=platoons_two,
+        platoons_complete=True,
+        active_platoon_id="platoon-0",
+        primary_character_id="char-zill",
+        selected_character_ids=["char-zill", "char-slowline"],
+    )
+    multi_offers = {
+        (offer.semantic, offer.target.target_id if offer.target else None): offer
+        for offer in offered_affordances(multi_obs)
+    }
+    assert ("select_platoon", "platoon-0") not in multi_offers
+    assert ("select_platoon", "platoon-1") in multi_offers
+    assert ("remove_from_selection", "char-zill") in multi_offers
+    assert ("remove_from_selection", "char-slowline") in multi_offers
+    bound_remove = bind_affordance(
+        selection_for(multi_offers[("remove_from_selection", "char-zill")]),
+        multi_obs,
+    )
+    assert bound_remove.operation.kind == "remove_squad_member_from_selection"
+    assert bound_remove.operation.target_id == "char-zill"
+
+    # Three platoons -> ENUM parameter destination_platoon_id without (semantic, target_id) clashes.
+    kang = CharacterState(id="char-kang", name="Kang", platoon_id="platoon-2", alive=True)
+    three_obs = _observation(
+        capabilities=caps,
+        roster=[zill, slowline, ruka, kang],
+        platoons=[
+            *platoons_two,
+            PlatoonState(id="platoon-2", name="Nameless_2", member_ids=["char-kang"]),
+        ],
+        platoons_complete=True,
+        active_platoon_id="platoon-0",
+        primary_character_id="char-zill",
+        selected_character_ids=["char-zill"],
+    )
+    three_offers = offered_affordances(three_obs)
+    zill_assign_offers = [
+        offer
+        for offer in three_offers
+        if offer.semantic == "assign_to_platoon"
+        and offer.target is not None
+        and offer.target.target_id == "char-zill"
+    ]
+    assert len(zill_assign_offers) == 1
+    assert len(zill_assign_offers[0].parameters) == 1
+    param = zill_assign_offers[0].parameters[0]
+    assert param.name == "destination_platoon_id"
+    assert param.choices == ("platoon-1", "platoon-2")
+    bound_three = bind_affordance(
+        selection_for(zill_assign_offers[0], destination_platoon_id="platoon-2"),
+        three_obs,
+    )
+    assert bound_three.operation.kind == "assign_character_to_platoon"
+    assert bound_three.operation.destination_platoon_id == "platoon-2"
+    with pytest.raises(ValueError, match="must be one of"):
+        bind_affordance(
+            selection_for(zill_assign_offers[0], destination_platoon_id="platoon-0"),
+            three_obs,
+        )

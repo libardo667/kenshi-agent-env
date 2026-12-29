@@ -134,6 +134,30 @@
             "category": "action"
         },
         {
+            "name": "control.add_squad_member_to_selection",
+            "category": "action"
+        },
+        {
+            "name": "control.remove_squad_member_from_selection",
+            "category": "action"
+        },
+        {
+            "name": "control.select_platoon",
+            "category": "action"
+        },
+        {
+            "name": "control.assign_character_to_platoon",
+            "category": "action"
+        },
+        {
+            "name": "control.split_character_to_new_platoon",
+            "category": "action"
+        },
+        {
+            "name": "control.clear_character_jobs",
+            "category": "action"
+        },
+        {
             "name": "control.regroup_with_squad_member",
             "category": "action"
         },
@@ -203,6 +227,10 @@
         },
         {
             "name": "control.perform_character_order",
+            "category": "action"
+        },
+        {
+            "name": "control.perform_object_order",
             "category": "action"
         },
         {

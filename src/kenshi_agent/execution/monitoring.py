@@ -17,10 +17,14 @@ from ..core.planning import (
     PlanEnvelope,
     PlanStep,
 )
-from ..core.transport import CommandDispatchContext
+from ..core.transport import (
+    ActionReceipt,
+    CommandDispatchContext,
+    Transition,
+)
 from ..future_planning import FuturePlanningPolicy, FuturePlanningSession
 from ..input_boundary import ExecutionToken
-from ..options import OptionStatus
+from ..options import OptionLifecycleError, OptionStatus
 from ..planning import PlanningClock
 from ..world_state import WorldStateStore
 from .monitor_types import (
@@ -233,6 +237,17 @@ class OperationMonitor:
                 await option.cancel(
                     "The monitored option exceeded its step timeout before terminal success."
                 )
+            if not option_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(option_task), timeout=1.0)
+                except TimeoutError:
+                    option_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await option_task
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    pass
             if finalize is not None:
                 await finalize()
 
@@ -263,11 +278,39 @@ class OperationMonitor:
                         "option_status": terminal.status.value,
                     },
                 )
-            transition = (
-                option.transition.model_copy(deep=True)
-                if option.transition is not None
-                else option.result()
-            )
+            if option.transition is not None:
+                transition = option.transition.model_copy(deep=True)
+            else:
+                try:
+                    transition = option.result()
+                except OptionLifecycleError:
+                    if terminal.status is OptionStatus.SUCCEEDED:
+                        raise
+                    transition = Transition(
+                        receipt=ActionReceipt(
+                            action=scope.step.action,
+                            control_mode=latest.control_mode,
+                            command_id=command.command_id,
+                            started_after_revision=command.based_on_revision,
+                            completed_at_revision=latest.world_revision,
+                            accepted=False,
+                            executed=False,
+                            dry_run=False,
+                            message=reason,
+                        ),
+                        observation=latest,
+                    )
+            if latest is not None:
+                effective_latest = (
+                    transition.observation
+                    if transition.observation.world_revision.is_later_than(
+                        latest.world_revision
+                    )
+                    else latest
+                )
+                transition = transition.model_copy(
+                    update={"observation": effective_latest}
+                )
             # Two answers, from two different pieces of evidence. The monitor's
             # is known exactly; the order's is read from the last observation
             # and carries the sequence it was read at.

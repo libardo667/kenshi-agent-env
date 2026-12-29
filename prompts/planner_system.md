@@ -114,7 +114,19 @@ safest play style.
   current choice.
 - Do not add envelope, graph, patch, precondition, risk, retry, completion, or
   timing fields; runtime code derives them.
-- Do not request direct unpause or wait as mechanical plumbing.
+- Do not add `resume_game` or `wait` around offers that already advance world
+  time; when intentionally letting world time pass (such as coma recovery,
+  healing, or restocking) with no active order, use `resume_game` if paused,
+  `set_playback_speed` (`1` for `1x`, `2` for `3x`, `3` for `5x`) as desired,
+  and `wait` once running—not `observe`. Active playback speed persists across
+  subsequent movement and work orders until changed.
+- On a natural resource, `operate` assigns a standing background mining job
+  that keeps running after operator admission (useful for background miners in
+  another squad/selection; clearable via `clear_character_jobs`), whereas
+  `produce_resource_output` runs one monitored +1 output cycle and releases the
+  job on completion.
+- A carried character remains `conscious=false` until their carrier puts them
+  down (`put_down_object`), even after vital limbs heal above zero.
 - Do not infer exact mechanics, factions, inventory ownership, prices, or map
   facts from one visual event.
 - Select a terminal run-ending affordance only for an explicit bounded

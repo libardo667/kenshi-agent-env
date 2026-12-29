@@ -255,8 +255,8 @@
                 // and mining already rely on. Kenshi holding the exact ordered
                 // task against the exact ordered person is the only evidence
                 // that the order took; nothing else here can say so.
-                if (HasExactContextGoal(
-                        walker,
+                if (AnySelectedHasExactContextGoal(
+                        selectedHandles,
                         g_activeNativeCommand.expectedTask,
                         current->getHandle()))
                 {
@@ -288,10 +288,54 @@
                         "target_lifetime_changed");
                     return;
                 }
-                if (HasExactContextGoal(
-                        walker,
+                if (AnySelectedHasExactContextGoal(
+                        selectedHandles,
                         g_activeNativeCommand.expectedTask,
                         current->getHandle()))
+                {
+                    FinishActiveNativeCommand(
+                        "completed",
+                        "context_task_started");
+                    return;
+                }
+            }
+            else if (g_activeNativeCommand.targetKind ==
+                     NATIVE_TARGET_WORLD_OBJECT)
+            {
+                RootObject* target =
+                    g_activeNativeCommand.targetHandle.getRootObject();
+                const bool instantGroundConsumptionOrder =
+                    g_activeNativeCommand.expectedTask == PICKUP ||
+                    g_activeNativeCommand.expectedTask == EAT_FOOD_ON_GROUND;
+                if (target == NULL || !target->isValid())
+                {
+                    if (instantGroundConsumptionOrder &&
+                        !(ou != NULL && ou->isPaused()))
+                    {
+                        FinishActiveNativeCommand(
+                            "completed",
+                            "context_task_started");
+                        return;
+                    }
+                    FinishActiveNativeCommand(
+                        "cancelled",
+                        "target_lifetime_changed");
+                    return;
+                }
+                if (StableEntityId(target->getHandle()) !=
+                    g_activeNativeCommand.targetId)
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled",
+                        "target_lifetime_changed");
+                    return;
+                }
+                const bool allowQueuedOrder = !(ou != NULL && ou->isPaused());
+                if (AnySelectedHasAdoptedObjectOrder(
+                        selectedHandles,
+                        g_activeNativeCommand.expectedTask,
+                        target->getHandle(),
+                        allowQueuedOrder))
                 {
                     FinishActiveNativeCommand(
                         "completed",
@@ -539,7 +583,7 @@
                 // agent to look at pathing for a problem that was never there.
                 FinishActiveNativeCommand(
                     "cancelled",
-                    HoldsNoOrderAtAll(walker)
+                    AllSelectedHoldNoOrderAtAll(selectedHandles)
                         ? "order_not_retained"
                         : "movement_stalled");
             }
@@ -658,12 +702,6 @@
                         g_activeNativeCommand.mapInteriorOrderIssued);
                 if (decision == KenshiAgentTelemetry::MAP_TRAVEL_COMPLETE)
                 {
-                    if (ou != NULL && !ou->isPaused())
-                    {
-                        // Long travel is one controller-owned option. Return
-                        // the newly usable town state deliberately to planning.
-                        ou->togglePause(true);
-                    }
                     FinishActiveNativeCommand(
                         "completed",
                         "map_destination_reached");
@@ -805,12 +843,6 @@
             }
             if (arrived)
             {
-                if (g_activeNativeCommand.isSquadRegroup &&
-                    ou != NULL &&
-                    !ou->isPaused())
-                {
-                    ou->togglePause(true);
-                }
                 FinishActiveNativeCommand(
                     "completed",
                     g_activeNativeCommand.isBuildingExit

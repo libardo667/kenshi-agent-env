@@ -18,9 +18,9 @@ on pixels   0  (covered, but fragile)
 WORLD
   ok  enter     Return to the world with no modal window in the way.  [native: close_active_interface]
   ok  navigate  Travel by observed identity, discovered destination, or bounded bearing.  [native: move_to_character / travel_to_map_destination / move_in_direction]
-  ok  interact  Issue an exact task Kenshi advertises on a person or world object.  [native: perform_character_order / perform_context_action]
+  ok  interact  Issue an exact task Kenshi advertises on a person or world object.  [native: perform_character_order / perform_object_order / perform_context_action]
   ok  interact  Pause, resume, or select a playback speed.  [native: pause / set_speed]
-  ok  interact  Select one exact squad member.  [native: select_squad_member_exact]
+  ok  interact  Select one or more squad members, select a whole platoon, or merge/split platoons.  [native: select_squad_member_exact / add_squad_member_to_selection / remove_squad_member_from_selection / select_platoon / assign_character_to_platoon / split_character_to_new_platoon / clear_character_jobs]
   ok  exit      The world is the base state; there is nothing to exit to.  [native: -]
 
 DIALOGUE

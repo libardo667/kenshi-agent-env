@@ -237,6 +237,7 @@ class MockOperationPort:
     move_to_character = _record
     perform_context_action = _record
     perform_character_order = _record
+    perform_object_order = _record
     produce_resource_output = _record
     regroup_with_squad_member = _record
     respond_to_immediate_threat = _record
@@ -247,6 +248,12 @@ class MockOperationPort:
     confirm_character_editor = _record
     select_dialogue_option = _record
     select_squad_member_exact = _record
+    add_squad_member_to_selection = _record
+    remove_squad_member_from_selection = _record
+    select_platoon = _record
+    assign_character_to_platoon = _record
+    split_character_to_new_platoon = _record
+    clear_character_jobs = _record
     shift_into_body = _record
     survey_local_resources = _record
     travel_to_map_destination = _record

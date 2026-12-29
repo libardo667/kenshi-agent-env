@@ -31,6 +31,7 @@ from kenshi_agent.core.operation import (
     OpenTradeWindowAction,
     PerformCharacterOrderAction,
     PerformContextAction,
+    PerformObjectOrderAction,
 )
 from kenshi_agent.core.telemetry import (
     NATIVE_COMMANDS_NAMING_AN_ACTION,
@@ -38,6 +39,7 @@ from kenshi_agent.core.telemetry import (
     AdvertisedTaskSource,
     CharacterState,
     ContextActionKind,
+    DiscoveredObject,
     Disposition,
     GameState,
     NativeCommandAcknowledgement,
@@ -54,6 +56,7 @@ from kenshi_agent.execution.handlers.kenshi_surface import KenshiControlSurface
 from kenshi_agent.native_commands import (
     NATIVE_CHARACTER_ORDER_WIRE_COMMAND,
     NATIVE_CONTEXT_ACTION_WIRE_COMMAND,
+    NATIVE_OBJECT_ORDER_WIRE_COMMAND,
     NATIVE_TRADE_WINDOW_WIRE_COMMAND,
 )
 from kenshi_agent.operation_definitions import wire_fields_for
@@ -72,6 +75,7 @@ def _snapshot() -> TelemetrySnapshot:
         identity_session_id="dispatchable-session",
         capabilities=[
             "control.perform_character_order",
+            "control.perform_object_order",
             "game.pause",
             "identity.stable_handles",
             "nearby.characters",
@@ -114,6 +118,22 @@ def _snapshot() -> TelemetrySnapshot:
                 position=Vec3(x=1.0, y=0.0, z=2.0),
                 default_task="operate_machinery",
                 context_actions=[ContextActionKind("operate")],
+            )
+        ],
+        discovered_objects=[
+            DiscoveredObject(
+                id="entity-bed",
+                name="Camp Bed",
+                category="BUILDING",
+                distance=6.0,
+                advertised_tasks=[
+                    AdvertisedTask(
+                        value=49,
+                        name="USE_BED_ORDER",
+                        source=AdvertisedTaskSource.MENU,
+                    )
+                ],
+                advertised_tasks_probed=True,
             )
         ],
     )
@@ -190,6 +210,11 @@ def _request(wire_command: str, *, target_id: str, context_action: str | None):
             target_id=target_id,
             context_action=ContextActionKind(context_action or "operate"),
         )
+    elif wire_command == NATIVE_OBJECT_ORDER_WIRE_COMMAND:
+        action = PerformObjectOrderAction(
+            target_id=target_id,
+            order=context_action or "use_bed_order",
+        )
     else:
         action = PerformCharacterOrderAction(
             target_id=target_id, order=context_action or ORDER
@@ -241,6 +266,8 @@ def test_every_command_that_must_name_an_action_can_form_one(wire_command: str) 
 
     if wire_command == NATIVE_CONTEXT_ACTION_WIRE_COMMAND:
         target_id, context_action = "entity-copper", "operate"
+    elif wire_command == NATIVE_OBJECT_ORDER_WIRE_COMMAND:
+        target_id, context_action = "entity-bed", "use_bed_order"
     else:
         target_id, context_action = SUBJECT, ORDER
 

@@ -364,7 +364,13 @@ class NearbyEntity(StrictModel):
         that arrives in telemetry is the one that goes back out as a command.
         """
 
-        return tuple(sorted(task.name.lower() for task in self.advertised_tasks))
+        return tuple(
+            sorted(
+                lowered
+                for task in self.advertised_tasks
+                if _is_wire_order_name(lowered := task.name.lower())
+            )
+        )
 
     def order_evidence(self, order: str) -> frozenset[AdvertisedTaskSource]:
         """Which probes vouched for one order on this person.
@@ -565,6 +571,24 @@ class DiscoveredObject(StrictModel):
     advertised_tasks: list[AdvertisedTask] = Field(default_factory=list, max_length=64)
     advertised_tasks_probed: bool = True
 
+    def orderable_task_names(self) -> tuple[str, ...]:
+        """Lowercased wire-ready task names Kenshi currently advertises on this object."""
+
+        return tuple(
+            sorted(
+                lowered
+                for task in self.advertised_tasks
+                if _is_wire_order_name(lowered := task.name.lower())
+            )
+        )
+
+    def order_evidence(self, order: str) -> frozenset[AdvertisedTaskSource]:
+        """Which probes vouched for one order on this object."""
+
+        return frozenset(
+            task.source for task in self.advertised_tasks if task.name.lower() == order
+        )
+
 
 class ResourceOutputItem(StrictModel):
     """One exact item stack in a natural resource's engine-owned output slot."""
@@ -572,6 +596,17 @@ class ResourceOutputItem(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     quantity: int = Field(ge=0)
     item_type: int
+
+
+def _is_wire_order_name(value: str) -> bool:
+    """Whether a lowercased advertised task name satisfies wire snake_case."""
+
+    return (
+        bool(value)
+        and len(value) <= 80
+        and "a" <= value[0] <= "z"
+        and all(("a" <= ch <= "z") or ("0" <= ch <= "9") or ch == "_" for ch in value)
+    )
 
 
 class WorldTarget(StrictModel):
@@ -612,6 +647,24 @@ class WorldTarget(StrictModel):
     # False means this target was outside the per-snapshot probe budget, so an
     # empty `advertised_tasks` says nothing about what it affords.
     advertised_tasks_probed: bool = False
+
+    def orderable_task_names(self) -> tuple[str, ...]:
+        """Lowercased wire-ready task names Kenshi currently advertises on this target."""
+
+        return tuple(
+            sorted(
+                lowered
+                for task in self.advertised_tasks
+                if _is_wire_order_name(lowered := task.name.lower())
+            )
+        )
+
+    def order_evidence(self, order: str) -> frozenset[AdvertisedTaskSource]:
+        """Which probes vouched for one order on this target."""
+
+        return frozenset(
+            task.source for task in self.advertised_tasks if task.name.lower() == order
+        )
 
     @model_validator(mode="after")
     def validate_resource_operator_state(self) -> WorldTarget:
@@ -1167,16 +1220,22 @@ basis with nobody to receive the operation.
 # target's advertised actions".
 NATIVE_TRANSFER_WIRE_COMMAND = "transfer_item"
 NATIVE_TRADE_WINDOW_WIRE_COMMAND = "open_trade_window"
+NATIVE_ASSIGN_PLATOON_WIRE_COMMAND = "assign_character_to_platoon"
 
 # Commands addressed by two parties rather than one.
 NATIVE_COMMANDS_NAMING_TWO_PARTIES: frozenset[str] = frozenset(
-    {NATIVE_TRANSFER_WIRE_COMMAND, NATIVE_TRADE_WINDOW_WIRE_COMMAND}
+    {
+        NATIVE_TRANSFER_WIRE_COMMAND,
+        NATIVE_TRADE_WINDOW_WIRE_COMMAND,
+        NATIVE_ASSIGN_PLATOON_WIRE_COMMAND,
+    }
 )
 
 NATIVE_COMMANDS_NAMING_AN_ACTION: frozenset[str] = frozenset(
     {
         "perform_context_action",
         "perform_character_order",
+        "perform_object_order",
         # Kenshi's own TradeWindowType - money_trading, looting, auto - rides in
         # the action field, so a pairing always says which kind it is.
         "open_trade_window",
@@ -1188,11 +1247,19 @@ NATIVE_COMMANDS_NAMING_A_TARGET: frozenset[str] = frozenset(
         "approach_confirmed_vendor",
         "move_to_character",
         "select_squad_member",
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "assign_character_to_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs",
         "regroup_with_squad_member",
         "travel_to_map_destination",
         "perform_context_action",
         # Names the exact person the order is issued against.
         "perform_character_order",
+        # Names the exact world object the order is issued against.
+        "perform_object_order",
         # Kenshi's TradeWindowType rides in the action field.
         "open_trade_window",
         "produce_resource_output",
@@ -1260,9 +1327,15 @@ def require_consistent_wire_shape(
         if not destination_id:
             raise ValueError(f"a {command} {subject} requires a destination")
         if destination_id == target_id:
+            if command == NATIVE_ASSIGN_PLATOON_WIRE_COMMAND:
+                raise ValueError(
+                    f"a {command} {subject} must name distinct character and platoon IDs"
+                )
             raise ValueError(f"a {command} {subject} must name two different inventories")
         if command == NATIVE_TRANSFER_WIRE_COMMAND and not section_name:
             raise ValueError(f"a {command} {subject} requires a source section")
+        if command != NATIVE_TRANSFER_WIRE_COMMAND and section_name:
+            raise ValueError(f"only a transfer {subject} may name a section")
     elif destination_id or section_name:
         raise ValueError(f"only a transfer {subject} may name a destination or a section")
     if command == "load_game":
@@ -1308,6 +1381,12 @@ NativeWireCommand = Literal[
     "approach_confirmed_vendor",
     "move_to_character",
     "select_squad_member",
+    "add_squad_member_to_selection",
+    "remove_squad_member_from_selection",
+    "select_platoon",
+    "assign_character_to_platoon",
+    "split_character_to_new_platoon",
+    "clear_character_jobs",
     # Diagnostic probe only; no operation definition maps to it. See
     # game_sources/research/body_shift/.
     "shift_body_platoon",
@@ -1318,6 +1397,7 @@ NativeWireCommand = Literal[
     "exit_current_building",
     "perform_context_action",
     "perform_character_order",
+    "perform_object_order",
     "produce_resource_output",
     # One transfer between two open inventories, whatever owns them. Native
     # inventory-model movement and the project's explicit shop-pricing rule make
@@ -1547,7 +1627,7 @@ class TelemetrySnapshot(StrictModel):
     # over the world rather than a complete inventory of it.
     discovered_objects: list[DiscoveredObject] = Field(
         default_factory=list,
-        max_length=64,
+        max_length=128,
     )
     # Whether discovery saw the categories out, or filled its budget. Each
     # category scan is bounded, and one that hit its limit has stopped looking

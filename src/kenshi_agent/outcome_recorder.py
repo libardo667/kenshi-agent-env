@@ -351,12 +351,60 @@ class OutcomeRecorder:
             telemetry_changes=telemetry_changes,
             movement_distance=movement_distance,
         )
+        ack_status = (
+            receipt.native_acknowledgement.status.value
+            if receipt.native_acknowledgement is not None
+            else None
+        )
+        operation_failed = bool(
+            receipt.error_type is not None
+            or not receipt.accepted
+            or ack_status in {"rejected", "cancelled"}
+        )
         contract = definition_for(receipt.action)
         controller_verified = bool(
-            contract is not None
+            not operation_failed
+            and contract is not None
             and contract.controller_verified
             and assessment is ActionOutcomeAssessment.CHANGED
         )
+        if operation_failed:
+            if semantic_status in {None, "accepted"}:
+                lower_msg = (receipt.message or "").lower()
+                if (
+                    receipt.error_type == "OptionTimeout"
+                    or "timed out" in lower_msg
+                    or "timeout" in lower_msg
+                ):
+                    semantic_status = "timed_out"
+                elif receipt.error_type in {
+                    "OptionInterrupted",
+                    "OperationInterrupted",
+                }:
+                    semantic_status = "interrupted"
+                elif ack_status in {"rejected", "cancelled"}:
+                    semantic_status = ack_status
+                else:
+                    semantic_status = "failed"
+            if assessment is not ActionOutcomeAssessment.NOT_EXECUTED:
+                failure_detail = (
+                    receipt.message.strip()
+                    or (
+                        receipt.native_acknowledgement.reason
+                        if receipt.native_acknowledgement is not None
+                        else ""
+                    )
+                    or (receipt.error_type or "operation_failed")
+                )
+                prefix = (
+                    f"The operation did not reach terminal success ({failure_detail}). "
+                )
+                if not feedback.startswith(
+                    "The operation did not reach terminal success"
+                ):
+                    feedback = prefix + feedback
+        if len(feedback) > 1000:
+            feedback = feedback[:997] + "..."
         outcome = ActionOutcome(
             outcome_id=self._ledger.next_action_outcome_id(),
             run_id=self._run_id,
@@ -596,6 +644,21 @@ class OutcomeRecorder:
             sorted(before.selected_character_ids),
             sorted(after.selected_character_ids),
         )
+        changed(
+            "active platoon",
+            before.active_platoon_id,
+            after.active_platoon_id,
+        )
+        if [(p.id, tuple(p.member_ids)) for p in before.platoons] != [
+            (p.id, tuple(p.member_ids)) for p in after.platoons
+        ]:
+            changes.append(
+                TelemetryChange(
+                    f"platoon count: {len(before.platoons)} -> {len(after.platoons)}"
+                    if len(before.platoons) != len(after.platoons)
+                    else "platoon membership changed"
+                )
+            )
         if [c.id for c in before.roster] != [c.id for c in after.roster]:
             changes.append(
                 TelemetryChange(f"roster size: {len(before.roster)} -> {len(after.roster)}")
@@ -654,10 +717,17 @@ class OutcomeRecorder:
         roster_after = {c.id: c for c in after.roster}
         selected_id = selected_after.id if selected_after is not None else None
         for member_id in sorted(roster_before.keys() & roster_after.keys()):
-            if member_id == selected_id:
-                continue
             member_before = roster_before[member_id]
             member_after = roster_after[member_id]
+            if member_before.platoon_id != member_after.platoon_id:
+                changes.append(
+                    TelemetryChange(
+                        f"{member_after.name} platoon: "
+                        f"{member_before.platoon_id!r} -> {member_after.platoon_id!r}"
+                    )
+                )
+            if member_id == selected_id:
+                continue
             if member_before.indoors != member_after.indoors:
                 changes.append(
                     TelemetryChange(

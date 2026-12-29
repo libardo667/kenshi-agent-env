@@ -13,7 +13,10 @@ from .core.observation import Observation
 from .core.operation import (
     Action,
     ActivateUIControlAction,
+    AddSquadMemberToSelectionAction,
     ApproachDialogueTargetAction,
+    AssignCharacterToPlatoonAction,
+    ClearCharacterJobsAction,
     CloseActiveInterfaceAction,
     ConfirmCharacterEditorAction,
     ConsultAdvisorAction,
@@ -25,15 +28,19 @@ from .core.operation import (
     PauseAction,
     PerformCharacterOrderAction,
     PerformContextAction,
+    PerformObjectOrderAction,
     ProduceResourceOutputAction,
     ReadFieldbookAction,
     RecallMemoryAction,
     RegroupWithSquadMemberAction,
+    RemoveSquadMemberFromSelectionAction,
     RespondToImmediateThreatAction,
     SelectDialogueOptionAction,
+    SelectPlatoonAction,
     SelectSquadMemberExactAction,
     SetSpeedAction,
     ShiftIntoBodyAction,
+    SplitCharacterToNewPlatoonAction,
     StopAction,
     SurveyLocalResourcesAction,
     ThreatResponseStrategy,
@@ -43,9 +50,12 @@ from .core.operation import (
 )
 from .core.telemetry import (
     TRADE_WINDOW_AUTHORING_DISTANCE,
+    CharacterState,
     ContextActionKind,
+    DiscoveredObject,
     Disposition,
     NearbyEntity,
+    TelemetrySnapshot,
     WorldTarget,
     dialogue_targets,
     inventory_owner_distance_from_primary,
@@ -404,6 +414,26 @@ def bind_approach_dialogue_target(
     )
 
 
+def _immobile_selected_members(telemetry: TelemetrySnapshot) -> list[CharacterState]:
+    """Selected squad members proven unable to walk (dead, unconscious, or downed)."""
+
+    return [
+        member
+        for member in telemetry.selected_characters()
+        if member.alive is False or member.conscious is False or member.down is True
+    ]
+
+
+def _incapacitated_selected_members(telemetry: TelemetrySnapshot) -> list[CharacterState]:
+    """Selected squad members proven unable to execute player orders (dead or unconscious)."""
+
+    return [
+        member
+        for member in telemetry.selected_characters()
+        if member.alive is False or member.conscious is False
+    ]
+
+
 def bind_move_to_character(
     action: Action,
     observation: Observation,
@@ -427,6 +457,12 @@ def bind_move_to_character(
         return _unbound("Telemetry is stale, so the destination cannot be bound.")
     if failure := _world_interface_error(observation):
         return _unbound(failure)
+    if immobile := _immobile_selected_members(telemetry):
+        names = ", ".join(repr(member.name) for member in immobile)
+        return _unbound(
+            f"Selected squad member(s) {names} are unconscious, downed, or dead "
+            "and cannot complete a group walk; deselect them first."
+        )
     matches = [entity for entity in telemetry.nearby_entities if entity.id == action.target_id]
     if not matches:
         return _unbound(
@@ -552,7 +588,23 @@ def bind_perform_character_order(
         return _unbound("Telemetry is stale, so the order cannot be bound.")
     if failure := _world_interface_error(observation):
         return _unbound(failure)
-    matches = [entity for entity in telemetry.nearby_entities if entity.id == action.target_id]
+    if incapacitated := _incapacitated_selected_members(telemetry):
+        names = ", ".join(repr(member.name) for member in incapacitated)
+        return _unbound(
+            f"Selected squad member(s) {names} are unconscious or dead and cannot "
+            "execute a character order; deselect them first."
+        )
+    nearby_matches = [
+        entity for entity in telemetry.nearby_entities if entity.id == action.target_id
+    ]
+    squad_matches = [
+        target
+        for target in telemetry.world_targets
+        if target.kind == "squad_character" and target.id == action.target_id
+    ]
+    matches: list[NearbyEntity | WorldTarget] = (
+        list(nearby_matches) if nearby_matches else list(squad_matches)
+    )
     if not matches:
         return _unbound(
             f"Person {action.target_id!r} is not a currently observed nearby character."
@@ -563,6 +615,14 @@ def bind_perform_character_order(
             "an ambiguous reference fails closed."
         )
     target = matches[0]
+    if isinstance(target, WorldTarget) and (
+        target.id == telemetry.primary_character_id
+        or target.id in telemetry.selected_character_ids
+    ):
+        return _unbound(
+            f"Squadmate {target.name!r} ({target.id}) is currently selected; "
+            "deselect them before issuing a squadmate order on them."
+        )
     if not target.advertised_tasks_probed:
         return _unbound(
             f"{target.name!r} ({target.id}) was not probed this observation, so what it "
@@ -578,10 +638,15 @@ def bind_perform_character_order(
     # game's own context menu offered the order rather than merely saying
     # "Kenshi advertised it" without naming the reader.
     sources = ", ".join(sorted(target.order_evidence(action.order)))
+    faction_label = (
+        (target.faction or "unaffiliated")
+        if isinstance(target, NearbyEntity)
+        else "player squad"
+    )
     return BoundNamedTarget(
         reason=(
             f"Bound the order {action.order!r} to current "
-            f"{target.faction or 'unaffiliated'} character {target.name!r} ({target.id}) "
+            f"{faction_label} character {target.name!r} ({target.id}) "
             f"at distance {target.distance if target.distance is not None else 'unknown'}, "
             f"which Kenshi currently advertises it on (evidence: {sources})."
         ),
@@ -592,18 +657,142 @@ def bind_perform_character_order(
 
 
 def perform_character_order_is_currently_authorable(observation: Observation) -> bool:
-    """Whether any nearby person currently affords any order at all.
+    """Whether any nearby person or squadmate currently affords any order at all.
 
     Asked of the world rather than of a role: if Kenshi advertises nothing on
-    anyone nearby, there is no order to offer, and that is the whole condition.
+    anyone nearby or in the squad, there is no order to offer, and that is the
+    whole condition.
     """
 
     telemetry = observation.telemetry
     if telemetry is None or observation.telemetry_stale:
         return False
+    if _world_interface_error(observation) is not None:
+        return False
+    if _incapacitated_selected_members(telemetry):
+        return False
+    selected_ids = set(telemetry.selected_character_ids)
+    if telemetry.primary_character_id:
+        selected_ids.add(telemetry.primary_character_id)
     return any(
-        entity.advertised_tasks_probed and entity.advertised_tasks
+        entity.advertised_tasks_probed and bool(entity.orderable_task_names())
         for entity in telemetry.nearby_entities
+    ) or any(
+        target.kind == "squad_character"
+        and target.id not in selected_ids
+        and target.advertised_tasks_probed
+        and bool(target.orderable_task_names())
+        for target in telemetry.world_targets
+    )
+
+
+CHARACTER_DISCOVERY_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "CHARACTER",
+        "HUMAN_CHARACTER",
+        "ANIMAL_CHARACTER",
+    }
+)
+
+
+def is_non_character_discovered_object(
+    telemetry: TelemetrySnapshot,
+    found: DiscoveredObject,
+) -> bool:
+    """Whether a discovered object is a world object rather than a character."""
+
+    if found.category.upper() in CHARACTER_DISCOVERY_CATEGORIES:
+        return False
+    if any(member.id == found.id for member in telemetry.roster):
+        return False
+    if any(entity.id == found.id for entity in telemetry.nearby_entities):
+        return False
+    if any(
+        target.kind == "squad_character" and target.id == found.id
+        for target in telemetry.world_targets
+    ):
+        return False
+    return True
+
+
+def bind_perform_object_order(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind one Kenshi-advertised context-menu order to one exact world object."""
+
+    if not isinstance(action, PerformObjectOrderAction):
+        return _unbound("Action is not a perform_object_order action.")
+    telemetry = observation.telemetry
+    if telemetry is None:
+        return _unbound("No telemetry is available to bind the object order.")
+    if observation.telemetry_stale:
+        return _unbound("Telemetry is stale, so the object order cannot be bound.")
+    if failure := _world_interface_error(observation):
+        return _unbound(failure)
+    if incapacitated := _incapacitated_selected_members(telemetry):
+        names = ", ".join(repr(member.name) for member in incapacitated)
+        return _unbound(
+            f"Selected squad member(s) {names} are unconscious or dead and cannot "
+            "execute an object order; deselect them first."
+        )
+    matches = [
+        found
+        for found in telemetry.discovered_objects
+        if found.id == action.target_id
+        and is_non_character_discovered_object(telemetry, found)
+    ]
+    if not matches:
+        return _unbound(
+            f"World object {action.target_id!r} is not a currently observed "
+            "non-character discovered object."
+        )
+    if len(matches) > 1:
+        return _unbound(
+            f"World object {action.target_id!r} matches {len(matches)} discovered "
+            "entries; an ambiguous reference fails closed."
+        )
+    target = matches[0]
+    label = target.name or target.id
+    if not target.advertised_tasks_probed:
+        return _unbound(
+            f"{label!r} ({target.id}) was not probed this observation, so what it "
+            "affords is unknown rather than empty."
+        )
+    offered = target.orderable_task_names()
+    if action.order not in offered:
+        return _unbound(
+            f"Kenshi does not currently offer {action.order!r} on {label!r} "
+            f"({target.id}). Offered: {', '.join(offered) if offered else 'nothing'}."
+        )
+    sources = ", ".join(sorted(target.order_evidence(action.order)))
+    return BoundNamedTarget(
+        reason=(
+            f"Bound the order {action.order!r} to current {target.category} "
+            f"world object {label!r} ({target.id}) at distance {target.distance:g}, "
+            f"which Kenshi currently advertises on it (evidence: {sources})."
+        ),
+        target_id=target.id,
+        resolved_label=f"{action.order} on {label}",
+        source_revision=observation.world_revision,
+    )
+
+
+def perform_object_order_is_currently_authorable(observation: Observation) -> bool:
+    """Whether any probed non-character world object currently affords an order."""
+
+    telemetry = observation.telemetry
+    if telemetry is None or observation.telemetry_stale:
+        return False
+    if _world_interface_error(observation) is not None:
+        return False
+    if _incapacitated_selected_members(telemetry):
+        return False
+    return any(
+        is_non_character_discovered_object(telemetry, found)
+        and found.advertised_tasks_probed
+        and bool(found.orderable_task_names())
+        for found in telemetry.discovered_objects
     )
 
 
@@ -769,6 +958,473 @@ def exact_squad_member_selection_is_currently_authorable(
         and any(
             bind_select_squad_member_exact(
                 SelectSquadMemberExactAction(target_id=character.id),
+                observation,
+            ).bound
+            for character in telemetry.roster
+        )
+    )
+
+
+def _squad_world_basis_failure(
+    observation: Observation,
+    *,
+    require_selection_complete: bool = False,
+    require_platoons_complete: bool = False,
+) -> BindingFailure | None:
+    telemetry = observation.telemetry
+    if telemetry is None:
+        return _unbound("No telemetry is available to bind the squad operation.")
+    if observation.telemetry_stale:
+        return _unbound("Telemetry is stale, so the squad operation cannot be bound.")
+    if (
+        telemetry.ui.active_screen != "world"
+        or telemetry.ui.dialogue_open is not False
+        or telemetry.ui.modal_open is not False
+    ):
+        return _unbound(
+            "The modal and dialogue state is not confirmed clear, so a squad "
+            "operation cannot bind; finish or close the interface first."
+        )
+    selected_ids = telemetry.selected_character_ids
+    if not selected_ids or telemetry.primary_character_id not in selected_ids:
+        return _unbound(
+            "Native squad management requires one or more exact current squad "
+            "selections as its causal basis."
+        )
+    if require_selection_complete and not telemetry.selected_character_ids_complete:
+        return _unbound(
+            "Complete current selection membership is required before modifying "
+            "squad selection."
+        )
+    if require_platoons_complete and (
+        not telemetry.platoons_complete or not telemetry.roster_complete
+    ):
+        return _unbound(
+            "Complete roster and platoon membership are required before selecting "
+            "or mutating platoons."
+        )
+    return None
+
+
+def bind_add_squad_member_to_selection(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind one native multi-selection addition to an unselected living member."""
+
+    if not isinstance(action, AddSquadMemberToSelectionAction):
+        return _unbound("Action is not an add_squad_member_to_selection action.")
+    failure = _squad_world_basis_failure(
+        observation,
+        require_selection_complete=True,
+    )
+    if failure is not None:
+        return failure
+    assert observation.telemetry is not None
+    telemetry = observation.telemetry
+    matches = [c for c in telemetry.roster if c.id == action.target_id]
+    if len(matches) != 1:
+        return _unbound(
+            f"Target {action.target_id!r} identifies {len(matches)} current squad "
+            "members; native selection addition fails closed."
+        )
+    target = matches[0]
+    if target.alive is False:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) is dead and cannot be "
+            "added to active selection."
+        )
+    if target.id in telemetry.selected_character_ids:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) is already selected."
+        )
+    return BoundNamedTarget(
+        reason=(
+            f"Bound native multi-selection addition to {target.name!r} ({target.id})."
+        ),
+        target_id=target.id,
+        resolved_label=target.name,
+        source_revision=observation.world_revision,
+    )
+
+
+def add_squad_member_selection_is_currently_authorable(
+    observation: Observation,
+) -> bool:
+    telemetry = observation.telemetry
+    return bool(
+        telemetry is not None
+        and any(
+            bind_add_squad_member_to_selection(
+                AddSquadMemberToSelectionAction(target_id=character.id),
+                observation,
+            ).bound
+            for character in telemetry.roster
+        )
+    )
+
+
+def bind_remove_squad_member_from_selection(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind one native multi-selection removal from a group of at least two."""
+
+    if not isinstance(action, RemoveSquadMemberFromSelectionAction):
+        return _unbound("Action is not a remove_squad_member_from_selection action.")
+    failure = _squad_world_basis_failure(
+        observation,
+        require_selection_complete=True,
+    )
+    if failure is not None:
+        return failure
+    assert observation.telemetry is not None
+    telemetry = observation.telemetry
+    if len(telemetry.selected_character_ids) < 2:
+        return _unbound(
+            "Native selection removal requires at least two currently selected "
+            "squad members so selection cannot become empty."
+        )
+    matches = [c for c in telemetry.roster if c.id == action.target_id]
+    if len(matches) != 1:
+        return _unbound(
+            f"Target {action.target_id!r} identifies {len(matches)} current squad "
+            "members; native selection removal fails closed."
+        )
+    target = matches[0]
+    if target.id not in telemetry.selected_character_ids:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) is not currently selected."
+        )
+    return BoundNamedTarget(
+        reason=(
+            f"Bound native multi-selection removal to {target.name!r} ({target.id})."
+        ),
+        target_id=target.id,
+        resolved_label=target.name,
+        source_revision=observation.world_revision,
+    )
+
+
+def remove_squad_member_selection_is_currently_authorable(
+    observation: Observation,
+) -> bool:
+    telemetry = observation.telemetry
+    return bool(
+        telemetry is not None
+        and len(telemetry.selected_character_ids) >= 2
+        and any(
+            bind_remove_squad_member_from_selection(
+                RemoveSquadMemberFromSelectionAction(target_id=member_id),
+                observation,
+            ).bound
+            for member_id in telemetry.selected_character_ids
+        )
+    )
+
+
+def bind_select_platoon(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind one whole-platoon tab activation and selection to an exact platoon."""
+
+    if not isinstance(action, SelectPlatoonAction):
+        return _unbound("Action is not a select_platoon action.")
+    failure = _squad_world_basis_failure(
+        observation,
+        require_selection_complete=True,
+        require_platoons_complete=True,
+    )
+    if failure is not None:
+        return failure
+    assert observation.telemetry is not None
+    telemetry = observation.telemetry
+    platoons = [p for p in telemetry.platoons if p.id == action.target_id]
+    if len(platoons) != 1:
+        return _unbound(
+            f"Platoon {action.target_id!r} identifies {len(platoons)} current "
+            "platoons; whole-platoon selection fails closed."
+        )
+    platoon = platoons[0]
+    roster_by_id = {c.id: c for c in telemetry.roster}
+    living_ids = {
+        member_id
+        for member_id in platoon.member_ids
+        if member_id in roster_by_id and roster_by_id[member_id].alive is not False
+    }
+    if not living_ids:
+        return _unbound(
+            f"Platoon {platoon.name!r} ({platoon.id}) has no living members to select."
+        )
+    if (
+        telemetry.active_platoon_id == platoon.id
+        and set(telemetry.selected_character_ids) == living_ids
+    ):
+        return _unbound(
+            f"Platoon {platoon.name!r} ({platoon.id}) is already active with all "
+            "living members selected."
+        )
+    return BoundNamedTarget(
+        reason=(
+            f"Bound whole-platoon selection to {platoon.name!r} ({platoon.id}) "
+            f"covering {len(living_ids)} living member(s)."
+        ),
+        target_id=platoon.id,
+        resolved_label=platoon.name or platoon.id,
+        source_revision=observation.world_revision,
+    )
+
+
+def select_platoon_is_currently_authorable(
+    observation: Observation,
+) -> bool:
+    telemetry = observation.telemetry
+    return bool(
+        telemetry is not None
+        and any(
+            bind_select_platoon(
+                SelectPlatoonAction(target_id=platoon.id),
+                observation,
+            ).bound
+            for platoon in telemetry.platoons
+        )
+    )
+
+
+def bind_assign_character_to_platoon(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind one character reassignment to an exact distinct player platoon."""
+
+    if not isinstance(action, AssignCharacterToPlatoonAction):
+        return _unbound("Action is not an assign_character_to_platoon action.")
+    failure = _squad_world_basis_failure(
+        observation,
+        require_platoons_complete=True,
+    )
+    if failure is not None:
+        return failure
+    assert observation.telemetry is not None
+    telemetry = observation.telemetry
+    matches = [c for c in telemetry.roster if c.id == action.target_id]
+    if len(matches) != 1:
+        return _unbound(
+            f"Target {action.target_id!r} identifies {len(matches)} current squad "
+            "members; platoon reassignment fails closed."
+        )
+    target = matches[0]
+    if target.alive is False:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) is dead and cannot be "
+            "reassigned."
+        )
+    dest_matches = [
+        p for p in telemetry.platoons if p.id == action.destination_platoon_id
+    ]
+    if len(dest_matches) != 1:
+        return _unbound(
+            f"Destination platoon {action.destination_platoon_id!r} identifies "
+            f"{len(dest_matches)} current platoons."
+        )
+    destination = dest_matches[0]
+    if target.platoon_id == destination.id or target.id in destination.member_ids:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) already belongs to "
+            f"platoon {destination.name!r} ({destination.id})."
+        )
+    return BoundNamedTarget(
+        reason=(
+            f"Bound platoon reassignment of {target.name!r} ({target.id}) to "
+            f"{destination.name!r} ({destination.id})."
+        ),
+        target_id=target.id,
+        resolved_label=f"{target.name} -> {destination.name}",
+        source_revision=observation.world_revision,
+    )
+
+
+def assign_character_to_platoon_is_currently_authorable(
+    observation: Observation,
+) -> bool:
+    telemetry = observation.telemetry
+    if telemetry is None or len(telemetry.platoons) < 2:
+        return False
+    return any(
+        bind_assign_character_to_platoon(
+            AssignCharacterToPlatoonAction(
+                target_id=character.id,
+                destination_platoon_id=platoon.id,
+            ),
+            observation,
+        ).bound
+        for character in telemetry.roster
+        for platoon in telemetry.platoons
+        if character.platoon_id != platoon.id
+    )
+
+
+def bind_split_character_to_new_platoon(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind splitting one living member out of a multi-member platoon."""
+
+    if not isinstance(action, SplitCharacterToNewPlatoonAction):
+        return _unbound("Action is not a split_character_to_new_platoon action.")
+    failure = _squad_world_basis_failure(
+        observation,
+        require_platoons_complete=True,
+    )
+    if failure is not None:
+        return failure
+    assert observation.telemetry is not None
+    telemetry = observation.telemetry
+    matches = [c for c in telemetry.roster if c.id == action.target_id]
+    if len(matches) != 1:
+        return _unbound(
+            f"Target {action.target_id!r} identifies {len(matches)} current squad "
+            "members; platoon split fails closed."
+        )
+    target = matches[0]
+    if target.alive is False:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) is dead and cannot be "
+            "split into a new platoon."
+        )
+    current_platoons = [
+        p for p in telemetry.platoons if p.id == target.platoon_id
+    ]
+    if len(current_platoons) != 1:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) has no resolved current "
+            "platoon."
+        )
+    current_platoon = current_platoons[0]
+    if len(current_platoon.member_ids) < 2:
+        return _unbound(
+            f"Squad member {target.name!r} ({target.id}) is already the sole "
+            f"member of platoon {current_platoon.name!r} ({current_platoon.id})."
+        )
+    return BoundNamedTarget(
+        reason=(
+            f"Bound platoon split of {target.name!r} ({target.id}) out of "
+            f"{current_platoon.name!r} ({current_platoon.id})."
+        ),
+        target_id=target.id,
+        resolved_label=target.name,
+        source_revision=observation.world_revision,
+    )
+
+
+def split_character_to_new_platoon_is_currently_authorable(
+    observation: Observation,
+) -> bool:
+    telemetry = observation.telemetry
+    return bool(
+        telemetry is not None
+        and any(
+            bind_split_character_to_new_platoon(
+                SplitCharacterToNewPlatoonAction(target_id=character.id),
+                observation,
+            ).bound
+            for character in telemetry.roster
+        )
+    )
+
+
+def character_has_clearable_jobs(member: CharacterState) -> bool:
+    """Whether a living squad member holds clearable jobs or non-slave permajobs."""
+
+    if member.alive is False or member.work is None:
+        return False
+    work = member.work
+    has_jobs = bool(work.jobs.items) or (work.jobs.known_total or 0) > 0
+    has_slave_obedience = any(
+        item.task_name == "_SLAVE_OBEDIENCE"
+        for item in work.permanent_jobs.items
+    ) or (
+        work.current_activity is not None
+        and work.current_activity.task_name == "_SLAVE_OBEDIENCE"
+    )
+    has_clearable_permajobs = not has_slave_obedience and (
+        any(
+            item.task_name != "_SLAVE_OBEDIENCE"
+            for item in work.permanent_jobs.items
+        )
+        or (
+            not work.permanent_jobs.items
+            and (work.permanent_jobs.known_total or 0) > 0
+        )
+    )
+    return has_jobs or has_clearable_permajobs
+
+
+def bind_clear_character_jobs(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind job clearing to one living squad member holding clearable work."""
+
+    if not isinstance(action, ClearCharacterJobsAction):
+        return _unbound("Action is not a clear_character_jobs action.")
+    telemetry = observation.telemetry
+    if telemetry is None:
+        return _unbound("No telemetry is available to bind job clearing.")
+    if observation.telemetry_stale:
+        return _unbound("Telemetry is stale, so job clearing cannot bind.")
+    if telemetry.game.loaded is not True:
+        return _unbound("The game is not loaded, so job clearing cannot run.")
+    if failure := _world_interface_error(observation):
+        return _unbound(failure)
+    if (
+        telemetry.primary_character_id is None
+        or telemetry.primary_character_id not in telemetry.selected_character_ids
+    ):
+        return _unbound(
+            "No primary squad selection basis is available to authorize job clearing."
+        )
+    matches = [member for member in telemetry.roster if member.id == action.target_id]
+    if not matches:
+        return _unbound(
+            f"Character {action.target_id!r} is not a current player squad member."
+        )
+    if len(matches) > 1:
+        return _unbound(
+            f"Character {action.target_id!r} matches {len(matches)} roster entries; "
+            "an ambiguous reference fails closed."
+        )
+    target = matches[0]
+    if target.alive is False:
+        return _unbound(
+            f"Character {target.name!r} ({target.id}) is dead, so their jobs cannot be cleared."
+        )
+    if not character_has_clearable_jobs(target):
+        return _unbound(
+            f"Character {target.name!r} ({target.id}) has no clearable standing jobs "
+            "or non-slave permanent jobs."
+        )
+    return BoundNamedTarget(
+        reason=(
+            f"Bound job clearing on {target.name!r} ({target.id}) to purge standing "
+            "jobs and non-slave permanent jobs while preserving _SLAVE_OBEDIENCE."
+        ),
+        target_id=target.id,
+        resolved_label=target.name,
+        source_revision=observation.world_revision,
+    )
+
+
+def clear_character_jobs_is_currently_authorable(
+    observation: Observation,
+) -> bool:
+    telemetry = observation.telemetry
+    return bool(
+        telemetry is not None
+        and any(
+            bind_clear_character_jobs(
+                ClearCharacterJobsAction(target_id=character.id),
                 observation,
             ).bound
             for character in telemetry.roster
@@ -987,14 +1643,30 @@ def trade_window_is_currently_authorable(observation: Observation) -> bool:
     primary = telemetry.primary_character_id
     if primary is None:
         return False
+    held = {inventory.owner_id for inventory in telemetry.ui.open_inventories}
     owner_ids = (
         [member.id for member in telemetry.roster if member.id != primary]
         + [entity.id for entity in telemetry.nearby_entities]
-        + [target.id for target in telemetry.world_targets]
-        + [found.id for found in telemetry.discovered_objects]
+        + [
+            target.id
+            for target in telemetry.world_targets
+            if target.kind == "natural_resource"
+            and ContextActionKind.OPERATE in target.context_actions
+            and target.default_task == "operate_machinery"
+        ]
+        + [
+            found.id
+            for found in telemetry.discovered_objects
+            if found.advertised_tasks_probed
+            and bool(
+                {"loot_container", "inventory"} & set(found.orderable_task_names())
+            )
+        ]
     )
     return any(
-        inventory_owner_is_within_trade_authoring_distance(telemetry, owner_id)
+        owner_id != primary
+        and owner_id not in held
+        and inventory_owner_is_within_trade_authoring_distance(telemetry, owner_id)
         for owner_id in owner_ids
     )
 
@@ -1117,19 +1789,42 @@ def bind_move_in_direction(
     if failure := _world_interface_error(observation):
         return _unbound(failure)
     selected = telemetry.selected_characters()
-    if len(selected) != 1:
+    if not selected:
         return _unbound(
-            f"{len(selected)} characters are selected; exactly one must be, so the "
-            "order has an unambiguous walker."
+            "0 characters are selected; at least one character must be selected "
+            "to receive the directional walk order."
         )
-    walker = selected[0]
-    return BoundNamedOperation(
-        reason=(
+    if telemetry.primary_character_id not in telemetry.selected_character_ids:
+        return _unbound(
+            "Current selection does not contain Kenshi's exported primary character."
+        )
+    if incapacitated := _incapacitated_selected_members(telemetry):
+        names = ", ".join(repr(member.name) for member in incapacitated)
+        return _unbound(
+            f"Selected squad member(s) {names} are unconscious or dead and "
+            "cannot walk or crawl; deselect them first."
+        )
+    walker = next(
+        (member for member in selected if member.id == telemetry.primary_character_id),
+        selected[0],
+    )
+    if len(selected) == 1:
+        reason = (
             f"Bound to selected character {walker.name!r} walking "
             f"{action.distance_units:.0f} units on bearing "
             f"{action.bearing_degrees:.0f}."
-        ),
-        resolved_label=walker.name,
+        )
+        resolved_label = walker.name
+    else:
+        reason = (
+            f"Bound {len(selected)} selected characters (primary {walker.name!r}) "
+            f"walking {action.distance_units:.0f} units on bearing "
+            f"{action.bearing_degrees:.0f}."
+        )
+        resolved_label = f"{len(selected)} selected characters"
+    return BoundNamedOperation(
+        reason=reason,
+        resolved_label=resolved_label,
         source_revision=observation.world_revision,
     )
 
@@ -1154,6 +1849,12 @@ def bind_travel_to_map_destination(
     selected = telemetry.selected_characters()
     if not selected:
         return _unbound("No squad members are selected to receive the travel order.")
+    if immobile := _immobile_selected_members(telemetry):
+        names = ", ".join(repr(member.name) for member in immobile)
+        return _unbound(
+            f"Selected squad member(s) {names} are unconscious, downed, or dead "
+            "and cannot complete map travel; deselect them first."
+        )
     matches = [
         destination
         for destination in telemetry.known_map_destinations
@@ -1219,6 +1920,7 @@ def map_travel_is_currently_authorable(observation: Observation) -> bool:
         not observation.telemetry_stale
         and telemetry.game.loaded is True
         and bool(selected)
+        and not _immobile_selected_members(telemetry)
         and any(
             map_destination_travel_available(
                 destination,
@@ -1236,7 +1938,7 @@ def bind_regroup_with_squad_member(
     action: Action,
     observation: Observation,
 ) -> BoundNamedTarget | BindingFailure:
-    """Bind one selected actor to one distinct, current squadmate."""
+    """Bind the current mobile selection to one distinct, current squadmate."""
 
     if not isinstance(action, RegroupWithSquadMemberAction):
         return _unbound("Action is not a regroup_with_squad_member action.")
@@ -1249,11 +1951,7 @@ def bind_regroup_with_squad_member(
         return _unbound("The game is not loaded, so squad regrouping cannot begin.")
     if failure := _world_interface_error(observation):
         return _unbound(failure)
-    if telemetry.game.paused is not True:
-        return _unbound(
-            "Squad regrouping begins from a confirmed pause so its monitored "
-            "option owns the complete playback boundary."
-        )
+    selected = telemetry.selected_characters()
     actor_matches = [
         member
         for member in telemetry.roster
@@ -1261,16 +1959,30 @@ def bind_regroup_with_squad_member(
         and member.id in telemetry.selected_character_ids
     ]
     if (
-        len(actor_matches) != 1
+        not selected
+        or len(actor_matches) != 1
         or telemetry.primary_character_id != action.actor_id
-        or telemetry.selected_character_ids != [action.actor_id]
     ):
-        return _unbound("actor_id must be the one exact currently selected squad member.")
+        return _unbound(
+            "actor_id must be Kenshi's current primary character inside the "
+            "active selection."
+        )
     actor = actor_matches[0]
-    if actor.alive is not True or actor.conscious is not True or actor.down is True:
-        return _unbound(f"Selected actor {actor.name!r} is not confirmed able to travel.")
+    if immobile := _immobile_selected_members(telemetry):
+        if len(selected) == 1:
+            return _unbound(f"Selected actor {actor.name!r} is not confirmed able to travel.")
+        names = ", ".join(repr(member.name) for member in immobile)
+        return _unbound(
+            f"Selected squad member(s) {names} are unconscious, downed, or dead "
+            "and cannot complete squad regrouping; deselect them first."
+        )
     if action.target_id == action.actor_id:
         return _unbound("A squad member cannot regroup with itself.")
+    if action.target_id in telemetry.selected_character_ids:
+        return _unbound(
+            "Target squad member is already in the current selection; deselect "
+            "them before regrouping toward them."
+        )
     target_matches = [member for member in telemetry.roster if member.id == action.target_id]
     if len(target_matches) != 1:
         return _unbound(
@@ -1280,17 +1992,30 @@ def bind_regroup_with_squad_member(
     target = target_matches[0]
     if target.alive is not True:
         return _unbound(f"Target squad member {target.name!r} is not confirmed alive.")
-    if actor.position is None or target.position is None:
-        return _unbound("Both squad members need current world positions for regrouping.")
-    dx = actor.position.x - target.position.x
-    dz = actor.position.z - target.position.z
-    if dx * dx + dz * dz <= SQUAD_REGROUP_ARRIVAL_DISTANCE**2:
+    if target.position is None or any(member.position is None for member in selected):
+        return _unbound(
+            "Selected and target squad members need current world positions for regrouping."
+        )
+    if all(
+        member.position is not None
+        and (
+            (member.position.x - target.position.x) ** 2
+            + (member.position.z - target.position.z) ** 2
+            <= SQUAD_REGROUP_ARRIVAL_DISTANCE**2
+        )
+        for member in selected
+    ):
         return _unbound(
             f"{actor.name!r} is already within the native arrival boundary of {target.name!r}."
         )
+    actor_summary = (
+        f"selected actor {actor.name!r} ({actor.id})"
+        if len(selected) == 1
+        else f"{len(selected)} selected squad members (primary {actor.name!r})"
+    )
     return BoundNamedTarget(
         reason=(
-            f"Bound selected actor {actor.name!r} ({actor.id}) to regroup with "
+            f"Bound {actor_summary} to regroup with "
             f"current squadmate {target.name!r} ({target.id}); native code owns "
             "global lookup, pathing, playback, and arrival."
         ),
@@ -1304,20 +2029,20 @@ def squad_regroup_is_currently_authorable(observation: Observation) -> bool:
     telemetry = observation.telemetry
     if telemetry is None:
         return False
-    selected = telemetry.selected_characters()
-    if len(selected) != 1:
+    primary_id = telemetry.primary_character_id
+    if not primary_id or primary_id not in telemetry.selected_character_ids:
         return False
-    actor = selected[0]
+    selected_ids = set(telemetry.selected_character_ids)
     return any(
         bind_regroup_with_squad_member(
             RegroupWithSquadMemberAction(
-                actor_id=actor.id,
+                actor_id=primary_id,
                 target_id=target.id,
             ),
             observation,
         ).bound
         for target in telemetry.roster
-        if target.id != actor.id
+        if target.id not in selected_ids
     )
 
 

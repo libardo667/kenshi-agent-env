@@ -147,6 +147,20 @@ def describe_action(action: Action) -> str:
         )
     if kind == "regroup_with_squad_member":
         return "Reuniting the selected squad member with their teammate."
+    if kind == "select_squad_member_exact":
+        return "Selecting that squad member."
+    if kind == "add_squad_member_to_selection":
+        return "Adding that squad member to the current selection."
+    if kind == "remove_squad_member_from_selection":
+        return "Removing that squad member from the current selection."
+    if kind == "select_platoon":
+        return "Switching to that squad and selecting its members."
+    if kind == "assign_character_to_platoon":
+        return "Moving that character into the target squad."
+    if kind == "split_character_to_new_platoon":
+        return "Splitting that character into a new squad."
+    if kind == "clear_character_jobs":
+        return "Clearing that squad member's standing jobs."
     if kind == "move_in_direction":
         return _spoken_sentence(
             "Moving with this goal: " + cast(str, values["expected_effect"])

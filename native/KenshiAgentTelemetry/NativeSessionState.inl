@@ -34,7 +34,8 @@
         NATIVE_TARGET_NONE,
         NATIVE_TARGET_BUILDING,
         NATIVE_TARGET_SQUAD_CHARACTER,
-        NATIVE_TARGET_NEARBY_CHARACTER
+        NATIVE_TARGET_NEARBY_CHARACTER,
+        NATIVE_TARGET_WORLD_OBJECT
     };
 
     struct ActiveNativeCommand
@@ -376,6 +377,23 @@
             reinterpret_cast<unsigned long long>(character),
             character->validKey,
             candidate);
+    }
+
+    // The one id an owner handle is advertised under across open inventories,
+    // task subjects, and player roster entries.
+    //
+    // A `hand` pointing at a `Character` carries transient container and
+    // containerSerial fields, whereas `StableEntityId(Character*)` canonicalizes
+    // characters to zeroed container fields and preserves live player-character
+    // IDs across platoon moves. Resolving `Character` handles here ensures
+    // `TaskEntry.subject_id` and `OpenInventory.owner_id` match `roster` and
+    // `nearby_entities` IDs.
+    std::string OpenInventoryOwnerId(const hand& owner)
+    {
+        Character* ownerCharacter = owner.getCharacter();
+        if (ownerCharacter != NULL && ownerCharacter->isValid())
+            return StableEntityId(ownerCharacter);
+        return StableEntityId(owner);
     }
 
     std::string StablePlatoonId(ActivePlatoon* platoon)

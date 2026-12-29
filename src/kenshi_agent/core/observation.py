@@ -40,6 +40,8 @@ from .telemetry import (
 )
 from .world import WorldStateRevision
 
+NOOP_STRIKE_FEEDBACK_PREFIX = "Observe-only strike "
+
 
 def _json_model(value: BaseModel) -> dict[str, Any]:
     """Project a model through its canonical JSON representation."""
@@ -133,6 +135,7 @@ class Observation(StrictModel):
             item.id
             for collection in (
                 telemetry.roster,
+                telemetry.platoons,
                 telemetry.nearby_entities,
                 telemetry.world_targets,
                 telemetry.known_map_destinations,
@@ -140,6 +143,8 @@ class Observation(StrictModel):
             for item in collection
             if item.id
         }
+        if telemetry.active_platoon_id:
+            target_ids.add(telemetry.active_platoon_id)
         if telemetry.ui.dialogue_target_id:
             target_ids.add(telemetry.ui.dialogue_target_id)
         return target_ids

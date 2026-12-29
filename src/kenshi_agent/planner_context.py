@@ -13,6 +13,7 @@ recall, affordance enumeration, or advisor state to describe itself.
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -165,6 +166,21 @@ def _project_open_windows(visible_controls: Any) -> list[dict[str, Any]]:
     return projected
 
 
+def _xz_coords(position: Any) -> tuple[float, float] | None:
+    if not isinstance(position, dict):
+        return None
+    x = position.get("x")
+    z = position.get("z")
+    if (
+        isinstance(x, (int, float))
+        and not isinstance(x, bool)
+        and isinstance(z, (int, float))
+        and not isinstance(z, bool)
+    ):
+        return float(x), float(z)
+    return None
+
+
 def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Remove deterministic runtime mechanics from the playing-model view."""
 
@@ -172,6 +188,46 @@ def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(telemetry, dict):
         return payload
     telemetry["capabilities"] = []
+    roster = telemetry.get("roster")
+    if isinstance(roster, list):
+        primary_id = telemetry.get("primary_character_id")
+        selected_ids = set(telemetry.get("selected_character_ids") or ())
+        primary_coords: tuple[float, float] | None = None
+        for character in roster:
+            if isinstance(character, dict) and character.get("id") == primary_id:
+                primary_coords = _xz_coords(character.get("position"))
+                break
+        selected_coords: list[tuple[float, float]] = []
+        for character in roster:
+            if not isinstance(character, dict):
+                continue
+            coords = _xz_coords(character.get("position"))
+            if primary_coords is not None and coords is not None:
+                character["distance_from_primary"] = (
+                    0.0
+                    if character.get("id") == primary_id
+                    else round(
+                        math.hypot(
+                            coords[0] - primary_coords[0],
+                            coords[1] - primary_coords[1],
+                        ),
+                        1,
+                    )
+                )
+            else:
+                character["distance_from_primary"] = None
+            if character.get("id") in selected_ids and coords is not None:
+                selected_coords.append(coords)
+        if len(selected_coords) >= 2:
+            max_spread = 0.0
+            for idx, (x1, z1) in enumerate(selected_coords):
+                for x2, z2 in selected_coords[idx + 1 :]:
+                    max_spread = max(max_spread, math.hypot(x1 - x2, z1 - z2))
+            telemetry["selection_max_spread_units"] = round(max_spread, 1)
+        elif len(selected_coords) == 1:
+            telemetry["selection_max_spread_units"] = 0.0
+        else:
+            telemetry["selection_max_spread_units"] = None
     ui = telemetry.get("ui")
     if isinstance(ui, dict) and ui.get("visible_controls") is not None:
         open_windows = _project_open_windows(ui.get("visible_controls"))
@@ -258,7 +314,6 @@ class PlannerContextAssembler:
             "recent_fieldbook_receipts": self._continuity.recent_fieldbook_receipts,
             "continuity_writes_degraded_reason": authority.writes_degraded_reason,
             "continuity_reads_degraded_reason": authority.reads_degraded_reason,
-            "advisor": self._advisor_availability(observation),
             "memory_search": self._continuity.pending_memory_search,
             "fieldbook_read": self._continuity.pending_fieldbook_read,
             "fieldbook_projects": [],
@@ -277,4 +332,7 @@ class PlannerContextAssembler:
             if authority.reads_degraded_reason is not None:
                 updates["continuity_reads_degraded_reason"] = authority.reads_degraded_reason
                 updates["continuity_writes_degraded_reason"] = authority.writes_degraded_reason
-        return observation.model_copy(update=updates)
+        decorated = observation.model_copy(update=updates)
+        return decorated.model_copy(
+            update={"advisor": self._advisor_availability(decorated)}
+        )

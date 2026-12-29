@@ -356,12 +356,6 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_PRODUCE_RESOURCE_WIRE_COMMAND,
             require_dialogue_target=False,
             minimum_output_quantity=action.minimum_output_quantity,
-            # Command acceptance may still mean a long approach. Traverse at
-            # normal speed and accelerate only after the later engine-owned
-            # accepted-operator set proves that work is local and stationary.
-            running_speed_gear=1,
-            stationary_speed_gear=3,
-            stationary_phase_ready=_selected_resource_operator_is_active,
         )
 
 

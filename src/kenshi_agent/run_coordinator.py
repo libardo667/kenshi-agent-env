@@ -43,7 +43,7 @@ from .core.lifecycle import (
     MonitorDisposition,
     monitor_disposition_for_safety_cause,
 )
-from .core.observation import Observation
+from .core.observation import NOOP_STRIKE_FEEDBACK_PREFIX, Observation
 from .core.operation import (
     ControlMode,
     IdempotencyPolicy,
@@ -476,9 +476,18 @@ class RunCoordinator:
                 # returned must reach the planner that replaces that plan, with
                 # or without an observation pump running.
                 planner_observation = self.planner_context.decorate(observation)
-                if planner_feedback is not None:
+                planner_observation = await self.advisor_service.maybe_auto_consult(
+                    planner_observation
+                )
+                auto_brief_notice = self.advisor_service.peek_unseen_auto_brief_notice()
+                effective_feedback = (
+                    f"{planner_feedback}\n{auto_brief_notice}"
+                    if planner_feedback is not None and auto_brief_notice is not None
+                    else (planner_feedback or auto_brief_notice)
+                )
+                if effective_feedback is not None:
                     planner_observation = planner_observation.model_copy(
-                        update={"planner_feedback": planner_feedback}
+                        update={"planner_feedback": effective_feedback}
                     )
                 if self.reporter is not None:
                     self.reporter.planning_started(observation.step_index)
@@ -536,6 +545,8 @@ class RunCoordinator:
                             reset_replan_failure()
                         continue
                     assert authored_output is not None
+                    if auto_brief_notice is not None:
+                        self.advisor_service.acknowledge_auto_brief_seen()
                     output = authored_output.output
                     authored_context = authored_output.context
                 except Exception as exc:
@@ -973,10 +984,13 @@ class RunCoordinator:
                             },
                         )
                         planner_feedback = (
-                            "Your observe-only plan completed, but the state relevant "
-                            "to action is unchanged. Choose a currently offered "
-                            "operation that changes or exits this state, or return "
-                            "StopAction; do not return another noop plan."
+                            f"{NOOP_STRIKE_FEEDBACK_PREFIX}{identical_noop_plans}/"
+                            f"{self._IDENTICAL_NOOP_PLAN_LIMIT}: your `observe` plan "
+                            "completed, but the state relevant to action is unchanged. "
+                            "Choose a currently offered affordance that changes or "
+                            "advances this state (for example `resume_game` if paused "
+                            "or `wait` if running while waiting for recovery), or "
+                            "`stop_run` if terminal; do not choose `observe` again."
                         )
                         if identical_noop_plans >= self._IDENTICAL_NOOP_PLAN_LIMIT:
                             stop_reason = (

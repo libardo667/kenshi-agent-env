@@ -65,6 +65,73 @@ def test_python_accepts_exact_squad_selection_request_fixture() -> None:
     assert request.target_id == "entity-plant"
 
 
+def test_python_accepts_object_order_request_fixture() -> None:
+    request = NativeCommandRequest.model_validate_json(
+        (FIXTURES / "valid_object_order_request.json").read_bytes()
+    )
+
+    assert request.command == "perform_object_order"
+    assert request.selected_character_ids == ["entity-selected"]
+    assert request.target_id == "entity-bar-bed-01"
+    assert str(request.context_action) == "use_bed_order"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "command", "target_id", "destination_id"),
+    [
+        (
+            "valid_add_squad_selection_request.json",
+            "add_squad_member_to_selection",
+            "entity-plant",
+            "",
+        ),
+        (
+            "valid_remove_squad_selection_request.json",
+            "remove_squad_member_from_selection",
+            "entity-plant",
+            "",
+        ),
+        (
+            "valid_select_platoon_request.json",
+            "select_platoon",
+            "platoon-Nameless_1",
+            "",
+        ),
+        (
+            "valid_assign_platoon_request.json",
+            "assign_character_to_platoon",
+            "entity-plant",
+            "platoon-Nameless_0",
+        ),
+        (
+            "valid_split_platoon_request.json",
+            "split_character_to_new_platoon",
+            "entity-plant",
+            "",
+        ),
+        (
+            "valid_clear_character_jobs_request.json",
+            "clear_character_jobs",
+            "entity-plant",
+            "",
+        ),
+    ],
+)
+def test_python_accepts_squad_platoon_and_job_clearing_request_fixtures(
+    fixture: str,
+    command: str,
+    target_id: str,
+    destination_id: str,
+) -> None:
+    request = NativeCommandRequest.model_validate_json(
+        (FIXTURES / fixture).read_bytes()
+    )
+
+    assert request.command == command
+    assert request.target_id == target_id
+    assert request.destination_id == destination_id
+
+
 def test_python_accepts_exact_dialogue_approach_request_fixture() -> None:
     request = NativeCommandRequest.model_validate_json(
         (FIXTURES / "valid_approach_request.json").read_bytes()

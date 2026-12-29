@@ -601,6 +601,45 @@ class ExecutionKernel:
                     }
                 )
                 transition = transition.model_copy(update={"receipt": receipt})
+            elif (
+                receipt.completed_at_revision is None
+                or transition.observation.world_revision.is_later_than(
+                    receipt.completed_at_revision
+                )
+            ):
+                refreshed_ack = receipt.native_acknowledgement
+                if transition.observation.telemetry is not None:
+                    candidate_ack = (
+                        transition.observation.telemetry.controller_commands.command_for(
+                            command.command_id
+                        )
+                    )
+                    if candidate_ack is not None:
+                        refreshed_ack = candidate_ack
+                start_rev = receipt.started_after_revision or command.based_on_revision
+                receipt = receipt.model_copy(
+                    update={
+                        "completed_at_revision": transition.observation.world_revision,
+                        "causal_revision_advanced": (
+                            transition.observation.world_revision.is_later_than(
+                                start_rev
+                            )
+                        ),
+                        "native_acknowledgement": refreshed_ack,
+                    }
+                )
+                transition = transition.model_copy(update={"receipt": receipt})
+            if (
+                handled.status is not OperationStatus.SUCCEEDED
+                and transition.receipt.error_type is None
+            ):
+                receipt = transition.receipt.model_copy(
+                    update={
+                        "error_type": f"Operation{handled.status.value.capitalize()}",
+                        "message": handled.reason or transition.receipt.message,
+                    }
+                )
+                transition = transition.model_copy(update={"receipt": receipt})
             try:
                 latest = self.hooks.observe_transition(
                     request.plan,
@@ -624,6 +663,22 @@ class ExecutionKernel:
                     reason=f"Command causality validation failed: {exc}",
                 )
         elif transition is not None:
+            if (
+                handled.status is not OperationStatus.SUCCEEDED
+                and transition.receipt.error_type is None
+            ):
+                transition = transition.model_copy(
+                    update={
+                        "receipt": transition.receipt.model_copy(
+                            update={
+                                "error_type": (
+                                    f"Operation{handled.status.value.capitalize()}"
+                                ),
+                                "message": handled.reason or transition.receipt.message,
+                            }
+                        )
+                    }
+                )
             latest = self.hooks.observe_transition(
                 request.plan,
                 request.step,

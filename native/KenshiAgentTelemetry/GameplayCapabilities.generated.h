@@ -44,6 +44,12 @@ namespace KenshiAgentTelemetry
             "control.approach_vendor",
             "control.move_to_character",
             "control.select_squad_member",
+            "control.add_squad_member_to_selection",
+            "control.remove_squad_member_from_selection",
+            "control.select_platoon",
+            "control.assign_character_to_platoon",
+            "control.split_character_to_new_platoon",
+            "control.clear_character_jobs",
             "control.regroup_with_squad_member",
             "control.move_in_direction",
             "control.travel_to_map_destination",
@@ -62,6 +68,7 @@ namespace KenshiAgentTelemetry
             "control.transfer_item",
             "control.shift_into_body",
             "control.perform_character_order",
+            "control.perform_object_order",
             "identity.stable_handles",
         };
         static const char* const conditional[] =

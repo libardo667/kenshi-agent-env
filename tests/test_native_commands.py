@@ -170,6 +170,10 @@ def test_recipient_scope_is_declared_by_the_operation_registry() -> None:
     )
     assert (
         OPERATION_DEFINITIONS["regroup_with_squad_member"].recipient_scope_for()
+        is RecipientScope.CURRENT_SELECTION
+    )
+    assert (
+        OPERATION_DEFINITIONS["clear_character_jobs"].recipient_scope_for()
         is RecipientScope.EXPLICIT_RECIPIENTS
     )
     assert OPERATION_DEFINITIONS["noop"].recipient_scope_for() is RecipientScope.NONE

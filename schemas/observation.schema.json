@@ -106,6 +106,24 @@
               "$ref": "#/$defs/SelectSquadMemberExactAction"
             },
             {
+              "$ref": "#/$defs/AddSquadMemberToSelectionAction"
+            },
+            {
+              "$ref": "#/$defs/RemoveSquadMemberFromSelectionAction"
+            },
+            {
+              "$ref": "#/$defs/SelectPlatoonAction"
+            },
+            {
+              "$ref": "#/$defs/AssignCharacterToPlatoonAction"
+            },
+            {
+              "$ref": "#/$defs/SplitCharacterToNewPlatoonAction"
+            },
+            {
+              "$ref": "#/$defs/ClearCharacterJobsAction"
+            },
+            {
               "$ref": "#/$defs/ShiftIntoBodyAction"
             },
             {
@@ -140,6 +158,9 @@
             },
             {
               "$ref": "#/$defs/PerformCharacterOrderAction"
+            },
+            {
+              "$ref": "#/$defs/PerformObjectOrderAction"
             },
             {
               "$ref": "#/$defs/RespondToImmediateThreatAction"
@@ -682,6 +703,29 @@
       "title": "ActivePlanContext",
       "type": "object"
     },
+    "AddSquadMemberToSelectionAction": {
+      "additionalProperties": false,
+      "description": "Add one exact squad member to the current native multi-selection.",
+      "properties": {
+        "kind": {
+          "const": "add_squad_member_to_selection",
+          "default": "add_squad_member_to_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "AddSquadMemberToSelectionAction",
+      "type": "object"
+    },
     "AdvertisedTask": {
       "additionalProperties": false,
       "description": "One task Kenshi confirms the current selection may issue to a target.\n\nThe value and name are the game's own; mapping either onto a controller\nsemantic is the operation registry's job, not this model's. `source` records\nthat the context-menu builder vouched for it; other sources fail strict\nvalidation instead of becoming compatibility affordances.",
@@ -1093,6 +1137,36 @@
         "target_id"
       ],
       "title": "ApproachDialogueTargetAction",
+      "type": "object"
+    },
+    "AssignCharacterToPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Reassign one exact player character into an existing player platoon.",
+      "properties": {
+        "kind": {
+          "const": "assign_character_to_platoon",
+          "default": "assign_character_to_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "destination_platoon_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Destination Platoon Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "destination_platoon_id"
+      ],
+      "title": "AssignCharacterToPlatoonAction",
       "type": "object"
     },
     "BodyPartState": {
@@ -1901,6 +1975,29 @@
         "current_activity"
       ],
       "title": "CharacterWorkState",
+      "type": "object"
+    },
+    "ClearCharacterJobsAction": {
+      "additionalProperties": false,
+      "description": "Clear standing jobs and non-slave permanent jobs for one player character.",
+      "properties": {
+        "kind": {
+          "const": "clear_character_jobs",
+          "default": "clear_character_jobs",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "ClearCharacterJobsAction",
       "type": "object"
     },
     "ClickAction": {
@@ -4201,6 +4298,12 @@
             "approach_confirmed_vendor",
             "move_to_character",
             "select_squad_member",
+            "add_squad_member_to_selection",
+            "remove_squad_member_from_selection",
+            "select_platoon",
+            "assign_character_to_platoon",
+            "split_character_to_new_platoon",
+            "clear_character_jobs",
             "shift_body_platoon",
             "shift_into_body",
             "regroup_with_squad_member",
@@ -4209,6 +4312,7 @@
             "exit_current_building",
             "perform_context_action",
             "perform_character_order",
+            "perform_object_order",
             "produce_resource_output",
             "transfer_item",
             "open_trade_window",
@@ -4907,6 +5011,37 @@
       "title": "PerformContextAction",
       "type": "object"
     },
+    "PerformObjectOrderAction": {
+      "additionalProperties": false,
+      "description": "Issue one order Kenshi currently advertises on one exact world object.\n\nRoutes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`\n(beds, chests, locked doors, cages, campfires, crafting benches, turrets,\ntraining dummies, ground items, etc.) through Kenshi's native\n`newPlayerTaskSelectedCharacters` dispatcher without hand-written verb fences.",
+      "properties": {
+        "kind": {
+          "const": "perform_object_order",
+          "default": "perform_object_order",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "order": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "order"
+      ],
+      "title": "PerformObjectOrderAction",
+      "type": "object"
+    },
     "PlanDisposition": {
       "enum": [
         "completed",
@@ -5462,6 +5597,29 @@
       "title": "ReinforceMemoryOperation",
       "type": "object"
     },
+    "RemoveSquadMemberFromSelectionAction": {
+      "additionalProperties": false,
+      "description": "Remove one exact squad member from a multi-character native selection.",
+      "properties": {
+        "kind": {
+          "const": "remove_squad_member_from_selection",
+          "default": "remove_squad_member_from_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "RemoveSquadMemberFromSelectionAction",
+      "type": "object"
+    },
     "ResolveMemoryOperation": {
       "additionalProperties": false,
       "description": "Close an open commitment or question with the evidence that closed it.",
@@ -5935,6 +6093,29 @@
       "title": "SelectFieldbookProjectOperation",
       "type": "object"
     },
+    "SelectPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Activate one exact player platoon tab and select all of its living members.",
+      "properties": {
+        "kind": {
+          "const": "select_platoon",
+          "default": "select_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SelectPlatoonAction",
+      "type": "object"
+    },
     "SelectSquadMemberExactAction": {
       "additionalProperties": false,
       "description": "Select one exact squad member through native stable identity.",
@@ -6030,6 +6211,29 @@
         "target_id"
       ],
       "title": "ShiftIntoBodyAction",
+      "type": "object"
+    },
+    "SplitCharacterToNewPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Split one exact player character from a multi-member platoon into a new platoon.",
+      "properties": {
+        "kind": {
+          "const": "split_character_to_new_platoon",
+          "default": "split_character_to_new_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SplitCharacterToNewPlatoonAction",
       "type": "object"
     },
     "StateChange": {
@@ -6459,7 +6663,7 @@
           "items": {
             "$ref": "#/$defs/DiscoveredObject"
           },
-          "maxItems": 64,
+          "maxItems": 128,
           "title": "Discovered Objects",
           "type": "array"
         },

@@ -337,10 +337,25 @@
         }
         if (g_activeNativeCommand.isContextAction)
         {
-            if (g_activeNativeCommand.expectedTask == FIRST_AID_ORDER)
+            if (g_activeNativeCommand.targetKind ==
+                    NATIVE_TARGET_NEARBY_CHARACTER ||
+                g_activeNativeCommand.targetKind ==
+                    NATIVE_TARGET_SQUAD_CHARACTER)
             {
                 Character* target =
                     g_activeNativeCommand.targetHandle.getCharacter();
+                if (target == NULL || !target->isValid())
+                    return false;
+                const Ogre::Vector3 position = target->getPosition();
+                destinationX = position.x;
+                destinationZ = position.z;
+                return true;
+            }
+            if (g_activeNativeCommand.targetKind ==
+                NATIVE_TARGET_WORLD_OBJECT)
+            {
+                RootObject* target =
+                    g_activeNativeCommand.targetHandle.getRootObject();
                 if (target == NULL || !target->isValid())
                     return false;
                 const Ogre::Vector3 position = target->getPosition();
@@ -509,6 +524,114 @@
             return candidate;
         }
         return NULL;
+    }
+
+    ActivePlatoon* FindExactPlayerPlatoon(
+        PlayerInterface* player,
+        const std::string& platoonId)
+    {
+        if (player == NULL || platoonId.empty())
+            return NULL;
+        RootObjectContainer* current = player->getCurrentActivePlatoon();
+        if (current != NULL &&
+            current->getType() == DataObjectContainer::TYPE_PLATOON)
+        {
+            ActivePlatoon* active = static_cast<ActivePlatoon*>(current);
+            if (StablePlatoonId(active) == platoonId)
+                return active;
+        }
+        const lektor<Character*>& characters =
+            player->getAllPlayerCharacters();
+        for (unsigned int index = 0; index < characters.size(); ++index)
+        {
+            Character* candidate = characters[index];
+            if (candidate == NULL ||
+                !candidate->isValid() ||
+                !candidate->isPlayerCharacter())
+            {
+                continue;
+            }
+            ActivePlatoon* platoon = candidate->getPlatoon();
+            if (platoon != NULL && StablePlatoonId(platoon) == platoonId)
+                return platoon;
+        }
+        return NULL;
+    }
+
+    unsigned int CountPlayerCharactersInPlatoon(
+        PlayerInterface* player,
+        const ActivePlatoon* platoon)
+    {
+        if (player == NULL || platoon == NULL)
+            return 0;
+        unsigned int count = 0;
+        const lektor<Character*>& characters =
+            player->getAllPlayerCharacters();
+        for (unsigned int index = 0; index < characters.size(); ++index)
+        {
+            Character* candidate = characters[index];
+            if (candidate == NULL ||
+                !candidate->isValid() ||
+                !candidate->isPlayerCharacter())
+            {
+                continue;
+            }
+            if (candidate->getPlatoon() == platoon)
+                ++count;
+        }
+        return count;
+    }
+
+    void CollectLivingPlayerCharactersInPlatoon(
+        PlayerInterface* player,
+        const ActivePlatoon* platoon,
+        std::vector<Character*>& members,
+        std::vector<std::string>& memberIds)
+    {
+        members.clear();
+        memberIds.clear();
+        if (player == NULL || platoon == NULL)
+            return;
+        const lektor<Character*>& characters =
+            player->getAllPlayerCharacters();
+        for (unsigned int index = 0; index < characters.size(); ++index)
+        {
+            Character* candidate = characters[index];
+            if (candidate == NULL ||
+                !candidate->isValid() ||
+                !candidate->isPlayerCharacter() ||
+                candidate->isDestroyed() ||
+                candidate->getPlatoon() != platoon)
+            {
+                continue;
+            }
+            const std::string id = StableEntityId(candidate);
+            if (id.empty())
+                continue;
+            members.push_back(candidate);
+            memberIds.push_back(id);
+        }
+    }
+
+    void RepairSelectionAfterPlatoonMove(
+        PlayerInterface* player,
+        Character* target,
+        const hand& beforeMove,
+        bool wasPrimarySelected,
+        bool wasInSelection)
+    {
+        if (player == NULL || target == NULL)
+            return;
+        player->updatePlayerSelection(beforeMove, target->getHandle());
+        if (wasInSelection && !IsSelected(player, target->getHandle()))
+            player->_selectPlayerCharacter(target, true, false);
+        if (wasPrimarySelected &&
+            !SameCharacterIdentity(
+                target->getHandle(),
+                player->selectedCharacter))
+        {
+            player->selectedCharacter = target->getHandle();
+        }
     }
 
     // Same exact-identity lookup as the dialogue target, without requiring the
@@ -953,7 +1076,7 @@
         const int value = static_cast<int>(task->key());
         json << "\"task_value\":" << value << ",";
         json << "\"task_name\":\"" << TaskTypeName(value) << "\",";
-        const std::string subjectId = StableEntityId(task->subject);
+        const std::string subjectId = OpenInventoryOwnerId(task->subject);
         json << "\"subject_id\":";
         if (!subjectId.empty())
             json << "\"" << JsonEscape(subjectId) << "\"";
@@ -1096,7 +1219,7 @@
         }
         else
         {
-            const std::string subjectId = StableEntityId(goal.subject);
+            const std::string subjectId = OpenInventoryOwnerId(goal.subject);
             json << "{";
             json << "\"task_value\":" << goalValue << ",";
             json << "\"task_name\":\"" << TaskTypeName(goalValue) << "\",";
@@ -1139,17 +1262,30 @@
         return "UNKNOWN";
     }
 
+    struct DiscoveredObjectCandidate
+    {
+        RootObject* object;
+        std::string id;
+        float distance;
+    };
+
+    bool CompareDiscoveredObjectCandidatesByDistance(
+        const DiscoveredObjectCandidate& left,
+        const DiscoveredObjectCandidate& right)
+    {
+        if (left.distance != right.distance)
+            return left.distance < right.distance;
+        return left.id < right.id;
+    }
+
     // Ask Kenshi, for every object category it declares and every object near
     // the selection, what the selection may order that object to do.
     //
-    // This is the full-discovery pass. The earlier world-target export asked
-    // two curated questions - resources and injured teammates - and so could
-    // only ever confirm what had already been written down. Here the category
-    // list, the task list, and the answers all come from the game; the
-    // plug-in contributes only bounds.
-    //
-    // Nothing here authorizes anything. It reports what exists so the
-    // operation registry has something truthful to route.
+    // Anchor spatial categories are always queried in the near band every
+    // snapshot and candidates are sorted nearest-first before probing, so
+    // nearby beds, chests, locked doors, cages, benches, campfires, and ground
+    // items remain stable across snapshots instead of flickering out during
+    // full-vocabulary category rotation.
     void AppendDiscoveredObjects(
         std::ostringstream& json,
         PlayerInterface* player,
@@ -1158,10 +1294,6 @@
         const Ogre::Vector3& selectedPosition,
         bool& complete)
     {
-        // Reported, not assumed. Each category scan is bounded, and a scan that
-        // filled its budget has not seen the category -- it has stopped looking
-        // at it. Saying so is what lets an agent tell an empty world from an
-        // exhausted budget.
         complete = true;
         unsigned int categoryCount = 0;
         const KenshiAgentTelemetry::ItemTypeVocabularyEntry* categories =
@@ -1169,25 +1301,72 @@
         if (categoryCount == 0)
             return;
 
-        unsigned int probes = 0;
-        bool first = true;
-        std::set<std::string> emitted;
+        static const int ANCHOR_SPATIAL_CATEGORIES[] =
+        {
+            0,   // BUILDING
+            2,   // WEAPON
+            3,   // ARMOUR
+            4,   // ITEM
+            29,  // BUILDING_PART
+            46,  // CONTAINER
+            86,  // NEST_ITEM
+            107, // CROSSBOW
+            111  // LIMB_REPLACEMENT
+        };
+        const unsigned int anchorCount =
+            static_cast<unsigned int>(
+                sizeof(ANCHOR_SPATIAL_CATEGORIES) /
+                sizeof(ANCHOR_SPATIAL_CATEGORIES[0]));
+
+        std::set<std::string> seenIds;
+        std::vector<DiscoveredObjectCandidate> candidates;
+
+        for (unsigned int anchorIndex = 0;
+             anchorIndex < anchorCount;
+             ++anchorIndex)
+        {
+            lektor<RootObject*> nearFound;
+            ou->getObjectsWithinSphere(
+                nearFound,
+                selectedPosition,
+                NEAR_WORLD_CONTEXT_TARGET_RADIUS,
+                static_cast<itemType>(ANCHOR_SPATIAL_CATEGORIES[anchorIndex]),
+                MAX_NEAR_WORLD_CONTEXT_BUILDINGS,
+                selected);
+            if (static_cast<int>(nearFound.size()) >=
+                MAX_NEAR_WORLD_CONTEXT_BUILDINGS)
+            {
+                complete = false;
+            }
+            for (lektor<RootObject*>::iterator it = nearFound.begin();
+                 it != nearFound.end();
+                 ++it)
+            {
+                RootObject* object = *it;
+                if (object == NULL || object == selected || !object->isValid())
+                    continue;
+                const std::string objectId = StableEntityId(object->getHandle());
+                if (objectId.empty() || seenIds.count(objectId) != 0)
+                    continue;
+                seenIds.insert(objectId);
+                DiscoveredObjectCandidate entry;
+                entry.object = object;
+                entry.id = objectId;
+                entry.distance =
+                    Distance(object->getPosition(), selectedPosition);
+                candidates.push_back(entry);
+            }
+        }
+
         for (unsigned int step = 0;
              step < DISCOVERY_CATEGORIES_PER_SNAPSHOT && step < categoryCount;
              ++step)
         {
             const unsigned int categoryIndex =
                 (g_discoveryCategoryCursor + step) % categoryCount;
-            // A query hint only. Kenshi does not filter reliably on it, so
-            // it decides which objects this pass happens to reach, never what
-            // they are; each object reports its own type below.
             const KenshiAgentTelemetry::ItemTypeVocabularyEntry& category =
                 categories[categoryIndex];
 
-            // Both bands the world-target scan already uses. Discovery that
-            // only saw the near band was structurally blind to objects the
-            // rest of the system routes on - the iron resource at 1687 units
-            // was in world_targets and absent from discovery.
             lektor<RootObject*> found;
             ou->getObjectsWithinSphere(
                 found,
@@ -1203,47 +1382,78 @@
                  it != found.end();
                  ++it)
             {
-                if (!KenshiAgentTelemetry::IsWithinTargetProbeBudget(
-                        probes,
-                        MAX_DISCOVERY_PROBES_PER_SNAPSHOT))
-                {
-                    break;
-                }
                 RootObject* object = *it;
-                if (object == NULL || object == selected)
+                if (object == NULL || object == selected || !object->isValid())
                     continue;
                 const std::string objectId = StableEntityId(object->getHandle());
-                if (objectId.empty() || emitted.count(objectId) != 0)
+                if (objectId.empty() || seenIds.count(objectId) != 0)
                     continue;
-                emitted.insert(objectId);
-                ++probes;
-
-                std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
-                const bool advertisedTasksProbed =
-                    ProbeMenuOrders(player, object, advertised);
-
-                if (!first)
-                    json << ",";
-                first = false;
-                json << "{";
-                json << "\"id\":\"" << objectId << "\",";
-                json << "\"name\":\"" << JsonEscape(object->getName()) << "\",";
-                json << "\"category\":\"" << ObjectCategoryName(object) << "\",";
-                json << "\"distance\":"
-                     << Distance(object->getPosition(), selectedPosition) << ",";
-                KenshiAgentTelemetry::AppendAdvertisedTasks(
-                    json,
-                    advertisedTasksProbed,
-                    advertised);
-                json << "}";
+                seenIds.insert(objectId);
+                DiscoveredObjectCandidate entry;
+                entry.object = object;
+                entry.id = objectId;
+                entry.distance =
+                    Distance(object->getPosition(), selectedPosition);
+                candidates.push_back(entry);
             }
         }
-        // Characters are not reachable through getObjectsWithinSphere at all.
-        // Measured live: 25 characters stood within the scan radius while the
-        // object scan returned zero of them across six full category cycles.
-        // Kenshi keeps them in a separate index with its own accessor, so the
-        // richest target class in the game would have been silently absent
-        // from discovery - the exact failure this scan exists to prevent.
+
+        std::sort(
+            candidates.begin(),
+            candidates.end(),
+            CompareDiscoveredObjectCandidatesByDistance);
+
+        unsigned int probes = 0;
+        unsigned int emittedCount = 0;
+        bool first = true;
+        std::set<std::string> emitted;
+        const unsigned int nonCharacterProbeCap =
+            MAX_DISCOVERY_PROBES_PER_SNAPSHOT > 16
+                ? MAX_DISCOVERY_PROBES_PER_SNAPSHOT - 16
+                : MAX_DISCOVERY_PROBES_PER_SNAPSHOT;
+
+        for (std::vector<DiscoveredObjectCandidate>::const_iterator it =
+                 candidates.begin();
+             it != candidates.end();
+             ++it)
+        {
+            if (!KenshiAgentTelemetry::IsWithinTargetProbeBudget(
+                    probes,
+                    nonCharacterProbeCap) ||
+                emittedCount >= MAX_EMITTED_DISCOVERED_OBJECTS)
+            {
+                complete = false;
+                break;
+            }
+            RootObject* object = it->object;
+            if (object == NULL || !object->isValid())
+                continue;
+            if (emitted.count(it->id) != 0)
+                continue;
+            emitted.insert(it->id);
+            ++probes;
+            ++emittedCount;
+
+            std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
+            const bool advertisedTasksProbed =
+                ProbeMenuOrders(player, object, advertised);
+
+            if (!first)
+                json << ",";
+            first = false;
+            json << "{";
+            json << "\"id\":\"" << it->id << "\",";
+            json << "\"name\":\"" << JsonEscape(object->getName()) << "\",";
+            json << "\"category\":\"" << ObjectCategoryName(object) << "\",";
+            json << "\"distance\":" << it->distance << ",";
+            KenshiAgentTelemetry::AppendAdvertisedTasks(
+                json,
+                advertisedTasksProbed,
+                advertised);
+            json << "}";
+        }
+
+        // Characters live in a separate spatial index in Kenshi.
         lektor<RootObject*> nearbyCharacters;
         ou->getCharactersWithinSphere(
             nearbyCharacters,
@@ -1262,18 +1472,21 @@
         {
             if (!KenshiAgentTelemetry::IsWithinTargetProbeBudget(
                     probes,
-                    MAX_DISCOVERY_PROBES_PER_SNAPSHOT))
+                    MAX_DISCOVERY_PROBES_PER_SNAPSHOT) ||
+                emittedCount >= MAX_EMITTED_DISCOVERED_OBJECTS)
             {
+                complete = false;
                 break;
             }
             RootObject* object = *it;
-            if (object == NULL || object == selected)
+            if (object == NULL || object == selected || !object->isValid())
                 continue;
             const std::string objectId = StableEntityId(object->getHandle());
             if (objectId.empty() || emitted.count(objectId) != 0)
                 continue;
             emitted.insert(objectId);
             ++probes;
+            ++emittedCount;
 
             std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
             const bool advertisedTasksProbed =
@@ -1512,6 +1725,177 @@
         return false;
     }
 
+    RootObject* FindExactDiscoveredObject(
+        PlayerInterface* player,
+        const std::string& targetId)
+    {
+        if (player == NULL || ou == NULL || targetId.empty())
+            return NULL;
+        Character* selected = player->selectedCharacter.getCharacter();
+        if (selected == NULL || !selected->isValid())
+            return NULL;
+
+        Building* resource = FindExactNaturalResource(player, targetId);
+        if (resource != NULL && resource->isValid())
+            return resource;
+
+        const Ogre::Vector3 selectedPosition = selected->getPosition();
+        const float radii[2] =
+        {
+            NEAR_WORLD_CONTEXT_TARGET_RADIUS,
+            WORLD_CONTEXT_TARGET_RADIUS
+        };
+        const int limits[2] =
+        {
+            MAX_NEAR_WORLD_CONTEXT_BUILDINGS,
+            MAX_OUTER_WORLD_CONTEXT_BUILDINGS
+        };
+        static const int ANCHOR_SPATIAL_CATEGORIES[] =
+        {
+            0,   // BUILDING
+            2,   // WEAPON
+            3,   // ARMOUR
+            4,   // ITEM
+            29,  // BUILDING_PART
+            46,  // CONTAINER
+            86,  // NEST_ITEM
+            107, // CROSSBOW
+            111  // LIMB_REPLACEMENT
+        };
+        const unsigned int anchorCount =
+            static_cast<unsigned int>(
+                sizeof(ANCHOR_SPATIAL_CATEGORIES) /
+                sizeof(ANCHOR_SPATIAL_CATEGORIES[0]));
+
+        for (unsigned int band = 0; band < 2; ++band)
+        {
+            for (unsigned int index = 0; index < anchorCount; ++index)
+            {
+                lektor<RootObject*> found;
+                ou->getObjectsWithinSphere(
+                    found,
+                    selectedPosition,
+                    radii[band],
+                    static_cast<itemType>(ANCHOR_SPATIAL_CATEGORIES[index]),
+                    limits[band],
+                    selected);
+                for (lektor<RootObject*>::iterator it = found.begin();
+                     it != found.end();
+                     ++it)
+                {
+                    RootObject* candidate = *it;
+                    if (candidate == NULL ||
+                        candidate == selected ||
+                        !candidate->isValid() ||
+                        candidate->getHandle().getCharacter() != NULL)
+                    {
+                        continue;
+                    }
+                    if (StableEntityId(candidate->getHandle()) == targetId)
+                        return candidate;
+                }
+            }
+        }
+
+        unsigned int categoryCount = 0;
+        const KenshiAgentTelemetry::ItemTypeVocabularyEntry* categories =
+            KenshiAgentTelemetry::ItemTypeVocabulary(categoryCount);
+        for (unsigned int band = 0; band < 2; ++band)
+        {
+            for (unsigned int index = 0; index < categoryCount; ++index)
+            {
+                lektor<RootObject*> found;
+                ou->getObjectsWithinSphere(
+                    found,
+                    selectedPosition,
+                    radii[band],
+                    static_cast<itemType>(categories[index].value),
+                    limits[band],
+                    selected);
+                for (lektor<RootObject*>::iterator it = found.begin();
+                     it != found.end();
+                     ++it)
+                {
+                    RootObject* candidate = *it;
+                    if (candidate == NULL ||
+                        candidate == selected ||
+                        !candidate->isValid() ||
+                        candidate->getHandle().getCharacter() != NULL)
+                    {
+                        continue;
+                    }
+                    if (StableEntityId(candidate->getHandle()) == targetId)
+                        return candidate;
+                }
+            }
+        }
+        return NULL;
+    }
+
+    bool HasAdoptedObjectOrder(
+        Character* selected,
+        TaskType expectedTask,
+        const hand& targetHandle,
+        bool allowQueuedOrder)
+    {
+        if (selected == NULL || !selected->isValid())
+            return false;
+        AI* ai = selected->getAI();
+        AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+        if (tasks == NULL)
+            return false;
+        const TaskMatch& goal = tasks->getCurrentGoal();
+        if (SameHandleIdentity(goal.subject, targetHandle))
+        {
+            if (goal.key() == expectedTask)
+                return true;
+            if ((expectedTask == USE_BED_ORDER && goal.key() == USE_BED) ||
+                (expectedTask == UNLOCK_DOOR_PLAYER_ORDER &&
+                 (goal.key() == UNLOCK_DOOR ||
+                  goal.key() == UNLOCK_DOOR_HERE)) ||
+                (expectedTask == BASH_DOOR_PLAYER_ORDER &&
+                 (goal.key() == BASH_DOOR || goal.key() == BASH_DOOR_HERE)) ||
+                (expectedTask == BASH_GATE_PLAYER_ORDER &&
+                 goal.key() == BASH_GATE))
+            {
+                return true;
+            }
+        }
+        if (allowQueuedOrder)
+        {
+            Tasker* firstOrder = tasks->orders.getFirstTask();
+            if (firstOrder != NULL &&
+                firstOrder->key() == expectedTask &&
+                SameHandleIdentity(firstOrder->subject, targetHandle))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool AnySelectedHasAdoptedObjectOrder(
+        const std::vector<hand>& selectedHandles,
+        TaskType expectedTask,
+        const hand& targetHandle,
+        bool allowQueuedOrder)
+    {
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            if (HasAdoptedObjectOrder(
+                    it->getCharacter(),
+                    expectedTask,
+                    targetHandle,
+                    allowQueuedOrder))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool HasExactContextGoal(
         Character* selected,
         TaskType expectedTask,
@@ -1536,6 +1920,26 @@
             g_activeNativeCommand.targetHandle);
     }
 
+    bool AnySelectedHasExactContextGoal(
+        const std::vector<hand>& selectedHandles,
+        TaskType expectedTask,
+        const hand& targetHandle)
+    {
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            if (HasExactContextGoal(
+                    it->getCharacter(),
+                    expectedTask,
+                    targetHandle))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Whether Kenshi is holding nothing at all for this character.
     //
     // An order that does not take leaves the character idle, and the position
@@ -1554,6 +1958,20 @@
             return false;
         return !tasks->hasPlayerOrders() &&
                tasks->getCurrentGoal().key() == NULL_TASK;
+    }
+
+    bool AllSelectedHoldNoOrderAtAll(const std::vector<hand>& selectedHandles)
+    {
+        if (selectedHandles.empty())
+            return false;
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            if (!HoldsNoOrderAtAll(it->getCharacter()))
+                return false;
+        }
+        return true;
     }
 
     bool TryGetInventorySectionQuantity(

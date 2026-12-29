@@ -15,16 +15,16 @@ evidence appears only through the proof manifest, and unproven group cases
 remain unproven even when their intended contract is implemented.
 
 ```text
-operations               27
-planner-visible          27
+operations               34
+planner-visible          34
 internal-only             0
-native commands          20
-manifest entries         29
+native commands          27
+manifest entries         36
 coverage proof          PASS
 
 PROOF STATUS
   source_proven      9
-  unit_proven        2
+  unit_proven        9
   live_proven       11
   unproven           7
   withheld           0
@@ -32,7 +32,10 @@ PROOF STATUS
 INTERACTION CONTRACT (resolved from the sole operation registry)
   operation                           kind               recipients          selection        milestone               proof
   activate_ui_control                 global_ui          none                none             world_outcome_observed  unit_proven
+  add_squad_member_to_selection       selection_mutation explicit_recipients none             world_outcome_observed  unit_proven
   approach_dialogue_target            ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
+  assign_character_to_platoon         selection_mutation explicit_recipients none             world_outcome_observed  unit_proven
+  clear_character_jobs                global_ui          explicit_recipients none             world_outcome_observed  unit_proven
   close_active_interface              global_ui          none                none             world_outcome_observed  live_proven
   confirm_character_editor            global_ui          none                none             world_outcome_observed  unit_proven
   consult_advisor                     runtime_only       none                none             input_delivered         source_proven
@@ -44,15 +47,19 @@ INTERACTION CONTRACT (resolved from the sole operation registry)
   pause                               global_ui          none                none             world_outcome_observed  live_proven
   perform_character_order             ordinary_order     current_selection   dispatch_only    order_accepted          source_proven
   perform_context_action *            varies             current_selection   varies           varies                  unproven
+  perform_object_order                ordinary_order     current_selection   dispatch_only    order_accepted          unit_proven
   produce_resource_output             ordinary_order     current_selection   dispatch_only    world_outcome_observed  live_proven
   read_fieldbook                      runtime_only       none                none             input_delivered         source_proven
   recall_memory                       runtime_only       none                none             input_delivered         source_proven
-  regroup_with_squad_member           ordinary_order     explicit_recipients dispatch_only    world_outcome_observed  unproven
+  regroup_with_squad_member           ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
+  remove_squad_member_from_selection  selection_mutation explicit_recipients none             world_outcome_observed  unit_proven
   respond_to_immediate_threat         ordinary_order     explicit_recipients dispatch_only    order_accepted          unproven
   select_dialogue_option              global_ui          none                none             world_outcome_observed  live_proven
+  select_platoon                      selection_mutation explicit_recipients none             world_outcome_observed  unit_proven
   select_squad_member_exact           selection_mutation explicit_recipients none             world_outcome_observed  source_proven
   set_speed                           global_ui          none                none             world_outcome_observed  live_proven
   shift_into_body                     ordinary_order     named_body          dispatch_only    world_outcome_observed  source_proven
+  split_character_to_new_platoon      selection_mutation explicit_recipients none             world_outcome_observed  unit_proven
   stop                                runtime_only       none                none             input_delivered         source_proven
   survey_local_resources              global_ui          none                none             world_outcome_observed  live_proven
   transfer_item                       global_ui          none                none             world_outcome_observed  live_proven
@@ -65,7 +72,10 @@ INTERACTION CONTRACT (resolved from the sole operation registry)
 EXECUTION AND ROUTING
   operation                           exec               playback                 native cmd                 visibility
   activate_ui_control                 atomic_handler     any                      activate_ui_control        native_and_composite
+  add_squad_member_to_selection       atomic_handler     any                      add_squad_member_to_selection characters
   approach_dialogue_target            monitored_option   running_for_progress     approach_confirmed_vendor  dialogue_targets
+  assign_character_to_platoon         atomic_handler     any                      assign_character_to_platoon characters
+  clear_character_jobs                atomic_handler     any                      clear_character_jobs       characters
   close_active_interface              atomic_handler     any                      close_active_interface     interface_exit
   confirm_character_editor            atomic_handler     paused_transaction       confirm_character_editor   character_editor
   consult_advisor                     atomic_handler     any                      -                          runtime
@@ -77,15 +87,19 @@ EXECUTION AND ROUTING
   pause                               atomic_handler     any                      pause                      runtime
   perform_character_order             monitored_option   running_for_progress     perform_character_order    character_orders
   perform_context_action              monitored_option   varies                   perform_context_action     context_orders
+  perform_object_order                monitored_option   running_for_progress     perform_object_order       context_orders
   produce_resource_output             monitored_option   running_for_progress     produce_resource_output    native_and_composite
   read_fieldbook                      atomic_handler     any                      -                          runtime
   recall_memory                       atomic_handler     any                      -                          runtime
   regroup_with_squad_member           monitored_option   running_for_progress     regroup_with_squad_member  characters
+  remove_squad_member_from_selection  atomic_handler     any                      remove_squad_member_from_selection characters
   respond_to_immediate_threat         monitored_option   running_for_progress     move_in_direction          characters
   select_dialogue_option              atomic_handler     paused_transaction       select_dialogue_option     dialogue_options
+  select_platoon                      atomic_handler     any                      select_platoon             characters
   select_squad_member_exact           atomic_handler     any                      select_squad_member        characters
   set_speed                           atomic_handler     any                      set_speed                  runtime
   shift_into_body                     atomic_handler     running_for_progress     shift_into_body            body_shift
+  split_character_to_new_platoon      atomic_handler     any                      split_character_to_new_platoon characters
   stop                                atomic_handler     any                      -                          runtime
   survey_local_resources              monitored_option   any                      survey_local_resources     native_and_composite
   transfer_item                       atomic_handler     paused_transaction       transfer_item              item_transfers
@@ -94,7 +108,10 @@ EXECUTION AND ROUTING
 
 NATIVE COMMAND ROUTES
   activate_ui_control          -> activate_ui_control
+  add_squad_member_to_selection -> add_squad_member_to_selection
   approach_confirmed_vendor    -> approach_dialogue_target (vestigial name)
+  assign_character_to_platoon  -> assign_character_to_platoon
+  clear_character_jobs         -> clear_character_jobs
   close_active_interface       -> close_active_interface
   confirm_character_editor     -> confirm_character_editor
   exit_current_building        -> exit_current_building
@@ -104,12 +121,16 @@ NATIVE COMMAND ROUTES
   pause                        -> pause
   perform_character_order      -> perform_character_order
   perform_context_action       -> perform_context_action
+  perform_object_order         -> perform_object_order
   produce_resource_output      -> produce_resource_output
   regroup_with_squad_member    -> regroup_with_squad_member
+  remove_squad_member_from_selection -> remove_squad_member_from_selection
   select_dialogue_option       -> select_dialogue_option
+  select_platoon               -> select_platoon
   select_squad_member          -> select_squad_member_exact
   set_speed                    -> set_speed
   shift_into_body              -> shift_into_body
+  split_character_to_new_platoon -> split_character_to_new_platoon
   survey_local_resources       -> survey_local_resources
   transfer_item                -> transfer_item
   travel_to_map_destination    -> travel_to_map_destination

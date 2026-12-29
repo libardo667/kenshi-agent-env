@@ -206,6 +206,7 @@ class AdvisorConfig(ConfigModel):
     stall_window_actions: int = Field(default=12, ge=2, le=100)
     provider_sort: Literal["latency", "throughput", "price"] = "latency"
     require_parameters: bool = False
+    auto_consult_when_suggested: bool = False
 
 
 class MockConfig(ConfigModel):
@@ -362,7 +363,7 @@ class SafetyConfig(ConfigModel):
         default=15, ge=1, le=100
     )
     max_actions_per_minute: int = Field(default=90, ge=1, le=1000)
-    max_wait_seconds: float = Field(default=10.0, ge=0.0, le=60.0)
+    max_wait_seconds: float = Field(default=60.0, ge=0.0, le=60.0)
     block_clicks_when_telemetry_stale: bool = True
     allow_live_unpause_actions: bool = False
     # Which operations may be dispatched. Empty still means deny everything, so

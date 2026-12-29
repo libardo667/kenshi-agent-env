@@ -2057,6 +2057,187 @@ int main(int argc, char** argv)
             "serialized title acknowledgement invented a selected recipient");
     }
 
+    const char* const singleTargetSquadCommands[] = {
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs"
+    };
+    const char* const wireTailEmptyDest =
+        "\"context_action\":\"\","
+        "\"bearing_degrees\":0.0,"
+        "\"distance_units\":0.0,"
+        "\"minimum_output_quantity\":1,"
+        "\"destination_id\":\"\","
+        "\"section_name\":\"\","
+        "\"save_name\":\"\","
+        "\"game_start_id\":\"\","
+        "\"slot_x\":0,"
+        "\"slot_y\":0,"
+        "\"dialogue_option_index\":-1,"
+        "\"dialogue_option_text\":\"\","
+        "\"paused\":false,"
+        "\"speed_multiplier\":0.0,"
+        "\"quantity\":0}";
+    for (unsigned int idx = 0; idx < 5; ++idx)
+    {
+        std::ostringstream squadPayload;
+        squadPayload << "{"
+            << "\"schema_version\":\"1.6\","
+            << "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc" << idx << "\","
+            << "\"command\":\"" << singleTargetSquadCommands[idx] << "\","
+            << "\"control_mode\":\"native_assisted\","
+            << "\"identity_session_id\":\"session-test\","
+            << "\"based_on_revision\":{"
+            << "\"telemetry_sequence\":40,"
+            << "\"capability_epoch\":1,"
+            << "\"observed_at_monotonic\":12.5,"
+            << "\"frame_sequence\":100},"
+            << "\"selected_character_ids\":[\"entity-zill\",\"entity-slowline\"],"
+            << "\"target_id\":\"entity-ruka\","
+            << wireTailEmptyDest;
+        KenshiAgentTelemetry::NativeCommandRequest parsedSquad;
+        if (!KenshiAgentTelemetry::ParseNativeCommandRequest(
+                squadPayload.str(),
+                parsedSquad,
+                rejectionReason) ||
+            parsedSquad.command != singleTargetSquadCommands[idx] ||
+            parsedSquad.targetId != "entity-ruka")
+        {
+            return Fail(
+                std::string("failed to parse valid ") +
+                singleTargetSquadCommands[idx]);
+        }
+    }
+
+    const std::string validAssignPayload =
+        "{"
+        "\"schema_version\":\"1.6\","
+        "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc4\","
+        "\"command\":\"assign_character_to_platoon\","
+        "\"control_mode\":\"native_assisted\","
+        "\"identity_session_id\":\"session-test\","
+        "\"based_on_revision\":{"
+        "\"telemetry_sequence\":40,"
+        "\"capability_epoch\":1,"
+        "\"observed_at_monotonic\":12.5,"
+        "\"frame_sequence\":100},"
+        "\"selected_character_ids\":[\"entity-zill\"],"
+        "\"target_id\":\"entity-ruka\","
+        "\"context_action\":\"\","
+        "\"bearing_degrees\":0.0,"
+        "\"distance_units\":0.0,"
+        "\"minimum_output_quantity\":1,"
+        "\"destination_id\":\"platoon-Nameless_0\","
+        "\"section_name\":\"\","
+        "\"save_name\":\"\","
+        "\"game_start_id\":\"\","
+        "\"slot_x\":0,"
+        "\"slot_y\":0,"
+        "\"dialogue_option_index\":-1,"
+        "\"dialogue_option_text\":\"\","
+        "\"paused\":false,"
+        "\"speed_multiplier\":0.0,"
+        "\"quantity\":0}";
+    KenshiAgentTelemetry::NativeCommandRequest parsedAssign;
+    if (!KenshiAgentTelemetry::ParseNativeCommandRequest(
+            validAssignPayload,
+            parsedAssign,
+            rejectionReason) ||
+        parsedAssign.destinationId != "platoon-Nameless_0")
+    {
+        return Fail("failed to parse valid assign_character_to_platoon");
+    }
+
+    const std::string missingDestAssignPayload =
+        std::string("{") +
+        "\"schema_version\":\"1.6\","
+        "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc5\","
+        "\"command\":\"assign_character_to_platoon\","
+        "\"control_mode\":\"native_assisted\","
+        "\"identity_session_id\":\"session-test\","
+        "\"based_on_revision\":{"
+        "\"telemetry_sequence\":40,"
+        "\"capability_epoch\":1,"
+        "\"observed_at_monotonic\":12.5,"
+        "\"frame_sequence\":100},"
+        "\"selected_character_ids\":[\"entity-zill\"],"
+        "\"target_id\":\"entity-ruka\"," +
+        wireTailEmptyDest;
+    KenshiAgentTelemetry::NativeCommandRequest invalidAssign;
+    if (KenshiAgentTelemetry::ParseNativeCommandRequest(
+            missingDestAssignPayload,
+            invalidAssign,
+            rejectionReason) ||
+        rejectionReason != "malformed_request")
+    {
+        return Fail(
+            "assign_character_to_platoon without destination_id was accepted");
+    }
+
+    const char* const squadFixtureFiles[] = {
+        "valid_add_squad_selection_request.json",
+        "valid_remove_squad_selection_request.json",
+        "valid_select_platoon_request.json",
+        "valid_assign_platoon_request.json",
+        "valid_split_platoon_request.json",
+        "valid_clear_character_jobs_request.json",
+        "valid_object_order_request.json"
+    };
+    const char* const squadFixtureCommands[] = {
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "assign_character_to_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs",
+        "perform_object_order"
+    };
+    for (unsigned int fIdx = 0; fIdx < 7; ++fIdx)
+    {
+        const std::string fixturePayload =
+            ReadFile(prefix + squadFixtureFiles[fIdx]);
+        KenshiAgentTelemetry::NativeCommandRequest parsedFixture;
+        if (fixturePayload.empty() ||
+            !KenshiAgentTelemetry::ParseNativeCommandRequest(
+                fixturePayload,
+                parsedFixture,
+                rejectionReason) ||
+            parsedFixture.command != squadFixtureCommands[fIdx])
+        {
+            return Fail(
+                std::string("failed to parse golden fixture ") +
+                squadFixtureFiles[fIdx]);
+        }
+    }
+
+    const std::string emptyActionObjectOrderPayload =
+        std::string("{") +
+        "\"schema_version\":\"1.6\","
+        "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc6\","
+        "\"command\":\"perform_object_order\","
+        "\"control_mode\":\"native_assisted\","
+        "\"identity_session_id\":\"session-test\","
+        "\"based_on_revision\":{"
+        "\"telemetry_sequence\":40,"
+        "\"capability_epoch\":1,"
+        "\"observed_at_monotonic\":12.5,"
+        "\"frame_sequence\":100},"
+        "\"selected_character_ids\":[\"entity-zill\"],"
+        "\"target_id\":\"entity-bar-bed-01\"," +
+        wireTailEmptyDest;
+    KenshiAgentTelemetry::NativeCommandRequest invalidObjectOrder;
+    if (KenshiAgentTelemetry::ParseNativeCommandRequest(
+            emptyActionObjectOrderPayload,
+            invalidObjectOrder,
+            rejectionReason) ||
+        rejectionReason != "malformed_request")
+    {
+        return Fail(
+            "perform_object_order without context_action was accepted");
+    }
+
     std::cout
         << "Native protocol fixtures and semantics passed."
         << std::endl;

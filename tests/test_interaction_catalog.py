@@ -211,15 +211,15 @@ def test_generated_adapter_prose_describes_current_limits() -> None:
     assert "richer trade and theft adjudication is not claimed" in transfers
 
     context_orders = adapters["context_orders"].completeness_boundary
-    assert "Only squad-character first_aid" in context_orders
-    assert "indefinite standing job" in context_orders
-    assert "produce_resource_output" in context_orders
+    assert "standing natural-resource operate jobs" in context_orders
+    assert "squad-character first_aid" in context_orders
     assert "withheld" in context_orders
     assert "screen geometry" not in context_orders
 
     trade_windows = adapters["trade_windows"].completeness_boundary
     assert "greater-than-30-unit distance is withheld" in trade_windows
     assert "before rendering" in trade_windows
+    assert "Uncapped and distance-sorted" in trade_windows
     assert "exact trade-range predicate" in trade_windows
 
 

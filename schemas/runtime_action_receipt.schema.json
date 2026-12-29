@@ -35,6 +35,29 @@
       "title": "ActivateUIControlAction",
       "type": "object"
     },
+    "AddSquadMemberToSelectionAction": {
+      "additionalProperties": false,
+      "description": "Add one exact squad member to the current native multi-selection.",
+      "properties": {
+        "kind": {
+          "const": "add_squad_member_to_selection",
+          "default": "add_squad_member_to_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "AddSquadMemberToSelectionAction",
+      "type": "object"
+    },
     "AdvisorAttribution": {
       "additionalProperties": false,
       "properties": {
@@ -322,6 +345,36 @@
       "title": "ApproachDialogueTargetAction",
       "type": "object"
     },
+    "AssignCharacterToPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Reassign one exact player character into an existing player platoon.",
+      "properties": {
+        "kind": {
+          "const": "assign_character_to_platoon",
+          "default": "assign_character_to_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "destination_platoon_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Destination Platoon Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "destination_platoon_id"
+      ],
+      "title": "AssignCharacterToPlatoonAction",
+      "type": "object"
+    },
     "AuthorizationCode": {
       "description": "Why an operation may or may not emit host input right now.",
       "enum": [
@@ -603,6 +656,29 @@
         "path"
       ],
       "title": "CapabilityCondition",
+      "type": "object"
+    },
+    "ClearCharacterJobsAction": {
+      "additionalProperties": false,
+      "description": "Clear standing jobs and non-slave permanent jobs for one player character.",
+      "properties": {
+        "kind": {
+          "const": "clear_character_jobs",
+          "default": "clear_character_jobs",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "ClearCharacterJobsAction",
       "type": "object"
     },
     "ClickAction": {
@@ -1325,6 +1401,12 @@
             "approach_confirmed_vendor",
             "move_to_character",
             "select_squad_member",
+            "add_squad_member_to_selection",
+            "remove_squad_member_from_selection",
+            "select_platoon",
+            "assign_character_to_platoon",
+            "split_character_to_new_platoon",
+            "clear_character_jobs",
             "shift_body_platoon",
             "shift_into_body",
             "regroup_with_squad_member",
@@ -1333,6 +1415,7 @@
             "exit_current_building",
             "perform_context_action",
             "perform_character_order",
+            "perform_object_order",
             "produce_resource_output",
             "transfer_item",
             "open_trade_window",
@@ -1692,6 +1775,37 @@
       "title": "PerformContextAction",
       "type": "object"
     },
+    "PerformObjectOrderAction": {
+      "additionalProperties": false,
+      "description": "Issue one order Kenshi currently advertises on one exact world object.\n\nRoutes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`\n(beds, chests, locked doors, cages, campfires, crafting benches, turrets,\ntraining dummies, ground items, etc.) through Kenshi's native\n`newPlayerTaskSelectedCharacters` dispatcher without hand-written verb fences.",
+      "properties": {
+        "kind": {
+          "const": "perform_object_order",
+          "default": "perform_object_order",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "order": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "order"
+      ],
+      "title": "PerformObjectOrderAction",
+      "type": "object"
+    },
     "PointerActionClass": {
       "description": "How an action's coordinates are derived, which decides what must match.\n\n`coordinate_independent` actions carry no screen position at all.\n`semantic_current` actions resolve their position from live control,\ntooltip, or entity bounds that are re-read inside the input lease, so they\nsurvive a resolution change. `profile_calibrated` actions replay fixed\nnormalized coordinates and are valid only under one exact identity.",
       "enum": [
@@ -1850,6 +1964,29 @@
       "title": "RegroupWithSquadMemberAction",
       "type": "object"
     },
+    "RemoveSquadMemberFromSelectionAction": {
+      "additionalProperties": false,
+      "description": "Remove one exact squad member from a multi-character native selection.",
+      "properties": {
+        "kind": {
+          "const": "remove_squad_member_from_selection",
+          "default": "remove_squad_member_from_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "RemoveSquadMemberFromSelectionAction",
+      "type": "object"
+    },
     "RespondToImmediateThreatAction": {
       "additionalProperties": false,
       "description": "Choose whether one selected actor engages or withdraws from a threat.\n\nThe runtime owns playback, an observed escape vector for withdrawal,\ncontinuous threat and squad-health observation, timeout, interruption, and\nthe terminal pause. The planner chooses only the actor and gameplay policy.",
@@ -1948,6 +2085,29 @@
         "option_text"
       ],
       "title": "SelectDialogueOptionAction",
+      "type": "object"
+    },
+    "SelectPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Activate one exact player platoon tab and select all of its living members.",
+      "properties": {
+        "kind": {
+          "const": "select_platoon",
+          "default": "select_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SelectPlatoonAction",
       "type": "object"
     },
     "SelectSquadMemberExactAction": {
@@ -2125,6 +2285,29 @@
         "target_id"
       ],
       "title": "ShiftIntoBodyAction",
+      "type": "object"
+    },
+    "SplitCharacterToNewPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Split one exact player character from a multi-member platoon into a new platoon.",
+      "properties": {
+        "kind": {
+          "const": "split_character_to_new_platoon",
+          "default": "split_character_to_new_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SplitCharacterToNewPlatoonAction",
       "type": "object"
     },
     "StopAction": {
@@ -2405,6 +2588,24 @@
           "$ref": "#/$defs/SelectSquadMemberExactAction"
         },
         {
+          "$ref": "#/$defs/AddSquadMemberToSelectionAction"
+        },
+        {
+          "$ref": "#/$defs/RemoveSquadMemberFromSelectionAction"
+        },
+        {
+          "$ref": "#/$defs/SelectPlatoonAction"
+        },
+        {
+          "$ref": "#/$defs/AssignCharacterToPlatoonAction"
+        },
+        {
+          "$ref": "#/$defs/SplitCharacterToNewPlatoonAction"
+        },
+        {
+          "$ref": "#/$defs/ClearCharacterJobsAction"
+        },
+        {
           "$ref": "#/$defs/ShiftIntoBodyAction"
         },
         {
@@ -2439,6 +2640,9 @@
         },
         {
           "$ref": "#/$defs/PerformCharacterOrderAction"
+        },
+        {
+          "$ref": "#/$defs/PerformObjectOrderAction"
         },
         {
           "$ref": "#/$defs/RespondToImmediateThreatAction"

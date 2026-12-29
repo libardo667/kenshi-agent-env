@@ -282,6 +282,51 @@ class SelectSquadMemberExactAction(StrictModel):
     target_id: str = Field(min_length=1, max_length=200)
 
 
+class AddSquadMemberToSelectionAction(StrictModel):
+    """Add one exact squad member to the current native multi-selection."""
+
+    kind: Literal["add_squad_member_to_selection"] = "add_squad_member_to_selection"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class RemoveSquadMemberFromSelectionAction(StrictModel):
+    """Remove one exact squad member from a multi-character native selection."""
+
+    kind: Literal["remove_squad_member_from_selection"] = (
+        "remove_squad_member_from_selection"
+    )
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class SelectPlatoonAction(StrictModel):
+    """Activate one exact player platoon tab and select all of its living members."""
+
+    kind: Literal["select_platoon"] = "select_platoon"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class AssignCharacterToPlatoonAction(StrictModel):
+    """Reassign one exact player character into an existing player platoon."""
+
+    kind: Literal["assign_character_to_platoon"] = "assign_character_to_platoon"
+    target_id: str = Field(min_length=1, max_length=200)
+    destination_platoon_id: str = Field(min_length=1, max_length=200)
+
+
+class SplitCharacterToNewPlatoonAction(StrictModel):
+    """Split one exact player character from a multi-member platoon into a new platoon."""
+
+    kind: Literal["split_character_to_new_platoon"] = "split_character_to_new_platoon"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class ClearCharacterJobsAction(StrictModel):
+    """Clear standing jobs and non-slave permanent jobs for one player character."""
+
+    kind: Literal["clear_character_jobs"] = "clear_character_jobs"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
 class ProduceResourceOutputAction(StrictModel):
     """Internal production phase retained until a bounded output yield exists."""
 
@@ -515,6 +560,20 @@ class PerformCharacterOrderAction(StrictModel):
     """
 
     kind: Literal["perform_character_order"] = "perform_character_order"
+    target_id: str = Field(min_length=1, max_length=200)
+    order: str = Field(min_length=1, max_length=80, pattern=r"^[a-z][a-z0-9_]*$")
+
+
+class PerformObjectOrderAction(StrictModel):
+    """Issue one order Kenshi currently advertises on one exact world object.
+
+    Routes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`
+    (beds, chests, locked doors, cages, campfires, crafting benches, turrets,
+    training dummies, ground items, etc.) through Kenshi's native
+    `newPlayerTaskSelectedCharacters` dispatcher without hand-written verb fences.
+    """
+
+    kind: Literal["perform_object_order"] = "perform_object_order"
     target_id: str = Field(min_length=1, max_length=200)
     order: str = Field(min_length=1, max_length=80, pattern=r"^[a-z][a-z0-9_]*$")
 
@@ -783,6 +842,12 @@ RuntimeControlAction: TypeAlias = (
 
 AtomicRuntimeOperation: TypeAlias = (
     SelectSquadMemberExactAction
+    | AddSquadMemberToSelectionAction
+    | RemoveSquadMemberFromSelectionAction
+    | SelectPlatoonAction
+    | AssignCharacterToPlatoonAction
+    | SplitCharacterToNewPlatoonAction
+    | ClearCharacterJobsAction
     | ShiftIntoBodyAction
     | SurveyLocalResourcesAction
     | OpenTradeWindowAction
@@ -799,6 +864,7 @@ CompositeRuntimeOperation: TypeAlias = (
     | PerformContextAction
     | ProduceResourceOutputAction
     | PerformCharacterOrderAction
+    | PerformObjectOrderAction
     | RespondToImmediateThreatAction
     | RegroupWithSquadMemberAction
     | MoveToCharacterAction
@@ -827,7 +893,14 @@ SEMANTIC_ACTION_KINDS: frozenset[str] = frozenset(
     {
         "approach_dialogue_target",
         "select_squad_member_exact",
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "assign_character_to_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs",
         "perform_character_order",
+        "perform_object_order",
         "perform_context_action",
         "produce_resource_output",
         "open_trade_window",

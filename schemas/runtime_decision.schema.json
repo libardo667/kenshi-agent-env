@@ -56,6 +56,29 @@
       "title": "ActivateUIControlAction",
       "type": "object"
     },
+    "AddSquadMemberToSelectionAction": {
+      "additionalProperties": false,
+      "description": "Add one exact squad member to the current native multi-selection.",
+      "properties": {
+        "kind": {
+          "const": "add_squad_member_to_selection",
+          "default": "add_squad_member_to_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "AddSquadMemberToSelectionAction",
+      "type": "object"
+    },
     "AdvisorBriefEvidence": {
       "additionalProperties": false,
       "description": "Advice, not world evidence. Rendered as such wherever it is stored.",
@@ -223,6 +246,36 @@
       "title": "AppendFieldbookEntryOperation",
       "type": "object"
     },
+    "AssignCharacterToPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Reassign one exact player character into an existing player platoon.",
+      "properties": {
+        "kind": {
+          "const": "assign_character_to_platoon",
+          "default": "assign_character_to_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "destination_platoon_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Destination Platoon Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "destination_platoon_id"
+      ],
+      "title": "AssignCharacterToPlatoonAction",
+      "type": "object"
+    },
     "BoundAffordance": {
       "additionalProperties": false,
       "description": "Runtime provenance retained after an exact affordance selection is compiled.",
@@ -284,6 +337,29 @@
         "offered_at_telemetry_sequence"
       ],
       "title": "BoundAffordance",
+      "type": "object"
+    },
+    "ClearCharacterJobsAction": {
+      "additionalProperties": false,
+      "description": "Clear standing jobs and non-slave permanent jobs for one player character.",
+      "properties": {
+        "kind": {
+          "const": "clear_character_jobs",
+          "default": "clear_character_jobs",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "ClearCharacterJobsAction",
       "type": "object"
     },
     "CloseActiveInterfaceAction": {
@@ -785,6 +861,29 @@
       "title": "ReinforceMemoryOperation",
       "type": "object"
     },
+    "RemoveSquadMemberFromSelectionAction": {
+      "additionalProperties": false,
+      "description": "Remove one exact squad member from a multi-character native selection.",
+      "properties": {
+        "kind": {
+          "const": "remove_squad_member_from_selection",
+          "default": "remove_squad_member_from_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "RemoveSquadMemberFromSelectionAction",
+      "type": "object"
+    },
     "ResolveMemoryOperation": {
       "additionalProperties": false,
       "description": "Close an open commitment or question with the evidence that closed it.",
@@ -941,6 +1040,29 @@
       "title": "SelectFieldbookProjectOperation",
       "type": "object"
     },
+    "SelectPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Activate one exact player platoon tab and select all of its living members.",
+      "properties": {
+        "kind": {
+          "const": "select_platoon",
+          "default": "select_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SelectPlatoonAction",
+      "type": "object"
+    },
     "SelectSquadMemberExactAction": {
       "additionalProperties": false,
       "description": "Select one exact squad member through native stable identity.",
@@ -1036,6 +1158,29 @@
         "target_id"
       ],
       "title": "ShiftIntoBodyAction",
+      "type": "object"
+    },
+    "SplitCharacterToNewPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Split one exact player character from a multi-member platoon into a new platoon.",
+      "properties": {
+        "kind": {
+          "const": "split_character_to_new_platoon",
+          "default": "split_character_to_new_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SplitCharacterToNewPlatoonAction",
       "type": "object"
     },
     "StopAction": {
@@ -1302,6 +1447,24 @@
         },
         {
           "$ref": "#/$defs/SelectSquadMemberExactAction"
+        },
+        {
+          "$ref": "#/$defs/AddSquadMemberToSelectionAction"
+        },
+        {
+          "$ref": "#/$defs/RemoveSquadMemberFromSelectionAction"
+        },
+        {
+          "$ref": "#/$defs/SelectPlatoonAction"
+        },
+        {
+          "$ref": "#/$defs/AssignCharacterToPlatoonAction"
+        },
+        {
+          "$ref": "#/$defs/SplitCharacterToNewPlatoonAction"
+        },
+        {
+          "$ref": "#/$defs/ClearCharacterJobsAction"
         },
         {
           "$ref": "#/$defs/ShiftIntoBodyAction"

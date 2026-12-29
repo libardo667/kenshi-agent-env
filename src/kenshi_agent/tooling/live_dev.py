@@ -2357,6 +2357,8 @@ def _run_agent(
                         "companion",
                         "--owner-pid",
                         str(os.getpid()),
+                        "--window-title-contains",
+                        config.capture.window_title_contains,
                     ],
                     cwd=Path.cwd(),
                 )

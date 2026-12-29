@@ -31,7 +31,7 @@ HARDCODED WORLD-TARGET SURFACE
   decided. Coverage is bounded by the plug-in, not by exploration.
 
 DISCOVERY MECHANISM ACTIVE
-  ProbeMenuOrders call sites: 10
+  ProbeMenuOrders call sites: 11
   Kenshi's own context-menu builder answers which orders apply to
   each exact target. The full TaskType vocabulary labels those raw
   values; only bespoke typed context-action routing remains bounded

@@ -611,3 +611,52 @@ def test_a_recorded_outcome_remembers_the_game_session_it_happened_in(
         assert outcomes[0]["payload"]["identity_session_id"] == session
 
     asyncio.run(scenario())
+
+
+
+def test_outcome_recorder_reports_platoon_reassignment_and_active_tab_changes() -> None:
+    before = TelemetrySnapshot.model_validate(
+        {
+            "roster": [
+                {"id": "char-zill", "name": "Zill", "platoon_id": "platoon-0"},
+                {"id": "char-slowline", "name": "Slowline", "platoon_id": "platoon-0"},
+                {"id": "char-ruka", "name": "Ruka", "platoon_id": "platoon-1"},
+            ],
+            "platoons": [
+                {
+                    "id": "platoon-0",
+                    "name": "Nameless_0",
+                    "member_ids": ["char-zill", "char-slowline"],
+                },
+                {"id": "platoon-1", "name": "Nameless_1", "member_ids": ["char-ruka"]},
+            ],
+            "platoons_complete": True,
+            "active_platoon_id": "platoon-1",
+            "primary_character_id": "char-zill",
+            "selected_character_ids": ["char-zill"],
+        }
+    )
+    after = TelemetrySnapshot.model_validate(
+        {
+            "roster": [
+                {"id": "char-zill", "name": "Zill", "platoon_id": "platoon-0"},
+                {"id": "char-slowline", "name": "Slowline", "platoon_id": "platoon-0"},
+                {"id": "char-ruka", "name": "Ruka", "platoon_id": "platoon-0"},
+            ],
+            "platoons": [
+                {
+                    "id": "platoon-0",
+                    "name": "Nameless_0",
+                    "member_ids": ["char-zill", "char-slowline", "char-ruka"],
+                },
+            ],
+            "platoons_complete": True,
+            "active_platoon_id": "platoon-0",
+            "primary_character_id": "char-zill",
+            "selected_character_ids": ["char-zill"],
+        }
+    )
+    changes = OutcomeRecorder._telemetry_changes(before, after, target_id="char-ruka")
+    assert "active platoon: 'platoon-1' -> 'platoon-0'" in changes
+    assert "platoon count: 2 -> 1" in changes
+    assert "Ruka platoon: 'platoon-1' -> 'platoon-0'" in changes

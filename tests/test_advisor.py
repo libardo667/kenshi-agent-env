@@ -929,3 +929,77 @@ def test_runtime_never_shortens_the_configured_advisor_timeout(
         assert session.latest_brief is not None
 
     asyncio.run(scenario())
+
+
+def test_advisor_service_auto_consults_when_suggested_and_emits_one_shot_nudge(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        corpus = GuideCorpus.load(ROOT / "knowledge" / "kenshi_strategy_v1.yaml")
+        fake_client = FakeStrategyAdvisor()
+        session = AdvisorSession(
+            advisor_config(
+                cooldown_steps=0,
+                cadence_steps=5,
+                auto_consult_when_suggested=True,
+            ),
+            corpus,
+            fake_client,
+        )
+        logger = SessionLogger(tmp_path / "events.jsonl", "advisor-auto-consult")
+        runtime = AgentRuntime(
+            run_id="advisor-auto-consult",
+            environment=MockEnvironment(
+                MockConfig(random_events=False),
+                tmp_path,
+                "advisor-auto-consult",
+            ),
+            planner=ConsultThenStopPlanner(),
+            advisor=session,
+            policy=OperationPolicy(
+                SafetyConfig(
+                    supervisor_enabled=False,
+                    allow_action_kinds=["consult_advisor", "stop"],
+                    max_actions_per_minute=500,
+                ),
+            ),
+            reflexes=ReflexEngine(),
+            logger=logger,
+            memory=None,
+            memory_limit=0,
+            minimum_memory_salience=0.0,
+        )
+        try:
+            early = runtime.planner_context.decorate(observation(step_index=2))
+            assert early.advisor.suggested is False
+            unchanged = await runtime.advisor_service.maybe_auto_consult(early)
+            assert runtime.advisor_service._task is None
+            assert unchanged.advisor.request_pending is False
+
+            due = runtime.planner_context.decorate(observation(step_index=5))
+            assert due.advisor.suggested is True
+            queued = await runtime.advisor_service.maybe_auto_consult(due)
+            assert queued.advisor.request_pending is True
+            assert queued.advisor.may_request is False
+            task = runtime.advisor_service._task
+            assert task is not None
+            await task
+
+            notice = runtime.advisor_service.consume_unseen_auto_brief_notice()
+            assert notice is not None
+            assert "Acquire edible food." in notice
+            assert runtime.advisor_service.consume_unseen_auto_brief_notice() is None
+            assert fake_client.calls == 1
+        finally:
+            logger.close()
+
+        events = [
+            json.loads(line)["event_type"]
+            for line in (tmp_path / "events.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert "advisor_request_queued" in events
+        assert "advisor_result" in events
+        assert "action_receipt" not in events
+
+    asyncio.run(scenario())

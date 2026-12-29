@@ -35,7 +35,10 @@ from .core.operation import (
     GAME_SPEED_MULTIPLIER_BY_GEAR,
     Action,
     ActivateUIControlAction,
+    AddSquadMemberToSelectionAction,
     ApproachDialogueTargetAction,
+    AssignCharacterToPlatoonAction,
+    ClearCharacterJobsAction,
     CloseActiveInterfaceAction,
     ConfirmCharacterEditorAction,
     ConsultAdvisorAction,
@@ -49,16 +52,20 @@ from .core.operation import (
     PauseAction,
     PerformCharacterOrderAction,
     PerformContextAction,
+    PerformObjectOrderAction,
     PointerActionClass,
     ProduceResourceOutputAction,
     ReadFieldbookAction,
     RecallMemoryAction,
     RegroupWithSquadMemberAction,
+    RemoveSquadMemberFromSelectionAction,
     RespondToImmediateThreatAction,
     SelectDialogueOptionAction,
+    SelectPlatoonAction,
     SelectSquadMemberExactAction,
     SetSpeedAction,
     ShiftIntoBodyAction,
+    SplitCharacterToNewPlatoonAction,
     StopAction,
     SurveyLocalResourcesAction,
     TransferItemAction,
@@ -97,8 +104,13 @@ from .operation_binders import (
 from .operation_binders import (
     OperationBinding,
     active_interface_is_open,
+    add_squad_member_selection_is_currently_authorable,
+    assign_character_to_platoon_is_currently_authorable,
     bind_activate_ui_control,
+    bind_add_squad_member_to_selection,
     bind_approach_dialogue_target,
+    bind_assign_character_to_platoon,
+    bind_clear_character_jobs,
     bind_close_active_interface,
     bind_confirm_character_editor,
     bind_exit_current_building,
@@ -107,25 +119,34 @@ from .operation_binders import (
     bind_open_trade_window,
     bind_perform_character_order,
     bind_perform_context_action,
+    bind_perform_object_order,
     bind_produce_resource_output,
     bind_regroup_with_squad_member,
+    bind_remove_squad_member_from_selection,
     bind_respond_to_immediate_threat,
     bind_runtime_cognitive,
     bind_runtime_control,
     bind_select_dialogue_option,
+    bind_select_platoon,
     bind_select_squad_member_exact,
     bind_shift_into_body,
+    bind_split_character_to_new_platoon,
     bind_survey_local_resources,
     bind_transfer_item,
     bind_travel_to_map_destination,
     character_editor_is_currently_authorable,
+    clear_character_jobs_is_currently_authorable,
     context_action_is_currently_authorable,
     dialogue_option_is_currently_authorable,
     exact_squad_member_selection_is_currently_authorable,
     map_travel_is_currently_authorable,
     perform_character_order_is_currently_authorable,
+    perform_object_order_is_currently_authorable,
+    remove_squad_member_selection_is_currently_authorable,
     resource_production_is_currently_authorable,
+    select_platoon_is_currently_authorable,
     shift_into_body_is_currently_authorable,
+    split_character_to_new_platoon_is_currently_authorable,
     squad_regroup_is_currently_authorable,
     survey_local_resources_is_currently_authorable,
     threat_response_is_currently_authorable,
@@ -135,6 +156,15 @@ from .operation_binders import (
 )
 from .operation_binders import (
     _body_is_shiftable as _body_is_shiftable,
+)
+from .operation_binders import (
+    _immobile_selected_members as _immobile_selected_members,
+)
+from .operation_binders import (
+    _incapacitated_selected_members as _incapacitated_selected_members,
+)
+from .operation_binders import (
+    character_has_clearable_jobs as character_has_clearable_jobs,
 )
 from .operation_binders import (
     require_bound as require_bound,
@@ -152,6 +182,12 @@ NATIVE_APPROACH_CAPABILITY_ALIASES: frozenset[str] = frozenset(
 )
 NATIVE_MOVE_CAPABILITY = "control.move_to_character"
 NATIVE_SQUAD_SELECTION_CAPABILITY = "control.select_squad_member"
+NATIVE_ADD_SQUAD_SELECTION_CAPABILITY = "control.add_squad_member_to_selection"
+NATIVE_REMOVE_SQUAD_SELECTION_CAPABILITY = "control.remove_squad_member_from_selection"
+NATIVE_SELECT_PLATOON_CAPABILITY = "control.select_platoon"
+NATIVE_ASSIGN_PLATOON_CAPABILITY = "control.assign_character_to_platoon"
+NATIVE_SPLIT_PLATOON_CAPABILITY = "control.split_character_to_new_platoon"
+NATIVE_CLEAR_CHARACTER_JOBS_CAPABILITY = "control.clear_character_jobs"
 NATIVE_SQUAD_REGROUP_CAPABILITY = "control.regroup_with_squad_member"
 NATIVE_DIRECTION_CAPABILITY = "control.move_in_direction"
 NATIVE_MAP_TRAVEL_CAPABILITY = "control.travel_to_map_destination"
@@ -162,6 +198,7 @@ NATIVE_RESOURCE_OUTPUT_READY_RESULT = "resource_output_ready"
 NATIVE_RESOURCE_TASK_RELEASED_RESULT = "resource_output_ready_task_released"
 NATIVE_CONTEXT_ACTION_CAPABILITY = "control.perform_context_action"
 NATIVE_CHARACTER_ORDER_CAPABILITY = "control.perform_character_order"
+NATIVE_OBJECT_ORDER_CAPABILITY = "control.perform_object_order"
 NEARBY_ORDERABLE_TASKS_CAPABILITY = "nearby.orderable_tasks"
 NATIVE_SHIFT_BODY_CAPABILITY = "control.shift_into_body"
 NATIVE_RESOURCE_SURVEY_CAPABILITY = "control.survey_local_resources"
@@ -225,6 +262,11 @@ def _wire_character_order(action: Action) -> WireFields:
     return {"target_id": order.target_id, "context_action": order.order}
 
 
+def _wire_object_order(action: Action) -> WireFields:
+    order = cast(PerformObjectOrderAction, action)
+    return {"target_id": order.target_id, "context_action": order.order}
+
+
 def _wire_resource_output(action: Action) -> WireFields:
     output = cast(ProduceResourceOutputAction, action)
     return {
@@ -259,6 +301,14 @@ def _wire_dialogue_option(action: Action) -> WireFields:
         "target_id": option.dialogue_target_id,
         "dialogue_option_index": option.option_index,
         "dialogue_option_text": option.option_text,
+    }
+
+
+def _wire_assign_platoon(action: Action) -> WireFields:
+    assignment = cast(AssignCharacterToPlatoonAction, action)
+    return {
+        "target_id": assignment.target_id,
+        "destination_id": assignment.destination_platoon_id,
     }
 
 
@@ -1091,11 +1141,7 @@ PAUSE_DEFINITION = _runtime_control_definition(
 SET_SPEED_DEFINITION = _runtime_control_definition(
     kind="set_speed",
     operation_type=SetSpeedAction,
-    summary=(
-        "Restore exact normal 1x playback. Direct faster gears are not live "
-        "authorable; an operation may own them only behind its exact local or "
-        "stationary phase gate."
-    ),
+    summary="Set running playback speed to gear 1 (1x), 2 (3x), or 3 (5x).",
     handler_key="runtime.set_speed",
     interaction=global_ui(milestone=CompletionMilestone.WORLD_OUTCOME_OBSERVED),
 )
@@ -1187,6 +1233,254 @@ SELECT_SQUAD_MEMBER_EXACT_DEFINITION = OperationDefinition(
 )
 
 
+ADD_SQUAD_MEMBER_TO_SELECTION_DEFINITION = OperationDefinition(
+    kind="add_squad_member_to_selection",
+    wire_command="add_squad_member_to_selection",
+    project_wire_fields=_wire_target(),
+    version="1.0",
+    interaction=selection_mutation(),
+    operation_type=AddSquadMemberToSelectionAction,
+    summary=(
+        "Add one unselected living squad member to the current multi-character "
+        "selection by stable native identity without deselecting currently "
+        "selected members."
+    ),
+    argument_source="target_id is copied from one unselected living roster entry.",
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_ADD_SQUAD_SELECTION_CAPABILITY,
+            "identity.stable_handles",
+            "roster.basic",
+            "selection.complete",
+        }
+    ),
+    capability_aliases=frozenset(),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=1,
+    reference_fields=("target_id",),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.ATOMIC_HANDLER,
+    receipt_kind="semantic_squad_selection",
+    bind=bind_add_squad_member_to_selection,
+    handler_key="movement.add_squad_member_to_selection",
+    controller_verified=True,
+    native_terminal_success_reasons=frozenset({"squad_member_added_to_selection"}),
+    authorable_when=add_squad_member_selection_is_currently_authorable,
+)
+
+
+REMOVE_SQUAD_MEMBER_FROM_SELECTION_DEFINITION = OperationDefinition(
+    kind="remove_squad_member_from_selection",
+    wire_command="remove_squad_member_from_selection",
+    project_wire_fields=_wire_target(),
+    version="1.0",
+    interaction=selection_mutation(),
+    operation_type=RemoveSquadMemberFromSelectionAction,
+    summary=(
+        "Remove one currently selected squad member from a multi-character "
+        "selection while preserving a valid primary character among the "
+        "remaining selected members."
+    ),
+    argument_source="target_id is copied from one currently selected roster entry.",
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_REMOVE_SQUAD_SELECTION_CAPABILITY,
+            "identity.stable_handles",
+            "roster.basic",
+            "selection.complete",
+        }
+    ),
+    capability_aliases=frozenset(),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=1,
+    reference_fields=("target_id",),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.ATOMIC_HANDLER,
+    receipt_kind="semantic_squad_selection",
+    bind=bind_remove_squad_member_from_selection,
+    handler_key="movement.remove_squad_member_from_selection",
+    controller_verified=True,
+    native_terminal_success_reasons=frozenset({"squad_member_removed_from_selection"}),
+    authorable_when=remove_squad_member_selection_is_currently_authorable,
+)
+
+
+SELECT_PLATOON_DEFINITION = OperationDefinition(
+    kind="select_platoon",
+    wire_command="select_platoon",
+    project_wire_fields=_wire_target(),
+    version="1.0",
+    interaction=selection_mutation(),
+    operation_type=SelectPlatoonAction,
+    summary=(
+        "Switch Kenshi's active squad tab to one exact player platoon and "
+        "select all of its living members together."
+    ),
+    argument_source="target_id is copied from one exact telemetry.platoons entry.",
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_SELECT_PLATOON_CAPABILITY,
+            "identity.stable_handles",
+            "roster.basic",
+            "selection.complete",
+            "platoons.membership",
+            "platoons.active",
+        }
+    ),
+    capability_aliases=frozenset(),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=1,
+    reference_fields=("target_id",),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.ATOMIC_HANDLER,
+    receipt_kind="semantic_squad_selection",
+    bind=bind_select_platoon,
+    handler_key="movement.select_platoon",
+    controller_verified=True,
+    native_terminal_success_reasons=frozenset({"platoon_selected"}),
+    authorable_when=select_platoon_is_currently_authorable,
+)
+
+
+ASSIGN_CHARACTER_TO_PLATOON_DEFINITION = OperationDefinition(
+    kind="assign_character_to_platoon",
+    wire_command="assign_character_to_platoon",
+    project_wire_fields=_wire_assign_platoon,
+    version="1.0",
+    interaction=selection_mutation(),
+    operation_type=AssignCharacterToPlatoonAction,
+    summary=(
+        "Reassign one living player character into an existing player platoon, "
+        "preserving selection handles across container migration and switching "
+        "the active squad tab if the previous platoon becomes empty."
+    ),
+    argument_source=(
+        "target_id is copied from telemetry.roster and destination_platoon_id "
+        "from a distinct telemetry.platoons entry."
+    ),
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_ASSIGN_PLATOON_CAPABILITY,
+            "identity.stable_handles",
+            "roster.basic",
+            "platoons.membership",
+            "platoons.active",
+        }
+    ),
+    capability_aliases=frozenset(),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=1,
+    reference_fields=("target_id", "destination_platoon_id"),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.ATOMIC_HANDLER,
+    receipt_kind="semantic_platoon_management",
+    bind=bind_assign_character_to_platoon,
+    handler_key="movement.assign_character_to_platoon",
+    controller_verified=True,
+    native_terminal_success_reasons=frozenset({"character_assigned_to_platoon"}),
+    authorable_when=assign_character_to_platoon_is_currently_authorable,
+)
+
+
+SPLIT_CHARACTER_TO_NEW_PLATOON_DEFINITION = OperationDefinition(
+    kind="split_character_to_new_platoon",
+    wire_command="split_character_to_new_platoon",
+    project_wire_fields=_wire_target(),
+    version="1.0",
+    interaction=selection_mutation(),
+    operation_type=SplitCharacterToNewPlatoonAction,
+    summary=(
+        "Create a new player squad and move one living player character out of "
+        "a multi-member platoon into that newly created platoon."
+    ),
+    argument_source=(
+        "target_id is copied from a living telemetry.roster entry whose "
+        "current platoon has at least two members."
+    ),
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_SPLIT_PLATOON_CAPABILITY,
+            "identity.stable_handles",
+            "roster.basic",
+            "platoons.membership",
+            "platoons.active",
+        }
+    ),
+    capability_aliases=frozenset(),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=1,
+    reference_fields=("target_id",),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.ATOMIC_HANDLER,
+    receipt_kind="semantic_platoon_management",
+    bind=bind_split_character_to_new_platoon,
+    handler_key="movement.split_character_to_new_platoon",
+    controller_verified=True,
+    native_terminal_success_reasons=frozenset({"character_split_to_new_platoon"}),
+    authorable_when=split_character_to_new_platoon_is_currently_authorable,
+)
+
+
+CLEAR_CHARACTER_JOBS_DEFINITION = OperationDefinition(
+    kind="clear_character_jobs",
+    wire_command="clear_character_jobs",
+    project_wire_fields=_wire_target(),
+    version="1.0",
+    interaction=global_ui(
+        milestone=CompletionMilestone.WORLD_OUTCOME_OBSERVED,
+        recipients=RecipientScope.EXPLICIT_RECIPIENTS,
+    ),
+    operation_type=ClearCharacterJobsAction,
+    summary=(
+        "Clear standing player jobs and non-slave permanent jobs on one living "
+        "squad member so retained assignments stop overriding new orders, while "
+        "preserving engine-enforced _SLAVE_OBEDIENCE."
+    ),
+    argument_source=(
+        "target_id is copied from a living telemetry.roster entry holding "
+        "clearable standing jobs or non-slave permanent jobs."
+    ),
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_CLEAR_CHARACTER_JOBS_CAPABILITY,
+            "identity.stable_handles",
+            "roster.basic",
+            "roster.work_channels",
+        }
+    ),
+    capability_aliases=frozenset(),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=1,
+    reference_fields=("target_id",),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.ATOMIC_HANDLER,
+    receipt_kind="semantic_job_management",
+    bind=bind_clear_character_jobs,
+    handler_key="movement.clear_character_jobs",
+    controller_verified=True,
+    native_terminal_success_reasons=frozenset({"character_jobs_cleared"}),
+    authorable_when=clear_character_jobs_is_currently_authorable,
+)
+
+
 PERFORM_CONTEXT_ACTION_DEFINITION = OperationDefinition(
     kind="perform_context_action",
     wire_command="perform_context_action",
@@ -1199,8 +1493,9 @@ PERFORM_CONTEXT_ACTION_DEFINITION = OperationDefinition(
         "Attempt one exact contextual action advertised by a current world object. "
         "The native controller rechecks the target and reviewed semantic task, then "
         "owns execution until Kenshi reports acceptance at the target. For a natural "
-        "resource, acceptance means an exact selected identity entered the engine's "
-        "current-operator set; selection or queued work alone never completes it."
+        "resource, operate assigns a standing background mining job that completes "
+        "once an exact selected identity enters the engine's current-operator set "
+        "and continues until cleared via clear_character_jobs."
     ),
     argument_source=(
         "target_id and context_action must be copied as an exact pair from the "
@@ -1253,9 +1548,8 @@ PRODUCE_RESOURCE_OUTPUT_DEFINITION = OperationDefinition(
         "resource output inventory reaches its requested exact threshold. Current "
         "operators come only from "
         "Kenshi's accepted-operator set; selection and queued work are not acceptance. "
-        "The approach remains at 1x, 5x playback is permitted only while an exact "
-        "selected recipient remains in that accepted-operator set, and the runtime "
-        "restores 1x before every terminal. "
+        "Preserves the current running playback speed gear (or resumes a paused "
+        "world at 1x). "
         "Work issued by this option is fully cleared before its terminal; an already "
         "accepted selected operator is adopted and left player-owned."
     ),
@@ -1345,6 +1639,53 @@ PERFORM_CHARACTER_ORDER_DEFINITION = OperationDefinition(
     # terminal without sending a playback key.
     native_task_started_reasons=frozenset({"context_task_started"}),
     authorable_when=perform_character_order_is_currently_authorable,
+)
+
+
+PERFORM_OBJECT_ORDER_DEFINITION = OperationDefinition(
+    kind="perform_object_order",
+    wire_command="perform_object_order",
+    project_wire_fields=_wire_object_order,
+    version="1.0",
+    interaction=ordinary_order(
+        recipients=RecipientScope.CURRENT_SELECTION,
+        milestone=CompletionMilestone.ORDER_ACCEPTED,
+    ),
+    operation_type=PerformObjectOrderAction,
+    summary=(
+        "Issue one order Kenshi currently advertises on one exact non-character "
+        "world object (beds, chests, locked doors, cages, campfires, crafting "
+        "benches, turrets, training dummies, ground items). Which orders an "
+        "object affords is Kenshi's own context-menu answer per target, routed "
+        "through newPlayerTaskSelectedCharacters rather than curated verb lists."
+    ),
+    argument_source=(
+        "target_id must be an exact currently observed non-character entry in "
+        "discovered_objects whose advertised tasks were probed this observation; "
+        "order must be one of that object's advertised task names, lowercased, "
+        "exactly as telemetry reported it."
+    ),
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_OBJECT_ORDER_CAPABILITY,
+            "identity.stable_handles",
+        }
+    ),
+    capability_aliases=frozenset(),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=1,
+    reference_fields=("target_id", "order"),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.MONITORED_OPTION,
+    receipt_kind="semantic_object_order",
+    bind=bind_perform_object_order,
+    handler_key="movement.perform_object_order",
+    controller_verified=True,
+    native_task_started_reasons=frozenset({"context_task_started"}),
+    authorable_when=perform_object_order_is_currently_authorable,
 )
 
 RESPOND_TO_IMMEDIATE_THREAT_DEFINITION = OperationDefinition(
@@ -1646,7 +1987,9 @@ TRANSFER_ITEM_DEFINITION = OperationDefinition(
     bind=bind_transfer_item,
     handler_key="resources.transfer_item",
     controller_verified=True,
-    native_terminal_success_reasons=frozenset({"item_transferred"}),
+    native_terminal_success_reasons=frozenset(
+        {"item_transferred", "item_partly_transferred"}
+    ),
     authorable_when=transfer_item_is_currently_authorable,
 )
 
@@ -1657,19 +2000,20 @@ REGROUP_WITH_SQUAD_MEMBER_DEFINITION = OperationDefinition(
     project_wire_fields=_wire_target(),
     version="1.0",
     interaction=ordinary_order(
-        recipients=RecipientScope.EXPLICIT_RECIPIENTS,
+        recipients=RecipientScope.CURRENT_SELECTION,
         milestone=CompletionMilestone.WORLD_OUTCOME_OBSERVED,
     ),
     operation_type=RegroupWithSquadMemberAction,
     summary=(
-        "Bring one exact selected actor to one distinct current squadmate. The "
-        "character adapter binds the current actor and exact target; native code owns global squad "
-        "lookup, container-stable identity, normal-speed pathing, moving-target "
-        "tracking, arrival, and a confirmed terminal pause."
+        "Bring the currently selected mobile squad member(s) to one distinct "
+        "current squadmate. Native code owns global squad lookup, container-stable "
+        "identity, pathing at the active playback speed, moving-target tracking, "
+        "group arrival, and preserving the active running playback speed gear."
     ),
     argument_source=(
-        "actor_id must be the exact selected squad member and target_id must be "
-        "a distinct current squad entry. The target may be down or unconscious."
+        "actor_id must be Kenshi's current primary character inside the selection "
+        "and target_id must be a distinct unselected current squad entry. The "
+        "target may be down or unconscious."
     ),
     allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
     required_capabilities=frozenset(
@@ -1757,8 +2101,8 @@ TRAVEL_TO_MAP_DESTINATION_DEFINITION = OperationDefinition(
         "discovered. Native code re-resolves the marker, selects Kenshi's "
         "direction-dependent gate waypoint, continues through a gated entrance, "
         "aligns the follow camera behind the route, and owns arrival until exact "
-        "current-town evidence is usable. The controller enforces normal 1x "
-        "playback throughout world-streaming travel."
+        "current-town evidence is usable. Preserves the current running playback "
+        "speed gear (or resumes a paused world at 1x)."
     ),
     argument_source=(
         "destination_id must be copied exactly from a known_map_destinations "
@@ -2017,9 +2361,16 @@ OPERATION_DEFINITION_LIST: tuple[OperationDefinition, ...] = (
     WAIT_DEFINITION,
     APPROACH_DIALOGUE_TARGET_DEFINITION,
     SELECT_SQUAD_MEMBER_EXACT_DEFINITION,
+    ADD_SQUAD_MEMBER_TO_SELECTION_DEFINITION,
+    REMOVE_SQUAD_MEMBER_FROM_SELECTION_DEFINITION,
+    SELECT_PLATOON_DEFINITION,
+    ASSIGN_CHARACTER_TO_PLATOON_DEFINITION,
+    SPLIT_CHARACTER_TO_NEW_PLATOON_DEFINITION,
+    CLEAR_CHARACTER_JOBS_DEFINITION,
     PERFORM_CONTEXT_ACTION_DEFINITION,
     PRODUCE_RESOURCE_OUTPUT_DEFINITION,
     PERFORM_CHARACTER_ORDER_DEFINITION,
+    PERFORM_OBJECT_ORDER_DEFINITION,
     RESPOND_TO_IMMEDIATE_THREAT_DEFINITION,
     OPEN_TRADE_WINDOW_DEFINITION,
     CLOSE_ACTIVE_INTERFACE_DEFINITION,

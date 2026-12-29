@@ -25,6 +25,7 @@ from .core.advisor import (
 )
 from .core.observation import Observation
 from .core.operation import (
+    AdvisorFocus,
     ConsultAdvisorAction,
     ControlMode,
 )
@@ -64,6 +65,7 @@ class AdvisorService:
         self._task: asyncio.Task[None] | None = None
         self._result_ready = False
         self._brief_ids: set[str] = set()
+        self._unseen_auto_brief_id: str | None = None
 
     @property
     def brief_ids(self) -> set[str]:
@@ -74,6 +76,68 @@ class AdvisorService:
     def reset(self) -> None:
         self._brief_ids.clear()
         self._result_ready = False
+        self._unseen_auto_brief_id = None
+
+    def peek_unseen_auto_brief_notice(self) -> str | None:
+        """Format a one-shot planner nudge when an automatic advisor brief lands."""
+
+        self.reap_finished()
+        brief_id = self._unseen_auto_brief_id
+        if brief_id is None:
+            return None
+        brief = self._advisor.latest_brief if self._advisor is not None else None
+        if brief is None or brief.brief_id != brief_id:
+            self._unseen_auto_brief_id = None
+            return None
+        top_goal = brief.recommendations[0].goal if brief.recommendations else brief.summary
+        return (
+            f"A fresh strategic advisor brief ({brief.brief_id}) just arrived in "
+            f"advisor.latest_brief (top goal: {top_goal!r}). Review "
+            "advisor.latest_brief and re-evaluate your current plan rather than "
+            "repeating your previous loop."
+        )
+
+    def acknowledge_auto_brief_seen(self) -> None:
+        """Clear the pending auto-brief nudge once a planner decision completes."""
+
+        self._unseen_auto_brief_id = None
+
+    def consume_unseen_auto_brief_notice(self) -> str | None:
+        """Return and clear any pending auto-brief planner nudge."""
+
+        notice = self.peek_unseen_auto_brief_notice()
+        if notice is not None:
+            self.acknowledge_auto_brief_seen()
+        return notice
+
+    async def maybe_auto_consult(self, observation: Observation) -> Observation:
+        """Queue a background strategic review automatically when cadence/stall suggests it."""
+
+        self.reap_finished()
+        if self._advisor is None or not self._advisor.config.auto_consult_when_suggested:
+            return observation
+        availability = self.availability(observation)
+        if not (availability.may_request and availability.suggested):
+            return observation
+        question = (
+            f"Automatic strategic review ({availability.reason}) "
+            "Given our current squad health, gear, cats, location, recent outcomes, "
+            "and overall objective, should we pivot to a higher-leverage next goal "
+            "or concrete sequence of actions now?"
+        )[:600]
+        result = await self.consult(
+            ConsultAdvisorAction(
+                focus=AdvisorFocus.NEXT_GOAL,
+                question=question,
+            ),
+            observation,
+            plan_id=f"auto-advisor-step-{observation.step_index}",
+            plan_version=1,
+            step_id="auto-consult",
+            emit_action_receipt=False,
+            auto_triggered=True,
+        )
+        return result.observation
 
     def availability(self, observation: Observation) -> AdvisorAvailability:
         """Whether a brief may be requested right now, reservation included.
@@ -114,6 +178,9 @@ class AdvisorService:
         plan_id: str,
         plan_version: int,
         step_id: str,
+        *,
+        emit_action_receipt: bool = True,
+        auto_triggered: bool = False,
     ) -> AdvisorActionResult:
         """Queue a cognitive request without holding up foreground play."""
 
@@ -191,7 +258,8 @@ class AdvisorService:
             message=evidence.reason,
             error_type=None,
         )
-        self._logger.write("action_receipt", step_index=observation.step_index, payload=receipt)
+        if emit_action_receipt:
+            self._logger.write("action_receipt", step_index=observation.step_index, payload=receipt)
         self._logger.write(
             "advisor_request_queued",
             step_index=observation.step_index,
@@ -203,7 +271,7 @@ class AdvisorService:
                 evidence=evidence,
             ),
         )
-        if self._reporter is not None:
+        if emit_action_receipt and self._reporter is not None:
             self._reporter.action_receipt(step_index=observation.step_index, receipt=receipt)
         self._task = asyncio.create_task(
             self._complete(
@@ -212,6 +280,7 @@ class AdvisorService:
                 plan_id=plan_id,
                 plan_version=plan_version,
                 step_id=step_id,
+                auto_triggered=auto_triggered,
             ),
             name=f"advisor-{self._run_id}-{plan_id}-{step_id}",
         )
@@ -229,6 +298,7 @@ class AdvisorService:
         plan_id: str,
         plan_version: int,
         step_id: str,
+        auto_triggered: bool = False,
     ) -> None:
         """Finish one single-flight provider call and publish only its advice."""
 
@@ -251,12 +321,13 @@ class AdvisorService:
             )
             raise
         except TimeoutError:
+            reason = (
+                "Advisor call exceeded its configured provider timeout of "
+                f"{self._advisor.config.timeout_seconds:.2f} seconds."
+            )
             evidence = AdvisorConsultEvidence(
                 status=AdvisorConsultStatus.FAILED,
-                reason=(
-                    "Advisor call exceeded its configured provider timeout of "
-                    f"{self._advisor.config.timeout_seconds:.2f} seconds."
-                ),
+                reason=reason[:997] + "..." if len(reason) > 1000 else reason,
                 calls_used=self._advisor.calls_used,
                 max_calls=self._advisor.config.max_calls_per_run,
                 state_fingerprint=advisor_state_fingerprint(observation),
@@ -266,6 +337,8 @@ class AdvisorService:
             # Only a brief this run actually issued may later be cited as the
             # source of a memory, and only ever as advice.
             self._brief_ids.add(evidence.brief.brief_id)
+            if auto_triggered:
+                self._unseen_auto_brief_id = evidence.brief.brief_id
         self._logger.write(
             "advisor_result",
             step_index=observation.step_index,

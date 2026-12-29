@@ -658,19 +658,6 @@
         return withinRange(window, static_cast<RootObject*>(other), false);
     }
 
-    // The one id an open inventory's owner is advertised under.
-    //
-    // Both the telemetry that offers a window and the command that acts on one
-    // must derive the id here, or they are naming different things with the
-    // same string.
-    std::string OpenInventoryOwnerId(const hand& owner)
-    {
-        Character* ownerCharacter = owner.getCharacter();
-        if (ownerCharacter != NULL && ownerCharacter->isValid())
-            return StableEntityId(ownerCharacter);
-        return StableEntityId(owner);
-    }
-
     // An open inventory window, found the way it was advertised: by walking the
     // engine's own map and comparing ids.
     //

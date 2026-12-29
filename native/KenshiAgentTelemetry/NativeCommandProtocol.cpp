@@ -203,6 +203,12 @@ namespace KenshiAgentTelemetry
                command == "shift_body_platoon" ||
                command == "shift_into_body" ||
                command == "select_squad_member" ||
+               command == "add_squad_member_to_selection" ||
+               command == "remove_squad_member_from_selection" ||
+               command == "select_platoon" ||
+               command == "assign_character_to_platoon" ||
+               command == "split_character_to_new_platoon" ||
+               command == "clear_character_jobs" ||
                command == "regroup_with_squad_member" ||
                command == "travel_to_map_destination" ||
                command == "perform_context_action" ||
@@ -212,6 +218,7 @@ namespace KenshiAgentTelemetry
                // looting, and first aid arrive through the same command rather
                // than as three hand-written whitelists.
                command == "perform_character_order" ||
+               command == "perform_object_order" ||
                command == "select_dialogue_option" ||
                command == "activate_ui_control" ||
                command == "produce_resource_output" ||
@@ -665,10 +672,20 @@ namespace KenshiAgentTelemetry
                 rejectionReason = "malformed_request";
                 return false;
             }
+            if (request.command == "assign_character_to_platoon" &&
+                (request.destinationId.empty() ||
+                 request.destinationId == request.targetId ||
+                 !request.sectionName.empty()))
+            {
+                rejectionReason = "malformed_request";
+                return false;
+            }
             const bool isContextAction =
                 request.command == "perform_context_action";
             const bool isCharacterOrder =
                 request.command == "perform_character_order";
+            const bool isObjectOrder =
+                request.command == "perform_object_order";
             // Kenshi's own TradeWindowType rides in the action field, so a
             // pairing always says which kind it is. This rule is stated here
             // and again in Python's `NATIVE_COMMANDS_NAMING_AN_ACTION`, and
@@ -688,7 +705,7 @@ namespace KenshiAgentTelemetry
                     return false;
                 }
             }
-            else if (isCharacterOrder || isTradeWindow)
+            else if (isCharacterOrder || isObjectOrder || isTradeWindow)
             {
                 // The order is named, not enumerated here: the plugin resolves
                 // it against Kenshi's task vocabulary and then asks Kenshi

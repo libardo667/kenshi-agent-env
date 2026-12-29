@@ -102,6 +102,7 @@
 #include <cmath>
 #include <exception>
 #include <iomanip>
+#include <algorithm>
 #include <deque>
 #include <locale>
 #include <map>
@@ -169,23 +170,25 @@ namespace
     // the agent can only act on what is near it. Unprobed targets say so.
     const unsigned int MAX_PROBED_WORLD_TARGETS = 16;
     // Probing builds a context menu and walks the whole task vocabulary per
-    // target, so nearby people get a tighter budget than world targets: there
-    // are more of them, and only the close ones are actionable anyway.
-    const unsigned int MAX_PROBED_NEARBY_CHARACTERS = 8;
+    // target. Raised from 8 to 32 so crowded bars, town squares, and multi-NPC
+    // fights do not leave nearby characters unprobed.
+    const unsigned int MAX_PROBED_NEARBY_CHARACTERS = 32;
     // Full-discovery scan. Every object category Kenshi declares is asked, so
     // a category nobody anticipated is found rather than excluded by omission.
-    // It reuses the existing radii rather than introducing its own, so
-    // "nearby" means one thing across telemetry, discovery, and command lookup.
-    const int MAX_DISCOVERED_PER_CATEGORY = 8;
-    // Objects probed per 500ms snapshot. The frontier needs each (category,
-    // task) pair once, not every object every snapshot.
-    const unsigned int MAX_DISCOVERY_PROBES_PER_SNAPSHOT = 48;
+    // Anchor spatial categories are also scanned every snapshot in the near
+    // band and sorted nearest-first so nearby beds, doors, chests, cages, and
+    // ground items never flicker out during category rotation.
+    const int MAX_DISCOVERED_PER_CATEGORY = 16;
+    // Objects probed per 500ms snapshot, and maximum discovered entries
+    // serialized into `discovered_objects` (prioritizing actionable objects).
+    const unsigned int MAX_DISCOVERY_PROBES_PER_SNAPSHOT = 96;
+    const unsigned int MAX_EMITTED_DISCOVERED_OBJECTS = 128;
     // Categories examined per snapshot, advancing each time so every one is
     // reached within a few snapshots instead of the later ones starving.
     const unsigned int DISCOVERY_CATEGORIES_PER_SNAPSHOT = 24;
     // Characters live in their own index and are the richest target
     // class, so they are scanned every snapshot rather than by rotation.
-    const int MAX_DISCOVERED_CHARACTERS = 16;
+    const int MAX_DISCOVERED_CHARACTERS = 32;
     const unsigned int MAX_KNOWN_MAP_DESTINATIONS = 64;
     // Raised from 64 after button-priority passes pushed dialogue options -
     // which are TextBox widgets, walked last - out of the export entirely.
@@ -835,6 +838,18 @@ namespace
                 json << "\"conscious\":" << JsonBool(!character->isUnconcious()) << ",";
                 json << "\"down\":" << JsonBool(character->isDown()) << ",";
                 json << "\"crippled\":" << JsonBool(character->isCrippled()) << ",";
+                // Only RE_Kenshi RVA-remapped methods are safe to read on
+                // Character across game builds; raw struct offsets such as the
+                // getting-eaten byte or UseStuffState member are intentionally
+                // left unexported rather than read at unvalidated 1.0.55 offsets.
+                const SlaveStateEnum slaveState = character->isSlave();
+                json << "\"enslaved\":"
+                     << JsonBool(
+                            slaveState == IS_SLAVE ||
+                            slaveState == ESCAPING_SLAVE)
+                     << ",";
+                json << "\"stealth\":"
+                     << JsonBool(character->isStealthMode()) << ",";
                 json << "\"position\":";
                 AppendVector3(json, position);
                 json << ",\"movement_speed\":" << character->getMovementSpeed() << ",";
@@ -1191,14 +1206,27 @@ namespace
                 std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
                 const bool menuAsked =
                     ProbeMenuOrders(player, target, advertised);
-                if (!menuAsked ||
-                    !HasAdvertisedTask(advertised, FIRST_AID_ORDER))
+                if (!menuAsked || advertised.empty())
                 {
                     continue;
                 }
                 const std::string targetId = StableEntityId(target);
                 if (targetId.empty())
                     continue;
+                const bool hasFirstAid =
+                    HasAdvertisedTask(advertised, FIRST_AID_ORDER);
+                std::string defaultTask = "first_aid";
+                if (!hasFirstAid)
+                {
+                    defaultTask = advertised[0].name;
+                    for (size_t chIdx = 0; chIdx < defaultTask.size(); ++chIdx)
+                    {
+                        defaultTask[chIdx] = static_cast<char>(
+                            std::tolower(
+                                static_cast<unsigned char>(
+                                    defaultTask[chIdx])));
+                    }
+                }
                 if (!firstWorldTarget)
                     json << ",";
                 firstWorldTarget = false;
@@ -1212,8 +1240,12 @@ namespace
                 AppendVector3(json, targetPosition);
                 json << ",\"distance\":"
                      << Distance(targetPosition, selectedPosition) << ",";
-                json << "\"context_actions\":[\"first_aid\"],";
-                json << "\"default_task\":\"first_aid\",";
+                if (hasFirstAid)
+                    json << "\"context_actions\":[\"first_aid\"],";
+                else
+                    json << "\"context_actions\":[],";
+                json << "\"default_task\":\""
+                     << JsonEscape(defaultTask) << "\",";
                 KenshiAgentTelemetry::AppendAdvertisedTasks(
                     json,
                     true,

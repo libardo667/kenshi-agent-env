@@ -216,14 +216,18 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
     AffordanceAdapter(
         name="context_orders",
         sources=frozenset({AffordanceSource.CONTEXT_ORDER}),
-        operation_kinds=frozenset({"perform_context_action"}),
-        denominator="Every exact reviewed world-target/order pair authorable now.",
+        operation_kinds=frozenset({"perform_context_action", "perform_object_order"}),
+        denominator=(
+            "Every exact reviewed world-target/order pair and every probed "
+            "non-character world-object order authorable now."
+        ),
         completeness_boundary=(
-            "Only squad-character first_aid is emitted here. Natural-resource "
-            "operate is an indefinite standing job and is withheld in favor of the "
-            "monitored produce_resource_output operation. Every other telemetry "
-            "context action is withheld rather than routed through the retired "
-            "pointer path."
+            "Emits standing natural-resource operate jobs (when complete engine "
+            "operator state is exported), squad-character first_aid (when not "
+            "superseded by probed character orders), and every probed "
+            "context-menu order Kenshi advertises on non-character discovered "
+            "world objects. Unprobed or unverified context actions are withheld "
+            "rather than routed through the retired pointer path."
         ),
         completeness=_context_order_source,
         enumerate=_context_order_offers,
@@ -245,14 +249,19 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
     ),
     AffordanceAdapter(
         name="character_orders",
-        sources=frozenset({AffordanceSource.NEARBY_CHARACTER}),
+        sources=frozenset(
+            {
+                AffordanceSource.NEARBY_CHARACTER,
+                AffordanceSource.SQUAD,
+            }
+        ),
         operation_kinds=frozenset({"perform_character_order"}),
         denominator=(
-            "Every order Kenshi currently advertises on every probed nearby person."
+            "Every order Kenshi currently advertises on every probed nearby person or squadmate."
         ),
         completeness_boundary=(
-            "Bounded by the native probe budget: the nearest few people are asked what "
-            "they afford, and the rest report that they were not asked."
+            "Bounded by the native probe budget: the nearest few people and player squadmates "
+            "are asked what they afford, and the rest report that they were not asked."
         ),
         completeness=_character_order_source,
         enumerate=_character_order_offers,
@@ -278,14 +287,15 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
         sources=frozenset({AffordanceSource.INVENTORY}),
         operation_kinds=frozenset({"open_trade_window"}),
         denominator=(
-            "Every observed squadmate, reviewed natural resource, or nearby person "
-            "whose exact current distance from the primary is inside the local "
-            "trade-window authoring fence."
+            "Every observed squadmate, reviewed natural resource, probed "
+            "inventory/loot-container world object, or nearby entity whose exact "
+            "current distance from the primary is inside the local trade-window "
+            "authoring fence."
         ),
         completeness_boundary=(
             "Unknown or greater-than-30-unit distance is withheld before rendering. "
-            "After a local open, Kenshi's exact trade-range predicate remains the "
-            "terminal authority; nearby people remain subject to the stable owner cap."
+            "Uncapped and distance-sorted within each category; after a local open, "
+            "Kenshi's exact trade-range predicate remains the terminal authority."
         ),
         completeness=_trade_window_source,
         enumerate=_trade_window_offers,
@@ -311,6 +321,12 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
         operation_kinds=frozenset(
             {
                 "select_squad_member_exact",
+                "add_squad_member_to_selection",
+                "remove_squad_member_from_selection",
+                "select_platoon",
+                "assign_character_to_platoon",
+                "split_character_to_new_platoon",
+                "clear_character_jobs",
                 "regroup_with_squad_member",
                 "move_to_character",
                 "respond_to_immediate_threat",
@@ -612,38 +628,110 @@ def offered_affordances(observation: Observation) -> tuple[AffordanceOffer, ...]
     return enumerate_affordance_set(observation).offers
 
 
+class AffordanceChoiceError(ValueError):
+    """A named choice does not pick out exactly one current offer.
+
+    A type rather than a message, because the planner path has to recognise this
+    exact failure to retry usefully, and recognising it by substring is one
+    reworded error away from silently not recognising it at all.
+    """
+
+
+def _strip_redundant_prebound_parameters(
+    selection: AffordanceSelection,
+    offer: AffordanceOffer,
+    resolved_target_id: str | None,
+) -> AffordanceSelection:
+    if not selection.parameters:
+        return selection
+    names = [parameter.name for parameter in selection.parameters]
+    if len(set(names)) != len(names):
+        return selection
+    spec_names = {spec.name for spec in offer.parameters}
+    kept = []
+    changed = False
+    for parameter in selection.parameters:
+        name = parameter.name
+        value = parameter.value
+        if name in spec_names:
+            kept.append(parameter)
+            continue
+        if name == "target_id":
+            if resolved_target_id is not None and value == resolved_target_id:
+                changed = True
+                continue
+            raise AffordanceChoiceError(
+                f"parameter 'target_id' ({value!r}) does not match offered "
+                f"target {resolved_target_id!r}"
+            )
+        if (
+            name in offer.operation_arguments
+            and value == offer.operation_arguments[name]
+        ):
+            changed = True
+            continue
+        if (
+            offer.operation_kind == "produce_resource_output"
+            and name == "minimum_output_quantity"
+            and value == 1
+        ):
+            changed = True
+            continue
+        kept.append(parameter)
+    if not changed:
+        return selection
+    return selection.model_copy(
+        update={"parameters": type(selection.parameters)(kept)}
+    )
+
+
 def _validated_parameters(
     selection: AffordanceSelection,
     offer: AffordanceOffer,
 ) -> dict[str, JsonValue]:
     supplied = selection.parameter_map()
     if len(supplied) != len(selection.parameters):
-        raise ValueError("affordance parameter names must be unique")
+        raise AffordanceChoiceError("affordance parameter names must be unique")
     specs = {spec.name: spec for spec in offer.parameters}
     unknown = supplied.keys() - specs.keys()
     missing = {name for name, spec in specs.items() if spec.required} - supplied.keys()
     if unknown:
-        raise ValueError("unknown affordance parameters: " + ", ".join(sorted(unknown)))
+        offered_names = ", ".join(sorted(specs)) or "none"
+        raise AffordanceChoiceError(
+            "unknown affordance parameters: "
+            + ", ".join(sorted(unknown))
+            + f" (offered parameters: {offered_names})"
+        )
     if missing:
-        raise ValueError("missing affordance parameters: " + ", ".join(sorted(missing)))
+        raise AffordanceChoiceError(
+            "missing affordance parameters: " + ", ".join(sorted(missing))
+        )
     for name, value in supplied.items():
         spec = specs[name]
         if spec.kind is AffordanceParameterKind.INTEGER:
             if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"parameter {name!r} must be an integer")
+                raise AffordanceChoiceError(f"parameter {name!r} must be an integer")
         elif spec.kind is AffordanceParameterKind.NUMBER:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ValueError(f"parameter {name!r} must be numeric")
+                raise AffordanceChoiceError(f"parameter {name!r} must be numeric")
         elif spec.kind is AffordanceParameterKind.TEXT:
             if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"parameter {name!r} must be non-empty text")
+                raise AffordanceChoiceError(
+                    f"parameter {name!r} must be non-empty text"
+                )
         elif not isinstance(value, str) or value not in spec.choices:
-            raise ValueError(f"parameter {name!r} must be one of {', '.join(spec.choices)}")
+            raise AffordanceChoiceError(
+                f"parameter {name!r} must be one of {', '.join(spec.choices)}"
+            )
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             if spec.minimum is not None and value < spec.minimum:
-                raise ValueError(f"parameter {name!r} is below its offered minimum")
+                raise AffordanceChoiceError(
+                    f"parameter {name!r} is below its offered minimum"
+                )
             if spec.maximum is not None and value > spec.maximum:
-                raise ValueError(f"parameter {name!r} exceeds its offered maximum")
+                raise AffordanceChoiceError(
+                    f"parameter {name!r} exceeds its offered maximum"
+                )
     return supplied
 
 
@@ -717,7 +805,12 @@ def _bind_adapter_selection(
     expected_target_id = offer.target.target_id if offer.target else None
     if selection.target_id != expected_target_id:
         raise ValueError("selection target does not match the exact offered target")
-    parameters = _validated_parameters(selection, offer)
+    normalized_selection = _strip_redundant_prebound_parameters(
+        selection,
+        offer,
+        expected_target_id,
+    )
+    parameters = _validated_parameters(normalized_selection, offer)
     operation = _operation_for(offer, parameters)
     definition = definition_for(operation)
     if definition is None:
@@ -725,7 +818,7 @@ def _bind_adapter_selection(
     binding = definition.bind(operation, observation)
     if isinstance(binding, BindingFailure):
         raise ValueError(f"affordance no longer binds: {binding.reason}")
-    affordance = _bound_affordance(offer, selection, definition)
+    affordance = _bound_affordance(offer, normalized_selection, definition)
     return BoundOperation(
         definition=definition,
         operation=operation,
@@ -734,15 +827,6 @@ def _bind_adapter_selection(
         based_on_revision=observation.world_revision,
         identity=operation_identity(definition, operation, binding, affordance, observation),
     )
-
-
-class AffordanceChoiceError(ValueError):
-    """A named choice does not pick out exactly one current offer.
-
-    A type rather than a message, because the planner path has to recognise this
-    exact failure to retry usefully, and recognising it by substring is one
-    reworded error away from silently not recognising it at all.
-    """
 
 
 def resolve_selection(
@@ -775,7 +859,13 @@ def resolve_selection(
         ]
         if not narrowed:
             targets = sorted(
-                offer.target.target_id for offer in candidates if offer.target is not None
+                (
+                    f"{offer.target.target_id} ({offer.target.label})"
+                    if offer.target.label and offer.target.label != offer.target.target_id
+                    else offer.target.target_id
+                )
+                for offer in candidates
+                if offer.target is not None
             )
             raise AffordanceChoiceError(
                 f"{selection.semantic!r} is offered, but not on {selection.target_id!r}"

@@ -281,3 +281,29 @@ def test_native_transfer_authority_is_the_inventory_model_not_auto_trade() -> No
     assert "item->getValueSingle" in transfer
     assert "payer->takeMoney" in transfer
     assert "RClickAutoTrade(" not in transfer
+
+
+def test_transfer_definition_admits_partial_transfer_and_labels_target_mismatch() -> None:
+    import pytest
+
+    from kenshi_agent.affordances import (
+        AffordanceChoiceError,
+        AffordanceSelection,
+        resolve_selection,
+    )
+    from kenshi_agent.operation_definitions import TRANSFER_ITEM_DEFINITION
+
+    assert TRANSFER_ITEM_DEFINITION.native_terminal_success_reasons == frozenset(
+        {"item_transferred", "item_partly_transferred"}
+    )
+
+    observation = _observation([_fish(), _barman()])
+    with pytest.raises(AffordanceChoiceError) as exc_info:
+        resolve_selection(
+            AffordanceSelection(semantic="transfer_item", target_id="entity-barman"),
+            observation,
+        )
+    message = str(exc_info.value)
+    assert "is offered, but not on 'entity-barman'" in message
+    assert "inventory-transfer-" in message
+    assert "to Fish)" in message or "to Barman)" in message
