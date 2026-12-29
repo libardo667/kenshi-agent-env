@@ -1989,9 +1989,7 @@
                     *destinationInventory,
                     item,
                     pricedGameData,
-                    transferQuantity,
-                    shopTradeOpen && !sourceIsPlayer,
-                    shopTradeOpen && sourceIsPlayer);
+                    transferQuantity);
             // Whatever arrived is paid for, also when only part of it fitted.
             if (shopTradeOpen && unitCost > 0 && move.arrived > 0)
             {

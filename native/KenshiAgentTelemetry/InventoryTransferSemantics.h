@@ -17,36 +17,46 @@ namespace KenshiAgentTelemetry
     // both sides so that nothing can appear or vanish and still be called a
     // success.
     //
-    // Two conventions, read from the running game on 2026-12-29:
+    // The conventions, read from the running game on 2026-12-29:
     //
     // `tryAddItem(item, n)` places the item's own count plus n - 1, so n is 1
     // for "all of it". Passing the count again placed 2N - 1 of a stack of N:
     // a stack of 2 arrived as 3, and 5 ore became 6 with 5 still in the mine.
     // When only some fit it answers false and leaves the rest on the item.
     //
-    // `removeItemDontDestroy_returnsItem(item, n, false)` answers NULL when it
-    // takes part of a stack, after taking it: those items are gone. With true
-    // it hands over a copy that holds exactly what was taken.
+    // `removeItemDontDestroy_returnsItem(item, n, copy)` hands over a copy
+    // holding what it took when it takes part of a stack. Without `copy` it
+    // answers NULL there, after taking it: those items are gone. But when the
+    // item is not where it claims to be, `copy` makes it hand back the item
+    // itself, still in the source, where it would otherwise refuse. So a copy
+    // is asked for only when it is needed, and must not be the item.
+    //
+    // Taking part of a stack also skips the callback that every other change
+    // to a stack makes. A shop shows a copy of its keeper's real stock and
+    // follows changes through that callback alone, so without it a customer
+    // could buy the same goods again.
     template <class InventoryT, class ItemT, class DataT>
     ItemMove MoveItems(
         InventoryT& source,
         InventoryT& destination,
         ItemT* item,
         DataT* data,
-        int quantity,
-        bool sourceIsShop,
-        bool destinationIsShop)
+        int quantity)
     {
         ItemMove move;
         const int sourceBefore = source.getNumItems(data);
         const int destinationBefore = destination.getNumItems(data);
-        ItemT* taken =
-            source.removeItemDontDestroy_returnsItem(item, quantity, true);
-        if (taken == NULL)
+        const int stackBefore = item->quantity;
+        const bool takesPart = quantity < stackBefore;
+        ItemT* taken = source.removeItemDontDestroy_returnsItem(
+            item, quantity, takesPart);
+        if (taken == NULL || (takesPart && taken == item))
         {
             move.result = "source_would_not_release_item";
             return move;
         }
+        if (takesPart)
+            source._sectionUpdateItemCallback(item, stackBefore);
         int leftover = 0;
         if (!destination.tryAddItem(taken, 1))
         {
@@ -56,17 +66,9 @@ namespace KenshiAgentTelemetry
             source.addItem(taken, 1, true, false);
         }
         const int lost = sourceBefore - source.getNumItems(data);
-        const int gained =
-            destination.getNumItems(data) - destinationBefore;
-        // A shop's stock is a view gathered from several inventories, so the
-        // other side is the one to count when a shop is involved.
-        move.arrived = destinationIsShop ? lost : gained;
-        const bool bothCounted = !sourceIsShop && !destinationIsShop;
-        if (move.arrived != quantity - leftover ||
-            (bothCounted && lost != gained))
-        {
+        move.arrived = destination.getNumItems(data) - destinationBefore;
+        if (move.arrived != quantity - leftover || lost != move.arrived)
             move.result = "item_count_changed";
-        }
         else if (move.arrived == 0)
             move.result = "destination_refused_item";
         else if (leftover > 0)

@@ -448,19 +448,34 @@ namespace
     struct FakeInventory
     {
         FakeInventory(int count, int capacity)
-            : stack(count), taken(0), room(capacity), dropped(0), lies(false)
+            : stack(count), taken(0), room(capacity), realStock(count),
+              dropped(0), misplaced(false), keeps(false), invents(false)
         {
         }
 
         int getNumItems(const int*) const { return stack.quantity; }
 
+        // A shop's window follows its keeper's real stock only through this.
+        void _sectionUpdateItemCallback(FakeItem* item, int before)
+        {
+            realStock += item->quantity - before;
+        }
+
         FakeItem* removeItemDontDestroy_returnsItem(
             FakeItem* item, int howMany, bool returnCopyIfSomeLeft)
         {
+            if (misplaced)
+                return returnCopyIfSomeLeft ? item : NULL;
+            if (keeps)
+            {
+                taken.quantity = howMany;
+                return &taken;
+            }
             if (howMany >= item->quantity)
             {
                 taken.quantity = item->quantity;
                 item->quantity = 0;
+                realStock -= taken.quantity;
                 return &taken;
             }
             item->quantity -= howMany;
@@ -470,10 +485,12 @@ namespace
 
         bool tryAddItem(FakeItem* item, int quantity)
         {
+            const int before = stack.quantity;
             const int wanted = quantity + item->quantity - 1;
-            const int space = room - stack.quantity;
+            const int space = room - before;
             const int placed = wanted < space ? wanted : space;
-            stack.quantity += placed + (lies ? 1 : 0);
+            stack.quantity += placed + (invents ? 1 : 0);
+            _sectionUpdateItemCallback(&stack, before);
             item->quantity = wanted - placed;
             return item->quantity == 0;
         }
@@ -490,16 +507,17 @@ namespace
         FakeItem stack;
         FakeItem taken;
         int room;
+        int realStock;
         int dropped;
-        bool lies;
+        bool misplaced;
+        bool keeps;
+        bool invents;
     };
 
     int TestItemsAreConservedByTransfers()
     {
         const int kind = 0;
-        // Every stack, request and amount of room up to a few items, between
-        // two ordinary inventories and with a shop on either side.
-        for (int shop = 0; shop < 3; ++shop)
+        // Every stack, request and amount of room up to a few items.
         for (int held = 1; held <= 6; ++held)
         for (int asked = 1; asked <= held; ++asked)
         for (int space = 0; space <= 7; ++space)
@@ -508,35 +526,61 @@ namespace
             FakeInventory destination(2, 2 + space);
             const KenshiAgentTelemetry::ItemMove move =
                 KenshiAgentTelemetry::MoveItems(
-                    source, destination, &source.stack, &kind, asked,
-                    shop == 1, shop == 2);
+                    source, destination, &source.stack, &kind, asked);
             const int expected = asked < space ? asked : space;
             const char* result = expected == asked
                 ? "item_transferred"
                 : expected > 0 ? "item_partly_transferred"
                                : "destination_refused_item";
             if (source.stack.quantity != held - expected ||
+                source.realStock != held - expected ||
                 destination.stack.quantity != 2 + expected ||
+                destination.realStock != 2 + expected ||
                 source.dropped != 0 || move.arrived != expected ||
                 std::string(move.result) != result)
             {
                 std::ostringstream detail;
                 detail << "moving " << asked << " of " << held
                        << " into room for " << space << " left "
-                       << source.stack.quantity << " and gave "
+                       << source.stack.quantity << " (really "
+                       << source.realStock << ") and gave "
                        << destination.stack.quantity - 2 << " ("
                        << move.result << ")";
                 return Fail(detail.str());
             }
         }
-        FakeInventory source(5, 5);
-        FakeInventory destination(0, 20);
-        destination.lies = true;
-        if (std::string(KenshiAgentTelemetry::MoveItems(
-                source, destination, &source.stack, &kind, 5,
-                false, false).result) != "item_count_changed")
+
+        // An item that is not where it claims to be is left alone.
+        for (int asked = 2; asked <= 5; asked += 3)
         {
-            return Fail("an item from nowhere was reported as a transfer");
+            FakeInventory source(5, 5);
+            FakeInventory destination(0, 20);
+            source.misplaced = true;
+            const std::string result = KenshiAgentTelemetry::MoveItems(
+                source, destination, &source.stack, &kind, asked).result;
+            if (result != "source_would_not_release_item" ||
+                source.stack.quantity != 5 || destination.stack.quantity != 0)
+            {
+                return Fail("an item that was never taken was handed over");
+            }
+        }
+
+        // Whichever side is wrong, it is not a transfer.
+        for (int wrong = 0; wrong < 3; ++wrong)
+        {
+            FakeInventory source(5, 5);
+            FakeInventory destination(0, wrong == 2 ? 3 : 20);
+            destination.invents = wrong == 0;
+            source.keeps = wrong == 1;
+            // Has no space to take the rest back, so it is dropped.
+            if (wrong == 2)
+                source.room = 0;
+            if (std::string(KenshiAgentTelemetry::MoveItems(
+                    source, destination, &source.stack, &kind, 5).result) !=
+                "item_count_changed")
+            {
+                return Fail("counts that do not add up passed as a transfer");
+            }
         }
         return 0;
     }
