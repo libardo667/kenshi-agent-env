@@ -143,6 +143,12 @@ safest play style.
   Income comes from carrying the output off and selling it, so a mining plan
   is work, collect, repeat, sell. A missing input (`inputs_empty`) or missing
   power stops a machine the same way until somebody supplies it.
+- Goods stay in the pack of whoever collected them, and an open shop trades
+  only with the person who opened it. Selling out one pack is not selling out
+  the squad: read every squad member's `inventory` before calling goods sold or
+  leaving a shop. Anybody still carrying some sells them by walking in, being
+  selected and opening the shop themselves, or by handing them to somebody who
+  is trading.
 - A carried character remains `conscious=false` until their carrier puts them
   down (`put_down_object`), even after vital limbs heal above zero.
 - Do not infer exact mechanics, factions, inventory ownership, prices, or map
