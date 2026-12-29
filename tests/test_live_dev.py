@@ -2801,6 +2801,70 @@ def test_title_transition_is_one_native_request_and_zero_desktop_input(
     asyncio.run(scenario())
 
 
+def test_an_unanswered_title_command_is_reported_without_waiting_out_the_clock(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        config = _native_launch_config(tmp_path)
+        # Kenshi keeps publishing its title screen, with no answer in it.
+        reader = LaunchTelemetry(_title_snapshot(20), _title_snapshot(400))
+
+        with pytest.raises(LaunchFailed, match="never answered continue_game"):
+            await _dispatch_native_startup_command(
+                config,
+                reader,  # type: ignore[arg-type]
+                LaunchController(),
+                command="continue_game",
+                timeout=2.0,
+            )
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_world_load_after_acceptance_is_not_called_unanswered(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr(
+            live_dev,
+            "new_command_id",
+            lambda: "cmd-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )
+        config = _native_launch_config(tmp_path)
+        answered = NativeControlState(
+            available=True,
+            commands=[_title_transition_ack("continue_game")],
+        )
+        loaded = launch_snapshot(402, paused=False).model_copy(
+            update={
+                "identity_session_id": "session-world",
+                "controller_commands": answered,
+            }
+        )
+        reader = LaunchTelemetry(
+            _title_snapshot(20),
+            # A few readings may pass before the answer appears in one.
+            _title_snapshot(22),
+            _title_snapshot(400).model_copy(
+                update={"controller_commands": answered}
+            ),
+            loaded,
+        )
+
+        result = await _dispatch_native_startup_command(
+            config,
+            reader,  # type: ignore[arg-type]
+            LaunchController(),
+            command="continue_game",
+            timeout=2.0,
+        )
+
+        assert result.identity_session_id == "session-world"
+
+    asyncio.run(scenario())
+
+
 def test_title_transition_waits_for_fresh_native_title_authority(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

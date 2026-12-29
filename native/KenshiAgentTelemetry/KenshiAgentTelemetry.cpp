@@ -120,6 +120,7 @@
 #include "NativeCommandProtocol.h"
 #include "NativeCommandTiming.h"
 #include "NativeMovementSemantics.h"
+#include "RequestFileWatch.h"
 #include "ResourceProductionSemantics.h"
 #include "RuntimeContextMenuSemantics.h"
 #include "WorldTargetProtocol.h"
@@ -1564,10 +1565,10 @@ namespace
     // Watching the file is the same handshake with the middleman removed. The
     // update hook already runs every frame on the game thread, which is exactly
     // where a request has to be read anyway.
-    bool NativeCommandRequestChanged()
+    KenshiAgentTelemetry::RequestFileWatch::Stamp NativeCommandRequestStamp()
     {
         if (g_outputDirectory.empty())
-            return false;
+            return 0;
         std::wstring path = g_outputDirectory;
         if (!path.empty() && path[path.size() - 1] != L'\\')
             path += L'\\';
@@ -1579,34 +1580,17 @@ namespace
                 GetFileExInfoStandard,
                 &attributes))
         {
-            return false;
+            return 0;
         }
         const FILETIME& written = attributes.ftLastWriteTime;
-        if (written.dwLowDateTime != g_pendingRequestWriteLow ||
-            written.dwHighDateTime != g_pendingRequestWriteHigh)
-        {
-            // Changed this frame. Note it and wait: reading now can catch a
-            // half-written file, which the hotkey handshake used to make
-            // impossible by only firing once the writer had finished. Measured
-            // live, an otherwise valid request came back `malformed_request`
-            // three times in a row for exactly this reason.
-            g_pendingRequestWriteLow = written.dwLowDateTime;
-            g_pendingRequestWriteHigh = written.dwHighDateTime;
-            return false;
-        }
-        if (written.dwLowDateTime == g_lastRequestWriteLow &&
-            written.dwHighDateTime == g_lastRequestWriteHigh)
-        {
-            return false;
-        }
-        // A first sighting is not a new request: the file may have been left by
-        // an earlier session, and replaying it would issue a command nobody
-        // asked for this run.
-        const bool firstSighting =
-            g_lastRequestWriteLow == 0 && g_lastRequestWriteHigh == 0;
-        g_lastRequestWriteLow = written.dwLowDateTime;
-        g_lastRequestWriteHigh = written.dwHighDateTime;
-        return !firstSighting;
+        return (static_cast<KenshiAgentTelemetry::RequestFileWatch::Stamp>(
+                    written.dwHighDateTime) << 32) |
+            written.dwLowDateTime;
+    }
+
+    bool NativeCommandRequestChanged()
+    {
+        return g_requestFileWatch.Changed(NativeCommandRequestStamp());
     }
 
     void PlayerInterfaceUpdateHook(PlayerInterface* player)
@@ -1739,6 +1723,9 @@ __declspec(dllexport) void startPlugin()
     g_processGeneration = CreateProcessGeneration();
     ResetSessionState();
     g_outputDirectory = KenshiAgentTelemetry::ResolveTelemetryDirectory();
+    // Before anything is published: a request can only be meant for this
+    // session if it is written after this session has said it exists.
+    g_requestFileWatch.Arm(NativeCommandRequestStamp());
     WriteStatus(
         "starting",
         "Installing Kenshi title/player/context telemetry and ShopTrader lifecycle hooks.");

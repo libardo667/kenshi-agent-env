@@ -723,6 +723,11 @@ def _native_request_for_snapshot(
     )
 
 
+# The mod looks for a request every frame and publishes telemetry twice a second,
+# so by the next few title readings an answer is there or is not coming.
+_UNANSWERED_TITLE_READINGS = 20
+
+
 def _raise_if_native_rejected(
     snapshot: TelemetrySnapshot,
     request: NativeCommandRequest,
@@ -820,6 +825,16 @@ async def _dispatch_native_startup_command(
         saw_acceptance = (
             _raise_if_native_rejected(current_snapshot, request) or saw_acceptance
         )
+        if (
+            not saw_acceptance
+            and current_snapshot.identity_session_id == title_identity
+            and current_snapshot.sequence - snapshot.sequence
+            >= _UNANSWERED_TITLE_READINGS
+        ):
+            raise LaunchFailed(
+                f"Kenshi is still at its title screen and the mod never answered "
+                f"{command}, so the world was not loaded."
+            )
         if (
             current_snapshot.game.loaded
             and bool(current_snapshot.roster)

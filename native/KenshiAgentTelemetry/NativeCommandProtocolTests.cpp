@@ -15,6 +15,7 @@
 #include "NativeCommandProtocol.cpp"
 #include "NativeCommandTiming.cpp"
 #include "NativeMovementSemantics.cpp"
+#include "RequestFileWatch.h"
 #include "ResourceProductionSemantics.h"
 #include "WorldTargetProtocol.cpp"
 #include "GameplayCapabilities.generated.h"
@@ -513,6 +514,80 @@ namespace
         bool keeps;
         bool invents;
     };
+
+    // Runs the watch over the write stamp each frame sees, and says which
+    // frame, counting from 1, first reported a new request. 0 is never.
+    int FrameThatSawARequest(
+        unsigned long long atStart,
+        const unsigned long long* frames,
+        int count)
+    {
+        KenshiAgentTelemetry::RequestFileWatch watch;
+        watch.Arm(atStart);
+        int seen = 0;
+        for (int frame = 0; frame < count; ++frame)
+        {
+            if (!watch.Changed(frames[frame]))
+                continue;
+            if (seen != 0)
+                return -1;
+            seen = frame + 1;
+        }
+        return seen;
+    }
+
+    int TestRequestsAreNeverTakenForLeftovers()
+    {
+        const int frameCount = 8;
+        // Whether or not an earlier session left a file, and however soon the
+        // answer to the first telemetry arrives, it is seen once, on the frame
+        // after its stamp first held still.
+        for (int leftover = 0; leftover < 2; ++leftover)
+        {
+            const unsigned long long atStart = leftover == 0 ? 0 : 100;
+            for (int written = 0; written < frameCount - 1; ++written)
+            {
+                unsigned long long frames[frameCount];
+                for (int frame = 0; frame < frameCount; ++frame)
+                    frames[frame] = frame < written ? atStart : 200;
+                const int seen =
+                    FrameThatSawARequest(atStart, frames, frameCount);
+                if (seen != written + 2)
+                {
+                    std::ostringstream detail;
+                    detail << "a request written before frame " << written + 1
+                           << (leftover == 0 ? " with no" : " over a")
+                           << " leftover file was seen on frame " << seen;
+                    return Fail(detail.str());
+                }
+            }
+
+            unsigned long long untouched[frameCount];
+            for (int frame = 0; frame < frameCount; ++frame)
+                untouched[frame] = atStart;
+            if (FrameThatSawARequest(atStart, untouched, frameCount) != 0)
+                return Fail("a request left by an earlier session was replayed");
+        }
+
+        // Replaced while it was still settling: read once, when it stops.
+        const unsigned long long rewritten[] = { 100, 200, 201, 202, 202, 202 };
+        if (FrameThatSawARequest(100, rewritten, 6) != 5)
+            return Fail("a request was read while it was still being written");
+
+        // One request after another, and a moment with no file between them.
+        KenshiAgentTelemetry::RequestFileWatch watch;
+        if (watch.Changed(50) || watch.Changed(50))
+            return Fail("a watch that was never armed reported a request");
+        watch.Arm(100);
+        const unsigned long long session[] = { 200, 200, 0, 200, 300, 300, 300 };
+        const bool expected[] = { false, true, false, false, false, true, false };
+        for (int frame = 0; frame < 7; ++frame)
+        {
+            if (watch.Changed(session[frame]) != expected[frame])
+                return Fail("requests in one session were not seen once each");
+        }
+        return 0;
+    }
 
     int TestItemsAreConservedByTransfers()
     {
@@ -1517,6 +1592,9 @@ int main(int argc, char** argv)
     const int inventoryScreenResult = TestInventoryScreenSemantics();
     if (inventoryScreenResult != 0)
         return inventoryScreenResult;
+    const int requestWatchResult = TestRequestsAreNeverTakenForLeftovers();
+    if (requestWatchResult != 0)
+        return requestWatchResult;
     const int itemTransferResult = TestItemsAreConservedByTransfers();
     if (itemTransferResult != 0)
         return itemTransferResult;

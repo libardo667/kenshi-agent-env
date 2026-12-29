@@ -106,6 +106,7 @@
     <ClInclude Include="NativeSessionState.inl" />
     <ClInclude Include="NativeUiTelemetry.inl" />
     <ClInclude Include="NativeWorldDiscovery.inl" />
+    <ClInclude Include="RequestFileWatch.h" />
     <ClInclude Include="ResourceProductionSemantics.h" />
     <ClInclude Include="RuntimeContextMenuSemantics.h" />
     <ClInclude Include="WorldTargetProtocol.h" />

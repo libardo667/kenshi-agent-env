@@ -149,14 +149,9 @@
     KenshiAgentTelemetry::RuntimeContextMenuTargetOwnership
         g_runtimeContextMenuTarget;
     std::wstring g_outputDirectory;
-    // Last-write stamp of the native command request file, so the plug-in can
-    // notice a new request without the agent pressing a key at the game.
-    DWORD g_lastRequestWriteLow = 0;
-    DWORD g_lastRequestWriteHigh = 0;
-    // The stamp seen last frame. A request is only read once its write stamp
-    // has held still for a frame, so the plug-in cannot catch a partial write.
-    DWORD g_pendingRequestWriteLow = 0;
-    DWORD g_pendingRequestWriteHigh = 0;
+    // Notices a new native command request without the agent pressing a key at
+    // the game.
+    KenshiAgentTelemetry::RequestFileWatch g_requestFileWatch;
 
     class SamplingGuard
     {
