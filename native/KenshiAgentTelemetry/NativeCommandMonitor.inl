@@ -703,10 +703,12 @@
                 float stallX = here.x;
                 float stallZ = here.z;
                 const bool currentLegReached = KenshiAgentTelemetry::
-                    HasGroupReachedDestination(
+                    ObserveNativeGroupArrival(
+                        g_activeNativeCommand.stallWindow,
                         positions,
                         destinationX,
                         destinationZ,
+                        GetTickCount(),
                         stallX,
                         stallZ);
                 const KenshiAgentTelemetry::NativeMapTravelDecision decision =
@@ -844,10 +846,12 @@
                         positions.push_back(position);
                     }
                     arrived = KenshiAgentTelemetry::
-                        HasGroupReachedDestination(
+                        ObserveNativeGroupArrival(
+                            g_activeNativeCommand.stallWindow,
                             positions,
                             destinationX,
                             destinationZ,
+                            GetTickCount(),
                             stallX,
                             stallZ);
                 }

@@ -1048,48 +1048,106 @@ namespace
         if (farthestX != 100.0f || farthestZ != 0.0f)
             return Fail("group travel stall ownership lost its distant member");
 
-        // Where Ruka, Zill and Slowline stood after walking to The Hub.
-        std::vector<NativeMovementPosition> squad(3);
-        squad[0].x = -50977.7f;
-        squad[0].z = 2924.9f;
-        squad[1].x = -50970.3f;
-        squad[1].z = 2919.8f;
-        squad[2].x = -50980.4f;
-        squad[2].z = 2932.4f;
-        const float hubX = -50978.0f;
-        const float hubZ = 2932.0f;
-        for (int walking = 0; walking <= 3; ++walking)
+        return 0;
+    }
+
+    // Walks people along one line to where they will stand, a frame every
+    // 100 ms, each starting after `idleFrames`. Answers how far away the last
+    // of them was when the group was called arrived, or -1 for never.
+    float FarthestAtGroupArrival(
+        std::vector<float> at,
+        const std::vector<float>& stand,
+        int idleFrames,
+        int heldUpFrame,
+        bool lastNeverStops)
+    {
+        using namespace KenshiAgentTelemetry;
+        NativeMovementStallWindow window;
+        ResetNativeMovementStallWindow(window);
+        for (int frame = 1; frame <= 95; ++frame)
         {
-            // 0 is everybody standing; otherwise that one is still on the way.
-            for (int member = 0; member < 3; ++member)
-                squad[member].walking = member + 1 == walking;
-            const bool reached = HasGroupReachedDestination(
-                squad, hubX, hubZ, farthestX, farthestZ);
-            // Only Zill is outside the space of one person.
-            if (reached != (walking != 2))
+            std::vector<NativeMovementPosition> positions(at.size());
+            float farthest = 0.0f;
+            for (size_t member = 0; member < at.size(); ++member)
             {
-                return Fail(
-                    reached ? "a group arrived with somebody still walking up"
-                            : "a group standing at its destination was not "
-                              "called arrived");
+                const bool heldUp =
+                    frame >= heldUpFrame && frame < heldUpFrame + 5;
+                bool walking = false;
+                if (frame > idleFrames && !heldUp && at[member] > stand[member])
+                {
+                    at[member] -= 5.0f;
+                    if (at[member] < stand[member])
+                        at[member] = stand[member];
+                    walking = at[member] > stand[member];
+                }
+                if (lastNeverStops && member + 1 == at.size())
+                    walking = true;
+                positions[member].x = at[member];
+                positions[member].walking = walking;
+                if (at[member] > farthest)
+                    farthest = at[member];
+            }
+            float farthestX = 0.0f;
+            float farthestZ = 0.0f;
+            if (ObserveNativeGroupArrival(
+                    window,
+                    positions,
+                    0.0f,
+                    0.0f,
+                    static_cast<unsigned long>(frame) * 100UL,
+                    farthestX,
+                    farthestZ))
+            {
+                return farthest;
             }
         }
-        squad[1].walking = false;
-        squad[1].x = hubX + 40.0f;
-        squad[1].z = hubZ;
-        if (HasGroupReachedDestination(
-                squad, hubX, hubZ, farthestX, farthestZ))
+        return -1.0f;
+    }
+
+    int TestNativeGroupArrival()
+    {
+        // How far from The Hub's centre three people stood after walking there.
+        std::vector<float> stand;
+        stand.push_back(2.0f);
+        stand.push_back(7.0f);
+        stand.push_back(14.0f);
+
+        // Wherever they start, however slowly they set off, and whether or not
+        // something holds them up for half a second on the way.
+        for (int start = 14; start <= 94; start += 4)
+        for (int idle = 0; idle <= 15; idle += 5)
+        for (int heldUp = 1; heldUp <= 21; heldUp += 2)
         {
+            std::vector<float> from;
+            for (int member = 0; member < 3; ++member)
+                from.push_back(static_cast<float>(start + 2 * member));
+            const float farthest =
+                FarthestAtGroupArrival(from, stand, idle, heldUp, false);
+            if (farthest != 14.0f)
+            {
+                std::ostringstream detail;
+                detail << "three people from " << start << " away, setting off "
+                       << "after " << idle << " frames and held up at frame "
+                       << heldUp << ", arrived with the last " << farthest
+                       << " away";
+                return Fail(detail.str());
+            }
+        }
+
+        if (FarthestAtGroupArrival(stand, stand, 0, 0, false) != 14.0f)
+            return Fail("a group already standing there never arrived");
+        if (FarthestAtGroupArrival(stand, stand, 0, 0, true) != -1.0f)
+            return Fail("a group arrived with somebody still walking up");
+        std::vector<float> stuck(stand);
+        stuck[2] = 40.0f;
+        if (FarthestAtGroupArrival(stuck, stuck, 0, 0, false) != -1.0f)
             return Fail("somebody stuck beyond their group was called arrived");
-        }
-        std::vector<NativeMovementPosition> alone(1);
-        alone[0].x = 14.0f;
-        alone[0].walking = false;
-        if (HasGroupReachedDestination(
-                alone, 0.0f, 0.0f, farthestX, farthestZ))
-        {
+        std::vector<float> outside(3, 30.0f);
+        if (FarthestAtGroupArrival(outside, outside, 0, 0, false) != -1.0f)
+            return Fail("a group arrived where none of them got to");
+        const std::vector<float> alone(1, 14.0f);
+        if (FarthestAtGroupArrival(alone, alone, 0, 0, false) != -1.0f)
             return Fail("one person was given the space of a group");
-        }
         return 0;
     }
 
@@ -1731,6 +1789,9 @@ int main(int argc, char** argv)
     const int groupCompletionResult = TestNativeGroupCharacterCompletion();
     if (groupCompletionResult != 0)
         return groupCompletionResult;
+    const int groupArrivalResult = TestNativeGroupArrival();
+    if (groupArrivalResult != 0)
+        return groupArrivalResult;
     const int mapTravelResult = TestNativeMapTravelEntry();
     if (mapTravelResult != 0)
         return mapTravelResult;

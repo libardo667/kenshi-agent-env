@@ -463,7 +463,7 @@ def test_native_group_travel_requires_every_selected_member_at_each_leg() -> Non
     )[0]
 
     assert "if (selectedHandles.empty())" in plugin
-    assert "HasGroupReachedDestination" in map_monitor
+    assert "ObserveNativeGroupArrival" in map_monitor
     assert "HasReachedFixedDirectionDestination" not in map_monitor
     assert "stallX" in map_monitor
     assert "member beyond another member's destination plane" in tests

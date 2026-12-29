@@ -78,6 +78,8 @@ namespace KenshiAgentTelemetry
         window.lastProgressAtMs = 0UL;
         window.lastProgressX = 0.0f;
         window.lastProgressZ = 0.0f;
+        window.gathered = false;
+        window.gatheredAtMs = 0UL;
     }
 
     bool ObserveNativeMovementStall(
@@ -212,14 +214,6 @@ namespace KenshiAgentTelemetry
             return false;
         const float toleranceSquared =
             WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE;
-        // People sent to one point stand beside each other, not on it. Measured
-        // in The Hub on 2026-12-29: three of them stopped 2, 7 and 14 units
-        // from where they were sent, and the last was called stalled. So
-        // whoever has stopped may be as far off as the group needs to stand.
-        const float standingTolerance =
-            WALK_DESTINATION_TOLERANCE * static_cast<float>(positions.size());
-        const float standingToleranceSquared =
-            standingTolerance * standingTolerance;
         bool allReached = true;
         float farthestDistanceSquared = -1.0f;
         for (unsigned int index = 0; index < positions.size(); ++index)
@@ -227,12 +221,8 @@ namespace KenshiAgentTelemetry
             const float dx = positions[index].x - destinationX;
             const float dz = positions[index].z - destinationZ;
             const float distanceSquared = dx * dx + dz * dz;
-            if (distanceSquared > (positions[index].walking
-                                       ? toleranceSquared
-                                       : standingToleranceSquared))
-            {
+            if (distanceSquared > toleranceSquared)
                 allReached = false;
-            }
             if (distanceSquared > farthestDistanceSquared)
             {
                 farthestDistanceSquared = distanceSquared;
@@ -241,6 +231,58 @@ namespace KenshiAgentTelemetry
             }
         }
         return allReached;
+    }
+
+    bool ObserveNativeGroupArrival(
+        NativeMovementStallWindow& window,
+        const std::vector<NativeMovementPosition>& positions,
+        float destinationX,
+        float destinationZ,
+        unsigned long nowMs,
+        float& farthestX,
+        float& farthestZ)
+    {
+        if (HasGroupReachedDestination(
+                positions,
+                destinationX,
+                destinationZ,
+                farthestX,
+                farthestZ))
+        {
+            return true;
+        }
+        const float standingTolerance =
+            WALK_DESTINATION_TOLERANCE * static_cast<float>(positions.size());
+        bool somebodyThere = false;
+        bool gathered = true;
+        for (unsigned int index = 0; index < positions.size(); ++index)
+        {
+            const float dx = positions[index].x - destinationX;
+            const float dz = positions[index].z - destinationZ;
+            const float distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared <=
+                WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE)
+            {
+                somebodyThere = true;
+            }
+            if (positions[index].walking ||
+                distanceSquared > standingTolerance * standingTolerance)
+            {
+                gathered = false;
+            }
+        }
+        if (!somebodyThere || !gathered)
+        {
+            window.gathered = false;
+            return false;
+        }
+        if (!window.gathered)
+        {
+            window.gathered = true;
+            window.gatheredAtMs = nowMs;
+            return false;
+        }
+        return nowMs - window.gatheredAtMs >= NATIVE_GROUP_SETTLE_MS;
     }
 
     bool IsNativeMapDestinationPresentlyReached(

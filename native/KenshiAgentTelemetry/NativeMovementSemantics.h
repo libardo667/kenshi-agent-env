@@ -41,6 +41,7 @@ namespace KenshiAgentTelemetry
     const float NATIVE_EXIT_DESTINATION_TOLERANCE = 3.0f;
     const unsigned long NATIVE_MOVEMENT_STALL_LIMIT_MS = 10000UL;
     const unsigned long NATIVE_OUTDOOR_CONFIRMATION_MS = 500UL;
+    const unsigned long NATIVE_GROUP_SETTLE_MS = 2000UL;
 
     struct NativeMovementStallWindow
     {
@@ -48,6 +49,9 @@ namespace KenshiAgentTelemetry
         unsigned long lastProgressAtMs;
         float lastProgressX;
         float lastProgressZ;
+        // Since when a group has stood still around its destination.
+        bool gathered;
+        unsigned long gatheredAtMs;
     };
 
     struct NativeOutdoorConfirmationWindow
@@ -112,15 +116,29 @@ namespace KenshiAgentTelemetry
         float currentZ);
 
     // A group walk owns every selected member. It reaches one shared
-    // destination only when every member is inside the ordinary walk radius, or
-    // has stopped within the space the whole group needs to stand around it;
-    // the farthest member also owns stall progress so the leader cannot mask
-    // a stuck party. Unlike single-character directional completion, a member
+    // destination when every member is inside the ordinary walk radius; the
+    // farthest member also owns stall progress so the leader cannot mask a
+    // stuck party. Unlike single-character directional completion, a member
     // far beyond the destination plane is not an arrival.
     bool HasGroupReachedDestination(
         const std::vector<NativeMovementPosition>& positions,
         float destinationX,
         float destinationZ,
+        float& farthestX,
+        float& farthestZ);
+
+    // People sent to one point stand beside each other, not on it. Measured in
+    // The Hub on 2026-12-29: three of them stopped 2, 7 and 14 units from where
+    // they were sent, and the last was called stalled. So a group has also
+    // arrived once somebody is there and everybody has stood still, within the
+    // space the group needs, for a moment. Standing still alone is not enough:
+    // so do people who have not set off yet, or are held up for a step.
+    bool ObserveNativeGroupArrival(
+        NativeMovementStallWindow& window,
+        const std::vector<NativeMovementPosition>& positions,
+        float destinationX,
+        float destinationZ,
+        unsigned long nowMs,
         float& farthestX,
         float& farthestZ);
 
