@@ -852,6 +852,66 @@ def test_patch7_character_handle_container_normalization_and_follow_move_suppres
     assert ("perform_character_order", "player_talk_to") in guard_semantics
 
 
+@pytest.mark.parametrize("selected", [1, 2, 3])
+def test_sending_a_group_to_talk_says_that_each_of_them_will(selected: int) -> None:
+    people = [
+        CharacterState(
+            id=f"char-{index}",
+            name=f"Person {index}",
+            alive=True,
+            conscious=True,
+            down=False,
+        )
+        for index in range(3)
+    ]
+    trader = NearbyEntity(
+        id="entity-trader",
+        name="Trader",
+        kind="character",
+        conscious=True,
+        is_animal=False,
+        has_dialogue=True,
+        is_squad_leader=True,
+        disposition=Disposition.NEUTRAL,
+        distance=10.0,
+        advertised_tasks_probed=True,
+        advertised_tasks=[
+            AdvertisedTask(value=value, name=name, source=AdvertisedTaskSource.MENU)
+            for value, name in ((14, "STAY_CLOSE_TO_TARGET"), (20, "PLAYER_TALK_TO"))
+        ],
+    )
+    observation = _make_observation(
+        roster=people,
+        primary_character_id="char-0",
+        selected_character_ids=[person.id for person in people[:selected]],
+        nearby_entities=[trader],
+    )
+    assert observation.telemetry is not None
+    can_approach = [
+        *observation.telemetry.capabilities,
+        "nearby.roles",
+        "control.approach_dialogue_target",
+    ]
+    observation = observation.model_copy(
+        update={
+            "telemetry": observation.telemetry.model_copy(
+                update={"capabilities": sorted(set(can_approach))}
+            )
+        }
+    )
+
+    described = {
+        offer.semantic: offer.description
+        for offer in offered_affordances(observation)
+        if offer.target is not None and offer.target.target_id == "entity-trader"
+    }
+
+    warning = f"All {selected} people selected will start this conversation"
+    for semantic in ("player_talk_to", "approach_for_dialogue"):
+        assert (warning in described[semantic]) is (selected > 1)
+    assert "conversation" not in described["stay_close_to_target"]
+
+
 def test_patch8_clear_character_jobs_respects_slave_obedience_and_truncated_permajobs() -> None:
     slowline = CharacterState(
         id="char-slowline",

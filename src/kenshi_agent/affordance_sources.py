@@ -768,6 +768,24 @@ def _body_shift_offers(observation: Observation) -> Iterable[AffordanceOffer]:
 MAX_ORDERS_OFFERED_PER_PERSON = None
 
 
+def _group_talk_warning(telemetry: TelemetrySnapshot) -> str:
+    """What happens when several people are sent to talk to one person.
+
+    Kenshi gives the order to everybody selected. In two live runs on 2026-12-29
+    a shop's window was open for under a second before the next of three people
+    arrived and started the same conversation over it.
+    """
+
+    count = len(telemetry.selected_character_ids)
+    if count < 2:
+        return ""
+    return (
+        f" All {count} people selected will start this conversation, one after "
+        "another, and each closes the trade window of the one before. To trade, "
+        "select one person first."
+    )
+
+
 def _character_order_description(
     order: str,
     entity: NearbyEntity | WorldTarget,
@@ -911,7 +929,8 @@ def _character_order_offers(observation: Observation) -> Iterable[AffordanceOffe
                 observation,
                 source=AffordanceSource.NEARBY_CHARACTER,
                 semantic=order,
-                description=_character_order_description(order, entity),
+                description=_character_order_description(order, entity)
+                + (_group_talk_warning(telemetry) if order == "player_talk_to" else ""),
                 operation_kind="perform_character_order",
                 target=AffordanceTarget(
                     target_id=entity.id,
@@ -1340,7 +1359,10 @@ def _dialogue_target_offers(observation: Observation) -> Iterable[AffordanceOffe
             observation,
             source=AffordanceSource.DIALOGUE,
             semantic="approach_for_dialogue",
-            description=f"Approach {target['name']!r} to begin dialogue.",
+            description=(
+                f"Approach {target['name']!r} to begin dialogue."
+                + _group_talk_warning(telemetry)
+            ),
             operation_kind="approach_dialogue_target",
             target=AffordanceTarget(
                 target_id=str(target["id"]),

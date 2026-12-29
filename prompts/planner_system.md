@@ -150,6 +150,9 @@ safest play style.
   leaving a shop. Anybody still carrying some sells them by walking in, being
   selected and opening the shop themselves, or by handing them to somebody who
   is trading.
+- Everybody who is selected obeys an order to talk. With several selected, each
+  starts the same conversation on arriving, and that closes the trade window of
+  the one before. Select only the person who should trade before talking.
 - A carried character remains `conscious=false` until their carrier puts them
   down (`put_down_object`), even after vital limbs heal above zero.
 - Do not infer exact mechanics, factions, inventory ownership, prices, or map
