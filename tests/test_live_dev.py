@@ -31,7 +31,7 @@ from kenshi_agent.core.telemetry import (
     WorldTarget,
 )
 from kenshi_agent.core.transport import ActionReceipt, NativeCommandRequest
-from kenshi_agent.telemetry import TelemetryRead, TelemetryReader
+from kenshi_agent.telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
 from kenshi_agent.tooling import live_dev, overlay
 from kenshi_agent.tooling.dev_cli import parse_args, render_reference
 from kenshi_agent.tooling.live_dev import (
@@ -632,17 +632,39 @@ def test_interrupted_recovery_pauses_even_when_the_snapshot_cannot_be_read(
 @pytest.mark.parametrize(
     "patience", [pytest.param(0.2, id="soon"), pytest.param(60.0, id="out of time")]
 )
-def test_a_launch_pauses_a_world_it_cannot_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, patience: float
+@pytest.mark.parametrize("clock_fails_first", [False, True])
+def test_a_launch_that_fails_leaves_no_world_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    patience: float,
+    clock_fails_first: bool,
 ) -> None:
     async def scenario() -> None:
         monkeypatch.setattr(live_dev, "_UNREADABLE_WORLD_SECONDS", patience)
         mod = UnreadableSnapshotMod(tmp_path, at_title=True)
+        reader = TelemetryReader(mod.telemetry_path, retries=1)
+        if clock_fails_first:
+            # Once the launch has given up, the next reading fails as well.
+            pausing = live_dev._pause_abandoned_world
+            read_clock = reader.read_clock
+
+            async def after_one_failure(*args: object) -> str:
+                failures = iter([True])
+
+                def read() -> object:
+                    if next(failures, False):
+                        raise TelemetryReadError("half a file")
+                    return read_clock()
+
+                monkeypatch.setattr(reader, "read_clock", read)
+                return await pausing(*args)  # type: ignore[arg-type]
+
+            monkeypatch.setattr(live_dev, "_pause_abandoned_world", after_one_failure)
         answering = asyncio.create_task(mod.answer())
-        with pytest.raises(LaunchFailed, match="is paused, but its state is unreadable"):
-            await _dispatch_native_startup_command(
+        with pytest.raises(LaunchFailed, match="its state is unreadable") as failure:
+            await live_dev._load_world_paused(
                 _native_launch_config(tmp_path),
-                TelemetryReader(mod.telemetry_path, retries=1),
+                reader,
                 LaunchController(),
                 command="continue_game",
                 timeout=1.0,
@@ -650,6 +672,7 @@ def test_a_launch_pauses_a_world_it_cannot_read(
         answering.cancel()
 
         assert mod.paused is True
+        assert failure.value.__notes__ == ["The loaded world is paused."]
 
     asyncio.run(scenario())
 

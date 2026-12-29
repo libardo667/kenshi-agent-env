@@ -732,6 +732,7 @@ _UNANSWERED_TITLE_READINGS = 20
 # Long enough for a world still being filled in to settle, short enough that
 # nobody is hurt in one the launcher cannot read.
 _UNREADABLE_WORLD_SECONDS = 3.0
+_ABANDONED_WORLD_SECONDS = 10.0
 
 
 def _another_world_is_loaded(
@@ -839,10 +840,10 @@ async def _dispatch_native_startup_command(
         try:
             current = reader.read()
         except TelemetryReadError as exc:
-            unreadable = exc
             if unreadable_since is None:
                 if _another_world_is_loaded(reader, title_identity):
                     unreadable_since = time.monotonic()
+                    unreadable = exc
             elif time.monotonic() - unreadable_since >= _UNREADABLE_WORLD_SECONDS:
                 break
             await asyncio.sleep(0.1)
@@ -892,28 +893,77 @@ async def _dispatch_native_startup_command(
             )
             return current_snapshot
         await asyncio.sleep(0.1)
-    if _another_world_is_loaded(reader, title_identity):
-        # Nobody will be watching this world, so it must not keep running.
-        await _ensure_native_launch_pause(
-            config,
-            reader,
-            controller,
-            timeout=timeout,
-            health_check=health_check,
-        )
-        raise LaunchFailed(
-            "The world loaded and is paused, but "
-            + (
-                f"its state is unreadable: {unreadable}"
-                if unreadable is not None
-                else "the mod never reported a squad in it."
-            )
-        )
+    if unreadable is not None:
+        raise LaunchFailed(f"The world loaded, but its state is unreadable: {unreadable}")
     acceptance = " after native acceptance" if saw_acceptance else ""
     raise TimeoutError(
         f"Timed out waiting for {command} to produce a loaded player squad"
         f"{acceptance}."
     )
+
+
+async def _load_world_paused(
+    config: AppConfig,
+    reader: TelemetryReader,
+    controller: InputController,
+    *,
+    command: NativeWireCommand,
+    timeout: float,
+    save_name: str = "",
+    game_start_id: str = "",
+    health_check: Callable[[], None] | None = None,
+) -> None:
+    """Load a world from the title screen and hand it over paused.
+
+    However this fails, nobody will be watching the world it may have loaded, so
+    that world must not be left running.
+    """
+
+    try:
+        await _dispatch_native_startup_command(
+            config,
+            reader,
+            controller,
+            command=command,
+            save_name=save_name,
+            game_start_id=game_start_id,
+            timeout=timeout,
+            health_check=health_check,
+        )
+        await _ensure_native_launch_pause(
+            config, reader, controller, timeout=timeout, health_check=health_check
+        )
+        await _confirm_ready_to_play(
+            reader, controller, timeout=timeout, health_check=health_check
+        )
+    except Exception as exc:
+        exc.add_note(await _pause_abandoned_world(config, reader, controller))
+        raise
+
+
+async def _pause_abandoned_world(
+    config: AppConfig,
+    reader: TelemetryReader,
+    controller: InputController,
+) -> str:
+    """Pause whatever world is running, and say what became of it."""
+
+    deadline = time.monotonic() + _ABANDONED_WORLD_SECONDS
+    problem = "the mod reported nothing fresh"
+    while time.monotonic() < deadline:
+        try:
+            clock = reader.read_clock()
+            if not clock.stale:
+                if not clock.snapshot.game.loaded:
+                    return "No world was loaded."
+                await _ensure_native_launch_pause(
+                    config, reader, controller, timeout=_ABANDONED_WORLD_SECONDS
+                )
+                return "The loaded world is paused."
+        except (TelemetryReadError, LaunchFailed, TimeoutError) as exc:
+            problem = str(exc)
+        await asyncio.sleep(0.1)
+    return f"Kenshi could not be paused, so its world may be running: {problem}"
 
 
 async def _ensure_native_launch_pause(
@@ -1220,45 +1270,19 @@ async def _perform_launch(
     if args.continue_game:
         status.say("The mod is running. Loading the world from the title screen.")
         reader = _telemetry_read(config)
+        command: NativeWireCommand = "continue_game"
+        save_name = game_start_id = ""
         if scenario_manifest is not None:
-            await _dispatch_native_startup_command(
-                config,
-                reader,
-                controller,
-                command="load_game",
-                save_name=scenario_manifest.managed_save_name,
-                timeout=args.timeout,
-                health_check=health_check,
-            )
+            command, save_name = "load_game", scenario_manifest.managed_save_name
         elif game_start is not None:
-            await _dispatch_native_startup_command(
-                config,
-                reader,
-                controller,
-                command="new_game",
-                game_start_id=game_start.start_id,
-                timeout=args.timeout,
-                health_check=health_check,
-            )
-        else:
-            await _dispatch_native_startup_command(
-                config,
-                reader,
-                controller,
-                command="continue_game",
-                timeout=args.timeout,
-                health_check=health_check,
-            )
-        await _ensure_native_launch_pause(
+            command, game_start_id = "new_game", game_start.start_id
+        await _load_world_paused(
             config,
             reader,
             controller,
-            timeout=args.timeout,
-            health_check=health_check,
-        )
-        await _confirm_ready_to_play(
-            reader,
-            controller,
+            command=command,
+            save_name=save_name,
+            game_start_id=game_start_id,
             timeout=args.timeout,
             health_check=health_check,
         )
@@ -1410,7 +1434,7 @@ async def _launch(
         if monitor is not None:
             monitor.start()
     except (FileNotFoundError, LaunchFailed, OSError, RuntimeError, ValueError) as exc:
-        print(str(exc), file=sys.stderr)
+        print(" ".join([str(exc), *getattr(exc, "__notes__", [])]), file=sys.stderr)
         return 4
     if args.preflight_only:
         scenario_suffix = (
