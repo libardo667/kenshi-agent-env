@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from kenshi_agent.core.telemetry import (
     GameState,
@@ -13,14 +15,23 @@ from kenshi_agent.core.telemetry import (
     NativeCommandStatus,
     NativeControlState,
     TelemetrySnapshot,
+    UIState,
 )
 
 
 class UnreadableSnapshotMod:
-    def __init__(self, folder: Path) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        *,
+        at_title: bool = False,
+        odd_answers: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
         self.telemetry_path = folder / "telemetry.latest.json"
         self.request_path = folder / "native_command.request.json"
         self.paused = False
+        self.at_title = at_title
+        self.odd_answers = odd_answers
         self.sequence = 1
         self._answered: list[NativeCommandAcknowledgement] = []
         self.publish()
@@ -30,14 +41,20 @@ class UnreadableSnapshotMod:
         payload = TelemetrySnapshot(
             sequence=self.sequence,
             captured_at=datetime.now(UTC),
-            identity_session_id="session-1",
-            capabilities=["game.pause"],
-            game=GameState(loaded=True, paused=self.paused),
+            identity_session_id="session-title" if self.at_title else "session-1",
+            capabilities=["control.continue_game" if self.at_title else "game.pause"],
+            game=GameState(loaded=not self.at_title, paused=self.paused),
+            ui=UIState(active_screen="title" if self.at_title else "world"),
             controller_commands=NativeControlState(
                 available=True, commands=self._answered
             ),
         ).model_dump(mode="json")
-        payload["roster"] = [{"id": "somebody", "name": "Somebody", "work": {"odd": 1}}]
+        if not self.at_title:
+            payload["roster"] = [
+                {"id": "somebody", "name": "Somebody", "work": {"odd": 1}}
+            ]
+        if self.odd_answers is not None:
+            self.odd_answers(payload["controller_commands"])
         written = self.telemetry_path.with_suffix(".tmp")
         written.write_text(json.dumps(payload), encoding="utf-8")
         written.replace(self.telemetry_path)
@@ -47,6 +64,11 @@ class UnreadableSnapshotMod:
             if self.request_path.exists():
                 request = json.loads(self.request_path.read_text(encoding="utf-8"))
                 self.request_path.unlink()
+                if self.at_title:
+                    assert request["command"] == "continue_game"
+                    self.at_title = False
+                    self.publish()
+                    continue
                 assert request["command"] == "pause"
                 self.paused = request["paused"]
                 now = self.sequence + 1

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from operation_test_support import execute_operation
@@ -325,6 +326,92 @@ def test_live_close_pauses_a_world_whose_snapshot_cannot_be_read(
 
         assert mod.paused is True
         assert outcome.status == "pause_confirmed"
+
+    asyncio.run(scenario())
+
+
+OLD_ANSWER = NativeCommandAcknowledgement(
+    command_id="cmd-" + "a" * 32,
+    command="pause",
+    status=NativeCommandStatus.COMPLETED,
+    reason="world_paused",
+    selected_character_ids=[],
+    based_on_telemetry_sequence=0,
+    acknowledged_at_telemetry_sequence=1,
+    accepted_at_telemetry_sequence=1,
+    terminal_at_telemetry_sequence=1,
+).model_dump(mode="json")
+
+
+def old_answers(count: int = 1, **changes: object) -> Callable[[dict[str, Any]], None]:
+    def add(control: dict[str, Any]) -> None:
+        control["commands"] += [
+            {**OLD_ANSWER, "command_id": f"cmd-{number:032x}", **changes}
+            for number in range(count)
+        ]
+
+    return add
+
+
+@pytest.mark.parametrize(
+    "odd_answers",
+    [
+        pytest.param(old_answers(command="a_newer_command"), id="unknown command"),
+        pytest.param(old_answers(newer_field=1), id="unknown field"),
+        pytest.param(old_answers(count=30), id="too many"),
+        pytest.param(lambda control: control.update(newer_field=1), id="unknown key"),
+    ],
+)
+def test_live_close_pauses_whatever_else_the_mod_answered(
+    tmp_path: Path, odd_answers: Callable[[dict[str, Any]], None]
+) -> None:
+    async def scenario() -> None:
+        mod = UnreadableSnapshotMod(tmp_path, odd_answers=odd_answers)
+        environment = live_environment(
+            tmp_path,
+            TelemetryReader(mod.telemetry_path, retries=1),  # type: ignore[arg-type]
+            PulseController(PulseTelemetry()),
+        )
+        answering = asyncio.create_task(mod.answer())
+        outcome = await environment.close()
+        answering.cancel()
+
+        assert mod.paused is True
+        assert outcome.status == "pause_confirmed"
+
+    asyncio.run(scenario())
+
+
+def test_a_pause_during_a_run_needs_only_the_clock(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mod = UnreadableSnapshotMod(tmp_path)
+        environment = live_environment(
+            tmp_path,
+            TelemetryReader(mod.telemetry_path, retries=1),  # type: ignore[arg-type]
+            PulseController(PulseTelemetry()),
+            control_mode=ControlMode.NATIVE_ASSISTED,
+        )
+        observation = await environment.reset()
+        assert observation.telemetry is None
+        command = CommandDispatchContext(
+            command_id="cmd-" + "8" * 32,
+            based_on_revision=observation.world_revision,
+        )
+        answering = asyncio.create_task(mod.answer())
+        mechanics = environment.operation_mechanics
+        transition = await mechanics.control_pause(PauseAction(paused=True), command=command)
+        assert mod.paused is True
+        assert transition.receipt.executed is True
+
+        mod.paused = False
+        mod.publish()
+        started = datetime.now(UTC)
+        receipt = await mechanics._pause_receipt(
+            PauseAction(paused=True), started, safety=False
+        )
+        answering.cancel()
+        assert mod.paused is True
+        assert receipt.executed is True
 
     asyncio.run(scenario())
 

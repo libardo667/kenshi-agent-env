@@ -383,12 +383,7 @@ class KenshiRuntimeMechanics:
         *,
         safety: bool,
     ) -> ActionReceipt:
-        paused = (
-            self._surface.last_observation.telemetry.game.paused
-            if self._surface.last_observation is not None
-            and self._surface.last_observation.telemetry is not None
-            else None
-        )
+        paused = self._surface.paused_now()
         if paused is action.paused:
             return ActionReceipt(
                 action=action,

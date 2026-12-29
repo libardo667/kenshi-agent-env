@@ -629,6 +629,28 @@ def test_interrupted_recovery_pauses_even_when_the_snapshot_cannot_be_read(
     asyncio.run(scenario())
 
 
+def test_a_launch_pauses_a_world_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr(live_dev, "_UNREADABLE_WORLD_SECONDS", 0.2)
+        mod = UnreadableSnapshotMod(tmp_path, at_title=True)
+        answering = asyncio.create_task(mod.answer())
+        with pytest.raises(LaunchFailed, match="is paused, but its state is unreadable"):
+            await _dispatch_native_startup_command(
+                _native_launch_config(tmp_path),
+                TelemetryReader(mod.telemetry_path, retries=1),
+                LaunchController(),
+                command="continue_game",
+                timeout=3.0,
+            )
+        answering.cancel()
+
+        assert mod.paused is True
+
+    asyncio.run(scenario())
+
+
 def test_interrupted_recovery_refuses_pause_without_native_identity() -> None:
     async def scenario() -> None:
         root = Path(__file__).resolve().parents[1]

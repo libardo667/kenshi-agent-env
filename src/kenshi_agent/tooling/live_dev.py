@@ -729,6 +729,26 @@ def _native_request_for_snapshot(
 _UNANSWERED_TITLE_READINGS = 20
 
 
+# Long enough for a world still being filled in to settle, short enough that
+# nobody is hurt in one the launcher cannot read.
+_UNREADABLE_WORLD_SECONDS = 3.0
+
+
+def _another_world_is_loaded(
+    reader: TelemetryReader,
+    previous_identity: str | None,
+) -> bool:
+    try:
+        clock = reader.read_clock()
+    except TelemetryReadError:
+        return False
+    return (
+        not clock.stale
+        and clock.snapshot.game.loaded
+        and clock.snapshot.identity_session_id != previous_identity
+    )
+
+
 def _raise_if_native_rejected(
     snapshot: TelemetrySnapshot,
     request: NativeCommandRequest,
@@ -804,6 +824,7 @@ async def _dispatch_native_startup_command(
     write_native_command_request_atomic(_native_request_path(config), request)
 
     title_identity = snapshot.identity_session_id
+    unreadable_since: float | None = None
     saw_acceptance = False
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -816,9 +837,25 @@ async def _dispatch_native_startup_command(
             )
         try:
             current = reader.read()
-        except TelemetryReadError:
+        except TelemetryReadError as exc:
+            if not _another_world_is_loaded(reader, title_identity):
+                unreadable_since = None
+            elif unreadable_since is None:
+                unreadable_since = time.monotonic()
+            elif time.monotonic() - unreadable_since >= _UNREADABLE_WORLD_SECONDS:
+                await _ensure_native_launch_pause(
+                    config,
+                    reader,
+                    controller,
+                    timeout=timeout,
+                    health_check=health_check,
+                )
+                raise LaunchFailed(
+                    f"The world loaded and is paused, but its state is unreadable: {exc}"
+                ) from exc
             await asyncio.sleep(0.1)
             continue
+        unreadable_since = None
         if current.stale:
             await asyncio.sleep(0.1)
             continue

@@ -1684,6 +1684,36 @@ class GameClock(BaseModel):
     paused: bool | None = None
 
 
+class ClockCommands(BaseModel):
+    """The mod's answers that can be read, leaving out any that cannot.
+
+    Pausing waits for one answer. Another one nobody can read, or more of them
+    than expected, says nothing about it.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    available: bool = False
+    commands: list[NativeCommandAcknowledgement] = Field(default_factory=list)
+
+    @field_validator("commands", mode="before")
+    @classmethod
+    def keep_the_readable(cls, value: object) -> list[NativeCommandAcknowledgement]:
+        readable: list[NativeCommandAcknowledgement] = []
+        for item in value if isinstance(value, list) else []:
+            try:
+                readable.append(NativeCommandAcknowledgement.model_validate(item))
+            except ValueError:
+                continue
+        return readable
+
+    def command_for(self, command_id: str) -> NativeCommandAcknowledgement | None:
+        return next(
+            (item for item in self.commands if item.command_id == command_id),
+            None,
+        )
+
+
 class ClockSnapshot(BaseModel):
     """The few facts needed to pause Kenshi and to see that it paused.
 
@@ -1700,7 +1730,7 @@ class ClockSnapshot(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
     game: GameClock = Field(default_factory=GameClock)
     selected_character_ids: list[str] = Field(default_factory=list)
-    controller_commands: NativeControlState = Field(default_factory=NativeControlState)
+    controller_commands: ClockCommands = Field(default_factory=ClockCommands)
 
 
 class TelemetrySnapshot(StrictModel):

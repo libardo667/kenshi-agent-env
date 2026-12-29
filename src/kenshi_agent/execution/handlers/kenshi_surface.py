@@ -427,22 +427,19 @@ class KenshiControlSurface:
             return await self._finish_transition(action_receipt, command)
 
         async with self.controller.safety_input_lease():
-            observation = await self._port.observe_without_capture()
-            telemetry = observation.telemetry
-            if observation.telemetry_stale or telemetry is None:
+            # Only the clock is read, so this works while something else in the
+            # snapshot cannot be.
+            clock = self.telemetry_reader.read_clock()
+            if clock.stale:
                 raise RuntimeError(
                     "Control pause requires fresh canonical telemetry inside its safety lease."
                 )
-            age = observation.telemetry_age_seconds
-            if age is None or age > self.telemetry_reader.max_age_seconds:
-                raise RuntimeError(
-                    "Control pause telemetry age is unknown or exceeds its freshness ceiling."
-                )
-            if not telemetry.game.loaded or "game.pause" not in telemetry.capabilities:
+            game = clock.snapshot.game
+            if not game.loaded or "game.pause" not in clock.snapshot.capabilities:
                 raise RuntimeError(
                     "Control pause requires a loaded game with the pause capability."
                 )
-            if telemetry.game.paused is None:
+            if game.paused is None:
                 raise RuntimeError("Control pause requires a known current pause state.")
             action_receipt = await receipt(action, started, command)
         return await self._finish_transition(action_receipt, command)
@@ -525,6 +522,15 @@ class KenshiControlSurface:
         return [KeyAction(key=self.controls_config.pause_key)], (
             f"pause key {self.controls_config.pause_key!r}"
         )
+
+    def paused_now(self) -> bool | None:
+        """Whether Kenshi's clock is stopped, or None when nothing fresh says."""
+
+        try:
+            result = self.telemetry_reader.read_clock()
+        except TelemetryReadError:
+            return None
+        return None if result.stale else result.snapshot.game.paused
 
     def native_time_control_available(self) -> bool:
         """Whether the plug-in can be asked to control the clock right now.
