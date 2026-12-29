@@ -501,6 +501,17 @@ def install(host: Host, request: dict[str, Any]) -> int:
     return 0
 
 
+def _run_has_started(events: Path) -> bool:
+    try:
+        with events.open("rb") as handle:
+            opening = handle.read(65536)
+    except OSError:
+        return False
+    return any(
+        line.startswith(b'{"event_type":"run_started"') for line in opening.splitlines()
+    )
+
+
 def start(host: Host, request: dict[str, Any]) -> int:
     run_id = request["run_id"]
     host.require_kenshi()
@@ -539,12 +550,12 @@ def start(host: Host, request: dict[str, Any]) -> int:
             start_new_session=True,
         )
     say(f"Starting {run_id} from {host.git('log', '-1', '--format=%h %s')}...")
-    # The run's own event log is the first sign that the agent has the game.
-    # Launching Kenshi comes before it, and a failure is followed by recovery,
-    # so neither a quiet minute nor a live process means it worked.
+    # Only the run's own run_started event means the agent has the game. A live
+    # process may still be launching Kenshi or already recovering from a
+    # failure, and the event log exists before setup has been checked.
     events = host.repo / "runs" / run_id / "events.jsonl"
     deadline = time.monotonic() + request["wait"]
-    while not events.exists():
+    while not _run_has_started(events):
         if exit_file.exists():
             say(log.read_text("utf-8", "replace").rstrip())
             raise HostError(

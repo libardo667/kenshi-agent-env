@@ -278,7 +278,7 @@ computer needs its own checkout with the live setup above. Then:
 ```bash
 ./dev remote status
 ./dev remote deploy
-./dev remote start --objective "Reach Squin" --control live
+./dev remote start --campaign my-save --objective "Reach Squin" --control live
 ./dev remote watch
 ./dev remote pause
 ```

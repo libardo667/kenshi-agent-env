@@ -291,14 +291,20 @@ def _start(
     environment = {name: os.environ[name] for name in RUN_OVERRIDES if name in os.environ}
     for name, value in environment.items():
         print(f"Using {name}={value} from this computer.")
-    code, _ = link.run(
-        "start",
-        run_id=run_id,
-        arguments=arguments,
-        files=files,
-        environment=environment,
-        wait=START_WAIT_SECONDS,
-    )
+    try:
+        code, _ = link.run(
+            "start",
+            run_id=run_id,
+            arguments=arguments,
+            files=files,
+            environment=environment,
+            wait=START_WAIT_SECONDS,
+        )
+    except LinkDown as exc:
+        raise LinkDown(
+            f"{exc}\nIf it had already said 'Starting {run_id}', the run continues on the "
+            "laptop. Check with './dev remote status' before starting another."
+        ) from None
     if code == 0:
         print("Follow it with './dev remote watch'. It keeps going if this connection drops.")
     return code

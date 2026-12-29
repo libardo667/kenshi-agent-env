@@ -106,6 +106,9 @@ if command == "run":
             (fake / "playing").unlink(missing_ok=True)
         sys.exit(143)
     signal.signal(signal.SIGTERM, stop)
+    events = pathlib.Path("runs", sys.argv[len(sys.argv) - sys.argv[::-1].index("--run-id")])
+    events.mkdir(parents=True, exist_ok=True)
+    (events / "events.jsonl").write_text('{"event_type":"campaign_scope","event_sequence":1}\\n')
     if (fake / "run-broken").exists():
         print("no model key", flush=True)
         time.sleep(6.5)  # recovery runs before the exit is known
@@ -113,9 +116,8 @@ if command == "run":
     (fake / "model").write_text(os.environ.get("KENSHI_AGENT_OPENROUTER_MODEL", "laptop's own"))
     (fake / "game-open").touch()
     (fake / "playing").touch()
-    events = pathlib.Path("runs", sys.argv[len(sys.argv) - sys.argv[::-1].index("--run-id")])
-    events.mkdir(parents=True, exist_ok=True)
-    (events / "events.jsonl").touch()
+    with (events / "events.jsonl").open("a") as log:
+        log.write('{"event_type":"run_started","event_sequence":2}\\n')
     for index in range(40):
         print(f"turn {index} of this run", flush=True)
     while not (fake / "finish").exists():
@@ -138,7 +140,7 @@ elif "run" in sys.argv:
     (fake / "playing").touch()
     events = pathlib.Path("runs", sys.argv[sys.argv.index("--run-id") + 1])
     events.mkdir(parents=True)
-    (events / "events.jsonl").touch()
+    (events / "events.jsonl").write_text('{"event_type":"run_started"}\\n')
     while not (fake / "crash").exists():
         time.sleep(0.05)
     sys.exit(4)
