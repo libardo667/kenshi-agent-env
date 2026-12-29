@@ -6,8 +6,12 @@ namespace KenshiAgentTelemetry
 {
     struct NativeMovementPosition
     {
+        NativeMovementPosition() : x(0.0f), z(0.0f), walking(true) {}
+
         float x;
         float z;
+        // Whether Kenshi still has them walking. Unknown counts as walking.
+        bool walking;
     };
 
     struct NativeTrailingCameraPose
@@ -108,7 +112,8 @@ namespace KenshiAgentTelemetry
         float currentZ);
 
     // A group walk owns every selected member. It reaches one shared
-    // destination only when every member is inside the ordinary walk radius;
+    // destination only when every member is inside the ordinary walk radius, or
+    // has stopped within the space the whole group needs to stand around it;
     // the farthest member also owns stall progress so the leader cannot mask
     // a stuck party. Unlike single-character directional completion, a member
     // far beyond the destination plane is not an arrival.

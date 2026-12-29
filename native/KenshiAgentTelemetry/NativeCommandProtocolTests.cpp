@@ -1047,6 +1047,49 @@ namespace
         }
         if (farthestX != 100.0f || farthestZ != 0.0f)
             return Fail("group travel stall ownership lost its distant member");
+
+        // Where Ruka, Zill and Slowline stood after walking to The Hub.
+        std::vector<NativeMovementPosition> squad(3);
+        squad[0].x = -50977.7f;
+        squad[0].z = 2924.9f;
+        squad[1].x = -50970.3f;
+        squad[1].z = 2919.8f;
+        squad[2].x = -50980.4f;
+        squad[2].z = 2932.4f;
+        const float hubX = -50978.0f;
+        const float hubZ = 2932.0f;
+        for (int walking = 0; walking <= 3; ++walking)
+        {
+            // 0 is everybody standing; otherwise that one is still on the way.
+            for (int member = 0; member < 3; ++member)
+                squad[member].walking = member + 1 == walking;
+            const bool reached = HasGroupReachedDestination(
+                squad, hubX, hubZ, farthestX, farthestZ);
+            // Only Zill is outside the space of one person.
+            if (reached != (walking != 2))
+            {
+                return Fail(
+                    reached ? "a group arrived with somebody still walking up"
+                            : "a group standing at its destination was not "
+                              "called arrived");
+            }
+        }
+        squad[1].walking = false;
+        squad[1].x = hubX + 40.0f;
+        squad[1].z = hubZ;
+        if (HasGroupReachedDestination(
+                squad, hubX, hubZ, farthestX, farthestZ))
+        {
+            return Fail("somebody stuck beyond their group was called arrived");
+        }
+        std::vector<NativeMovementPosition> alone(1);
+        alone[0].x = 14.0f;
+        alone[0].walking = false;
+        if (HasGroupReachedDestination(
+                alone, 0.0f, 0.0f, farthestX, farthestZ))
+        {
+            return Fail("one person was given the space of a group");
+        }
         return 0;
     }
 

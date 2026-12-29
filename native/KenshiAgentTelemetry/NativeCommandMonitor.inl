@@ -697,6 +697,7 @@
                     KenshiAgentTelemetry::NativeMovementPosition position;
                     position.x = memberPosition.x;
                     position.z = memberPosition.z;
+                    position.walking = IsStillWalking(member);
                     positions.push_back(position);
                 }
                 float stallX = here.x;
@@ -839,6 +840,7 @@
                         KenshiAgentTelemetry::NativeMovementPosition position;
                         position.x = memberPosition.x;
                         position.z = memberPosition.z;
+                        position.walking = IsStillWalking(member);
                         positions.push_back(position);
                     }
                     arrived = KenshiAgentTelemetry::

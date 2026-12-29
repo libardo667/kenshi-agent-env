@@ -2138,6 +2138,12 @@
         return "";
     }
 
+    bool IsStillWalking(Character* character)
+    {
+        CharMovement* movement = character->getMovement();
+        return movement == NULL || movement->isCurrentlyMoving();
+    }
+
     bool AllSelectedHoldNoOrderAtAll(const std::vector<hand>& selectedHandles)
     {
         if (selectedHandles.empty())

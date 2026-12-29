@@ -212,6 +212,14 @@ namespace KenshiAgentTelemetry
             return false;
         const float toleranceSquared =
             WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE;
+        // People sent to one point stand beside each other, not on it. Measured
+        // in The Hub on 2026-12-29: three of them stopped 2, 7 and 14 units
+        // from where they were sent, and the last was called stalled. So
+        // whoever has stopped may be as far off as the group needs to stand.
+        const float standingTolerance =
+            WALK_DESTINATION_TOLERANCE * static_cast<float>(positions.size());
+        const float standingToleranceSquared =
+            standingTolerance * standingTolerance;
         bool allReached = true;
         float farthestDistanceSquared = -1.0f;
         for (unsigned int index = 0; index < positions.size(); ++index)
@@ -219,8 +227,12 @@ namespace KenshiAgentTelemetry
             const float dx = positions[index].x - destinationX;
             const float dz = positions[index].z - destinationZ;
             const float distanceSquared = dx * dx + dz * dz;
-            if (distanceSquared > toleranceSquared)
+            if (distanceSquared > (positions[index].walking
+                                       ? toleranceSquared
+                                       : standingToleranceSquared))
+            {
                 allReached = false;
+            }
             if (distanceSquared > farthestDistanceSquared)
             {
                 farthestDistanceSquared = distanceSquared;
