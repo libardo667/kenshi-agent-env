@@ -10,7 +10,7 @@ from typing import Any
 from operation_test_support import one_step_plan, operation_port
 
 from kenshi_agent.campaign import CampaignScope, CampaignScopeOrigin
-from kenshi_agent.config import MockConfig, SafetyConfig
+from kenshi_agent.config import MockConfig, PlanningConfig, SafetyConfig
 from kenshi_agent.core.continuity import (
     AppendFieldbookEntryOperation,
     CreateFieldbookProjectOperation,
@@ -68,6 +68,10 @@ def runtime_for(
         memory=store,
         memory_limit=12,
         minimum_memory_salience=0.0,
+        # These planners count their calls. A background reading that lands while
+        # one is deciding makes its plan stale, and a busy computer lets that
+        # happen.
+        planning_config=PlanningConfig(observation_pump_enabled=False),
     )
     return runtime, logger
 

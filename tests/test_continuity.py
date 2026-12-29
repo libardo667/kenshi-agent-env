@@ -2145,7 +2145,7 @@ def _single_step_runtime(
     planner: Any,
     store: MemoryStore,
 ) -> tuple[Any, Any]:
-    from kenshi_agent.config import MockConfig, SafetyConfig
+    from kenshi_agent.config import MockConfig, PlanningConfig, SafetyConfig
     from kenshi_agent.env.mock import MockEnvironment
     from kenshi_agent.reflexes import ReflexEngine
     from kenshi_agent.runtime import AgentRuntime
@@ -2174,6 +2174,8 @@ def _single_step_runtime(
         memory=store,
         memory_limit=12,
         minimum_memory_salience=0.0,
+        # A background reading while the planner decides would make its plan stale.
+        planning_config=PlanningConfig(observation_pump_enabled=False),
     )
     return runtime, logger
 
