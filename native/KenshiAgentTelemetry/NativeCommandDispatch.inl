@@ -1409,12 +1409,8 @@
                     targetHandle);
             if (!exactTaskAlreadyActive)
             {
-                player->newPlayerTaskSelectedCharacters(
-                    orderedTask,
-                    targetHandle,
-                    target->isIndoors().getBuilding(),
-                    target->getPosition(),
-                    false);
+                OrderSelectionToPerson(
+                    player, selectedHandles, orderedTask, target);
             }
             AddNativeAcknowledgement(
                 request,
@@ -1628,12 +1624,8 @@
                     targetHandle);
             if (!exactTaskAlreadyActive)
             {
-                player->newPlayerTaskSelectedCharacters(
-                    FIRST_AID_ORDER,
-                    targetHandle,
-                    target->isIndoors().getBuilding(),
-                    target->getPosition(),
-                    false);
+                OrderSelectionToPerson(
+                    player, selectedHandles, FIRST_AID_ORDER, target);
             }
             AddNativeAcknowledgement(
                 request,
@@ -2349,41 +2341,7 @@
 
             const Ogre::Vector3 origin = walker->getPosition();
             Ogre::Vector3 destination = origin;
-            bool foundDoor = false;
-            float bestDistanceSquared = 0.0f;
-            for (lektor<Building*>::iterator doorIt = building->doors.begin();
-                 doorIt != building->doors.end();
-                 ++doorIt)
-            {
-                Building* doorBuilding = *doorIt;
-                if (doorBuilding == NULL || !doorBuilding->isValid())
-                    continue;
-                DoorStuff* door = doorBuilding->getDoor();
-                if (door == NULL ||
-                    !door->isValid() ||
-                    door->isDisabled() ||
-                    door->isLocked())
-                {
-                    continue;
-                }
-                const Ogre::Vector3 candidate =
-                    door->getDoorPosOutside_extraFarOut(1.0f);
-                const float dx = candidate.x - origin.x;
-                const float dz = candidate.z - origin.z;
-                const float distanceSquared = dx * dx + dz * dz;
-                if (!foundDoor || distanceSquared < bestDistanceSquared)
-                {
-                    foundDoor = true;
-                    bestDistanceSquared = distanceSquared;
-                    // Component copies avoid Ogre's imported Vector3
-                    // assignment operator, which the KenshiLib import library
-                    // does not provide to this plug-in.
-                    destination.x = candidate.x;
-                    destination.y = candidate.y;
-                    destination.z = candidate.z;
-                }
-            }
-            if (!foundDoor)
+            if (!FindNearestDoorPoint(building, origin, false, destination))
             {
                 RejectNativeCommand(request, "no_usable_exit");
                 return;
@@ -2462,17 +2420,15 @@
         }
 
         const hand& targetHandle = target->getHandle();
-        Building* destinationIndoors = target->isIndoors().getBuilding();
-        // The same order a player issues by right-clicking: walk there, and
-        // enter the destination's building if it is inside one. Unlike
-        // PLAYER_TALK_TO it opens no conversation on arrival, which is what
-        // makes it usable for going somewhere rather than talking to someone.
-        player->newPlayerTaskSelectedCharacters(
+        // The same order a player issues by right-clicking. Unlike
+        // PLAYER_TALK_TO, MOVE_CUS_ORDERED opens no conversation on arrival,
+        // which is what makes it usable for going somewhere rather than
+        // talking to someone.
+        OrderSelectionToPerson(
+            player,
+            selectedHandles,
             (isMove || isSquadRegroup) ? MOVE_CUS_ORDERED : PLAYER_TALK_TO,
-            targetHandle,
-            destinationIndoors,
-            target->getPosition(),
-            false);
+            target);
 
         AddNativeAcknowledgement(
             request,

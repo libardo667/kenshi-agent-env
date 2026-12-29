@@ -1,3 +1,78 @@
+    // Follows the selection through a building's door, then gives the order that
+    // needed them inside.
+    void MonitorNativeEntryLeg(
+        PlayerInterface* player,
+        const std::vector<hand>& selectedHandles)
+    {
+        bool exactIdentityFound = false;
+        Character* target = g_activeNativeCommand.isSquadRegroup
+            ? FindExactSquadMember(
+                player,
+                g_activeNativeCommand.targetId,
+                exactIdentityFound)
+            : g_activeNativeCommand.targetHandle.getCharacter();
+        if (target == NULL ||
+            !target->isValid() ||
+            StableEntityId(target) != g_activeNativeCommand.targetId)
+        {
+            FinishActiveNativeCommand("cancelled", "target_lifetime_changed");
+            return;
+        }
+        std::vector<KenshiAgentTelemetry::NativeEntryMember> members;
+        float outsideX = 0.0f;
+        float outsideZ = 0.0f;
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            Character* member = it->getCharacter();
+            if (member == NULL || !member->isValid())
+            {
+                FinishActiveNativeCommand("cancelled", "selection_mismatch");
+                return;
+            }
+            KenshiAgentTelemetry::NativeEntryMember entry;
+            entry.inside = SameHandleIdentity(
+                member->isIndoors(), g_activeNativeCommand.entryBuilding);
+            entry.ordered = HoldsPlayerOrder(member);
+            if (!entry.inside)
+            {
+                const Ogre::Vector3 position = member->getPosition();
+                outsideX = position.x;
+                outsideZ = position.z;
+            }
+            members.push_back(entry);
+        }
+        const bool targetLeft = !SameHandleIdentity(
+            target->isIndoors(), g_activeNativeCommand.entryBuilding);
+        if (!targetLeft &&
+            !KenshiAgentTelemetry::ObserveNativeEntryEnd(
+                g_activeNativeCommand.stallWindow,
+                members,
+                GetTickCount()) &&
+            !KenshiAgentTelemetry::ObserveNativeMovementStall(
+                g_activeNativeCommand.stallWindow,
+                false,
+                outsideX,
+                outsideZ,
+                GetTickCount()))
+        {
+            return;
+        }
+        // Given directly from here on, so nobody is sent back to a door that
+        // did not let them in: Kenshi has the last word on the order itself.
+        g_activeNativeCommand.isEntryLeg = false;
+        g_activeNativeCommand.targetHandle = target->getHandle();
+        player->newPlayerTaskSelectedCharacters(
+            g_activeNativeCommand.taskAfterEntry,
+            target->getHandle(),
+            target->isIndoors().getBuilding(),
+            target->getPosition(),
+            false);
+        KenshiAgentTelemetry::ResetNativeMovementStallWindow(
+            g_activeNativeCommand.stallWindow);
+    }
+
     void MonitorActiveNativeCommand(PlayerInterface* player)
     {
         if (!g_activeNativeCommand.active)
@@ -561,6 +636,12 @@
         if (worldPaused)
             return;
 
+        if (g_activeNativeCommand.isEntryLeg)
+        {
+            MonitorNativeEntryLeg(player, selectedHandles);
+            return;
+        }
+
         if (g_activeNativeCommand.isContextAction)
         {
             if (
@@ -708,6 +789,7 @@
                         positions,
                         destinationX,
                         destinationZ,
+                        KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE,
                         GetTickCount(),
                         stallX,
                         stallZ);
@@ -817,50 +899,40 @@
             }
             else
             {
-                const float toleranceSquared =
-                    KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE *
-                    KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE;
-                if (selectedHandles.size() > 1)
+                std::vector<KenshiAgentTelemetry::NativeMovementPosition>
+                    positions;
+                for (unsigned int index = 0;
+                     index < selectedHandles.size();
+                     ++index)
                 {
-                    std::vector<KenshiAgentTelemetry::NativeMovementPosition>
-                        positions;
-                    for (unsigned int index = 0;
-                         index < selectedHandles.size();
-                         ++index)
+                    Character* member =
+                        selectedHandles[index].getCharacter();
+                    if (member == NULL || !member->isValid())
                     {
-                        Character* member =
-                            selectedHandles[index].getCharacter();
-                        if (member == NULL || !member->isValid())
-                        {
-                            FinishActiveNativeCommand(
-                                "cancelled",
-                                "selection_mismatch");
-                            return;
-                        }
-                        const Ogre::Vector3 memberPosition =
-                            member->getPosition();
-                        KenshiAgentTelemetry::NativeMovementPosition position;
-                        position.x = memberPosition.x;
-                        position.z = memberPosition.z;
-                        position.walking = IsStillWalking(member);
-                        positions.push_back(position);
+                        FinishActiveNativeCommand(
+                            "cancelled",
+                            "selection_mismatch");
+                        return;
                     }
-                    arrived = KenshiAgentTelemetry::
-                        ObserveNativeGroupArrival(
-                            g_activeNativeCommand.stallWindow,
-                            positions,
-                            destinationX,
-                            destinationZ,
-                            GetTickCount(),
-                            stallX,
-                            stallZ);
+                    const Ogre::Vector3 memberPosition =
+                        member->getPosition();
+                    KenshiAgentTelemetry::NativeMovementPosition position;
+                    position.x = memberPosition.x;
+                    position.z = memberPosition.z;
+                    position.walking =
+                        IsStillWalking(member) || HoldsPlayerOrder(member);
+                    positions.push_back(position);
                 }
-                else
-                {
-                    const float dx = here.x - destinationX;
-                    const float dz = here.z - destinationZ;
-                    arrived = dx * dx + dz * dz <= toleranceSquared;
-                }
+                arrived = KenshiAgentTelemetry::
+                    ObserveNativeGroupArrival(
+                        g_activeNativeCommand.stallWindow,
+                        positions,
+                        destinationX,
+                        destinationZ,
+                        KenshiAgentTelemetry::WALK_TO_PERSON_REACH,
+                        GetTickCount(),
+                        stallX,
+                        stallZ);
             }
             if (arrived)
             {
@@ -909,6 +981,26 @@
             FinishActiveNativeCommand(
                 "completed",
                 "exact_dialogue_target_open");
+            return;
+        }
+
+        // Whoever Kenshi sends over to talk need not be the one selected first,
+        // so nobody is stuck while any of them is still on the way.
+        if (AnySelectedWalkingToOrder(selectedHandles))
+        {
+            KenshiAgentTelemetry::ResetNativeMovementStallWindow(
+                g_activeNativeCommand.stallWindow);
+            return;
+        }
+        const Ogre::Vector3 standing = selected->getPosition();
+        if (KenshiAgentTelemetry::ObserveNativeMovementStall(
+                g_activeNativeCommand.stallWindow,
+                false,
+                standing.x,
+                standing.z,
+                GetTickCount()))
+        {
+            FinishActiveNativeCommand("cancelled", "movement_stalled");
         }
     }
 

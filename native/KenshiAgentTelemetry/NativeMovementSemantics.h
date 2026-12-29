@@ -37,6 +37,10 @@ namespace KenshiAgentTelemetry
         NativeTrailingCameraPose& pose);
 
     const float WALK_DESTINATION_TOLERANCE = 12.0f;
+    // A person cannot always be stood next to. Kenshi walks somebody up to the
+    // near side of a shop counter and ends the order there: 19 units from the
+    // Hub's barman, measured on 2026-12-29.
+    const float WALK_TO_PERSON_REACH = 24.0f;
     const float NATIVE_MOVEMENT_PROGRESS_DISTANCE = 1.0f;
     const float NATIVE_EXIT_DESTINATION_TOLERANCE = 3.0f;
     const unsigned long NATIVE_MOVEMENT_STALL_LIMIT_MS = 10000UL;
@@ -133,14 +137,34 @@ namespace KenshiAgentTelemetry
     // arrived once somebody is there and everybody has stood still, within the
     // space the group needs, for a moment. Standing still alone is not enough:
     // so do people who have not set off yet, or are held up for a step.
+    //
+    // `reach` is how near the first of them has to get.
     bool ObserveNativeGroupArrival(
         NativeMovementStallWindow& window,
         const std::vector<NativeMovementPosition>& positions,
         float destinationX,
         float destinationZ,
+        float reach,
         unsigned long nowMs,
         float& farthestX,
         float& farthestZ);
+
+    struct NativeEntryMember
+    {
+        NativeEntryMember() : inside(false), ordered(true) {}
+
+        bool inside;
+        // Whether Kenshi still holds the order that sent them in.
+        bool ordered;
+    };
+
+    // Whether people sent in through a building's door are done with that, so
+    // the order that needed them inside can be given. Somebody Kenshi stopped
+    // outside does not hold the others up for longer than a moment.
+    bool ObserveNativeEntryEnd(
+        NativeMovementStallWindow& window,
+        const std::vector<NativeEntryMember>& members,
+        unsigned long nowMs);
 
     enum NativeMapTravelDecision
     {

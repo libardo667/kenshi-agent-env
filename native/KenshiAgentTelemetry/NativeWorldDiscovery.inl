@@ -2144,6 +2144,143 @@
         return movement == NULL || movement->isCurrentlyMoving();
     }
 
+    bool HoldsPlayerOrder(Character* character)
+    {
+        AI* ai = character->getAI();
+        AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+        return tasks != NULL && tasks->hasPlayerOrders();
+    }
+
+    bool AnySelectedWalkingToOrder(const std::vector<hand>& selectedHandles)
+    {
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            Character* member = it->getCharacter();
+            if (member != NULL && member->isValid() &&
+                HoldsPlayerOrder(member) && IsStillWalking(member))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The point just outside or just inside the nearest door of a building that
+    // somebody can walk through.
+    bool FindNearestDoorPoint(
+        Building* building,
+        const Ogre::Vector3& origin,
+        bool inside,
+        Ogre::Vector3& point)
+    {
+        bool found = false;
+        float bestDistanceSquared = 0.0f;
+        for (lektor<Building*>::iterator doorIt = building->doors.begin();
+             doorIt != building->doors.end();
+             ++doorIt)
+        {
+            Building* doorBuilding = *doorIt;
+            if (doorBuilding == NULL || !doorBuilding->isValid())
+                continue;
+            DoorStuff* door = doorBuilding->getDoor();
+            if (door == NULL ||
+                !door->isValid() ||
+                door->isDisabled() ||
+                door->isLocked())
+            {
+                continue;
+            }
+            const Ogre::Vector3 candidate = inside
+                ? door->getDoorPosInside_extraFarIn(1.0f)
+                : door->getDoorPosOutside_extraFarOut(1.0f);
+            const float dx = candidate.x - origin.x;
+            const float dz = candidate.z - origin.z;
+            const float distanceSquared = dx * dx + dz * dz;
+            if (!found || distanceSquared < bestDistanceSquared)
+            {
+                found = true;
+                bestDistanceSquared = distanceSquared;
+                // Component copies avoid Ogre's imported Vector3 assignment
+                // operator, which the KenshiLib import library does not
+                // provide to this plug-in.
+                point.x = candidate.x;
+                point.y = candidate.y;
+                point.z = candidate.z;
+            }
+        }
+        return found;
+    }
+
+    // Fighters pick their own way to somebody, and a shooter may not need to go
+    // in at all.
+    bool IsAttackOrder(TaskType task)
+    {
+        return task == MELEE_ATTACK ||
+               task == FOCUSED_MELEE_ATTACK ||
+               task == UNPROVOKED_FOCUSED_MELEE_ATTACK ||
+               task == MELEE_ATTACK_ANIMAL ||
+               task == SHOOT_AT_TARGET ||
+               task == RANGED_ATTACK ||
+               task == RANGED_ATTACK_FOCUSED ||
+               task == RANGED_ATTACK_FOCUSED_UNPROVOKED;
+    }
+
+    // Gives the selection an order about a person, through the door first when
+    // that person is in a building somebody selected is not in.
+    //
+    // Kenshi's route to somebody who cannot be stood next to, such as a barman
+    // behind his counter, ends wherever its search gave up. From across The Hub
+    // that was outside the bar's back wall, where Kenshi dropped every further
+    // order to him, talking included; from inside the bar the same orders work.
+    // Measured on 2026-12-29. A player clicks the bar's floor first, too.
+    void OrderSelectionToPerson(
+        PlayerInterface* player,
+        const std::vector<hand>& selectedHandles,
+        TaskType task,
+        Character* target)
+    {
+        g_activeNativeCommand.isEntryLeg = false;
+        Building* building = target->isIndoors().getBuilding();
+        if (building != NULL && building->isValid() && !IsAttackOrder(task))
+        {
+            for (std::vector<hand>::const_iterator it =
+                     selectedHandles.begin();
+                 it != selectedHandles.end();
+                 ++it)
+            {
+                Character* member = it->getCharacter();
+                if (member == NULL || !member->isValid() ||
+                    SameHandleIdentity(
+                        member->isIndoors(), target->isIndoors()))
+                {
+                    continue;
+                }
+                const Ogre::Vector3 origin = member->getPosition();
+                Ogre::Vector3 doorway = origin;
+                if (!FindNearestDoorPoint(building, origin, true, doorway))
+                    break;
+                player->newPlayerTaskSelectedCharacters(
+                    MOVE_CUS_ORDERED,
+                    hand(),
+                    building,
+                    doorway,
+                    false);
+                g_activeNativeCommand.isEntryLeg = true;
+                g_activeNativeCommand.entryBuilding = target->isIndoors();
+                g_activeNativeCommand.taskAfterEntry = task;
+                return;
+            }
+        }
+        player->newPlayerTaskSelectedCharacters(
+            task,
+            target->getHandle(),
+            building,
+            target->getPosition(),
+            false);
+    }
+
     bool AllSelectedHoldNoOrderAtAll(const std::vector<hand>& selectedHandles)
     {
         if (selectedHandles.empty())

@@ -1059,7 +1059,8 @@ namespace
         const std::vector<float>& stand,
         int idleFrames,
         int heldUpFrame,
-        bool lastNeverStops)
+        bool lastNeverStops,
+        float reach = KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE)
     {
         using namespace KenshiAgentTelemetry;
         NativeMovementStallWindow window;
@@ -1094,6 +1095,7 @@ namespace
                     positions,
                     0.0f,
                     0.0f,
+                    reach,
                     static_cast<unsigned long>(frame) * 100UL,
                     farthestX,
                     farthestZ))
@@ -1106,6 +1108,7 @@ namespace
 
     int TestNativeGroupArrival()
     {
+        using KenshiAgentTelemetry::WALK_TO_PERSON_REACH;
         // How far from The Hub's centre three people stood after walking there.
         std::vector<float> stand;
         stand.push_back(2.0f);
@@ -1148,6 +1151,85 @@ namespace
         const std::vector<float> alone(1, 14.0f);
         if (FarthestAtGroupArrival(alone, alone, 0, 0, false) != -1.0f)
             return Fail("one person was given the space of a group");
+
+        // Across a shop counter: 19 units from the Hub's barman is as near as
+        // Kenshi brings anybody, however long they take to set off.
+        for (int idle = 0; idle <= 15; idle += 5)
+        for (int people = 1; people <= 3; ++people)
+        {
+            std::vector<float> counter;
+            for (int member = 0; member < people; ++member)
+                counter.push_back(19.0f + 8.0f * static_cast<float>(member));
+            const std::vector<float> from(people, 90.0f);
+            if (FarthestAtGroupArrival(
+                    from, counter, idle, 0, false, WALK_TO_PERSON_REACH) !=
+                counter.back())
+            {
+                return Fail("people at the counter never reached the barman");
+            }
+        }
+        const std::vector<float> wall(1, 155.0f);
+        if (FarthestAtGroupArrival(
+                wall, wall, 0, 0, false, WALK_TO_PERSON_REACH) != -1.0f)
+        {
+            return Fail("somebody behind the bar's back wall reached the barman");
+        }
+        return 0;
+    }
+
+    // When, in milliseconds, people sent in through a door were done with it,
+    // or 0 for never. Each goes in at their own time, or is stopped outside.
+    unsigned long EntryEndedAt(
+        const std::vector<int>& insideAt,
+        const std::vector<int>& stoppedAt)
+    {
+        using namespace KenshiAgentTelemetry;
+        NativeMovementStallWindow window;
+        ResetNativeMovementStallWindow(window);
+        for (int now = 100; now <= 20000; now += 100)
+        {
+            std::vector<NativeEntryMember> members(insideAt.size());
+            for (size_t member = 0; member < members.size(); ++member)
+            {
+                members[member].inside = now >= insideAt[member];
+                members[member].ordered = now < stoppedAt[member];
+            }
+            if (ObserveNativeEntryEnd(
+                    window, members, static_cast<unsigned long>(now)))
+            {
+                return static_cast<unsigned long>(now);
+            }
+        }
+        return 0;
+    }
+
+    int TestNativeEntryEnd()
+    {
+        const int never = 1000000;
+        // Whoever goes in first and whoever goes in last, the order follows
+        // the last of them, even if the first has nothing left to do by then.
+        for (int first = 100; first <= 9100; first += 1500)
+        for (int last = 100; last <= 9100; last += 1500)
+        {
+            std::vector<int> insideAt(1, first);
+            insideAt.push_back(last);
+            std::vector<int> stoppedAt(1, first);
+            stoppedAt.push_back(never);
+            if (EntryEndedAt(insideAt, stoppedAt) !=
+                static_cast<unsigned long>(first > last ? first : last))
+            {
+                return Fail("the order did not follow the last one inside");
+            }
+        }
+        std::vector<int> insideAt(1, 1000);
+        insideAt.push_back(never);
+        std::vector<int> stoppedAt(2, 4000);
+        const unsigned long ended = EntryEndedAt(insideAt, stoppedAt);
+        if (ended <= 4000 || ended > 7000)
+            return Fail("somebody stopped outside held the others up");
+        stoppedAt[1] = never;
+        if (EntryEndedAt(insideAt, stoppedAt) != 0)
+            return Fail("the order was given with somebody still on the way in");
         return 0;
     }
 
@@ -1792,6 +1874,9 @@ int main(int argc, char** argv)
     const int groupArrivalResult = TestNativeGroupArrival();
     if (groupArrivalResult != 0)
         return groupArrivalResult;
+    const int entryEndResult = TestNativeEntryEnd();
+    if (entryEndResult != 0)
+        return entryEndResult;
     const int mapTravelResult = TestNativeMapTravelEntry();
     if (mapTravelResult != 0)
         return mapTravelResult;
