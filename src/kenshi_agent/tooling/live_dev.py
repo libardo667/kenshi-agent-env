@@ -736,13 +736,18 @@ _ABANDONED_WORLD_SECONDS = 10.0
 # A world that was asked for took about 35 seconds to load on the laptop. This is
 # not the launch's own timeout: giving up early is what brought the launch here.
 _ABANDONED_LOAD_SECONDS = 120.0
+# Kenshi cannot be loading a world before it has shown its title screen, so this
+# only has to outlast a report caught half-written.
+_UNSTARTED_GAME_SECONDS = 2.0
 _PROCESS_CHECK_SECONDS = 2.0
 
 
 @dataclass(slots=True)
 class _WorldLoad:
-    """The world a launch asked the title screen for, once it has."""
+    """How far a launch got in asking the title screen for a world."""
 
+    # Whoever sits at the game can load a world from here too, asked or not.
+    title_seen: bool = False
     request: NativeCommandRequest | None = None
     title_identity: str | None = None
     title_sequence: int = 0
@@ -816,6 +821,7 @@ async def _dispatch_native_startup_command(
     if command not in TITLE_SCREEN_NATIVE_COMMANDS:
         raise ValueError(f"{command!r} is not a native title-screen command.")
     capability = f"control.{command}"
+    load = load if load is not None else _WorldLoad()
     readiness_deadline = time.monotonic() + timeout
     while True:
         if health_check is not None:
@@ -831,6 +837,7 @@ async def _dispatch_native_startup_command(
             initial = None
         if initial is not None and not initial.stale:
             candidate = initial.snapshot
+            load.title_seen = load.title_seen or not candidate.game.loaded
             if (
                 not candidate.game.loaded
                 and candidate.ui.active_screen == "title"
@@ -859,7 +866,6 @@ async def _dispatch_native_startup_command(
             "request was written."
         )
     title_identity = snapshot.identity_session_id
-    load = load if load is not None else _WorldLoad()
     load.request = request
     load.title_identity = title_identity
     load.title_sequence = snapshot.sequence
@@ -1001,22 +1007,25 @@ async def _pause_abandoned_world(
     load: _WorldLoad,
     process_names: Callable[[], set[str]],
 ) -> str:
-    """Pause the world a launch asked for, and say what became of it.
+    """Pause any world there is or may soon be, and say what became of it.
 
     Kenshi stops reporting while it loads, and its last report still says that it
     is at the title screen. So once a world has been asked for, only an answer
-    that it is not coming means there is none.
+    that it is not coming means there is none. Without a request there can still
+    be one, because somebody at the game may have clicked Continue.
     """
 
-    if load.request is None:
-        return "This launch loaded no world."
-    deadline = time.monotonic() + _ABANDONED_LOAD_SECONDS
+    deadline = time.monotonic() + (
+        _ABANDONED_LOAD_SECONDS if load.title_seen else _UNSTARTED_GAME_SECONDS
+    )
     appeared = False
+    at_title = False
     problem = "the mod reported nothing fresh"
     next_process_check = 0.0
     while time.monotonic() < deadline:
         try:
             clock = reader.read_clock()
+            at_title = not clock.stale and not clock.snapshot.game.loaded
             if clock.stale:
                 if time.monotonic() >= next_process_check:
                     next_process_check = time.monotonic() + _PROCESS_CHECK_SECONDS
@@ -1036,6 +1045,14 @@ async def _pause_abandoned_world(
             # Whatever went wrong, the world is still to be paused.
             problem = str(exc) or type(exc).__name__
         await asyncio.sleep(0.1)
+    if not appeared and not load.title_seen:
+        return "This launch loaded no world: it never saw Kenshi's title screen."
+    if not appeared and at_title:
+        return (
+            f"Kenshi was still at its title screen {_ABANDONED_LOAD_SECONDS:g} seconds "
+            "later. Should a world appear after all, it will be running, so pause it "
+            "there."
+        )
     if not appeared:
         return (
             f"Kenshi was still loading after {_ABANDONED_LOAD_SECONDS:g} more seconds. "

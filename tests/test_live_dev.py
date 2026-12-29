@@ -763,6 +763,99 @@ def test_a_launch_that_loads_nothing_says_so_without_waiting_for_a_world(
     assert time.monotonic() - started < 10.0
 
 
+@pytest.mark.parametrize("loading_seconds", [0.0, 0.6])
+def test_a_world_somebody_loaded_by_hand_is_paused_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], loading_seconds: float
+) -> None:
+    class ClickedMod(UnreadableSnapshotMod):
+        """Not ready for the launcher when somebody clicks Continue."""
+
+        async def answer(self) -> None:
+            for _ in range(20):
+                self.publish()
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(loading_seconds)
+            self.at_title = False
+            self.publish()
+            await super().answer()
+
+        def publish(self) -> None:
+            super().publish()
+            if self.at_title:
+                payload = json.loads(self.telemetry_path.read_text(encoding="utf-8"))
+                payload["capabilities"] = []
+                self.telemetry_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    mod = ClickedMod(tmp_path, at_title=True, readable=True)
+    reader = TelemetryReader(mod.telemetry_path, retries=1, max_age_seconds=0.2)
+
+    failure = asyncio.run(_launch_that_ends_early(mod, reader, timeout=0.5))
+
+    assert "no startup request was written" in str(failure)
+    assert mod.paused is True
+    assert "The loaded world is paused." in capsys.readouterr().err
+
+
+def test_a_launch_that_never_saw_kenshi_does_not_wait_for_a_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(live_dev, "_UNSTARTED_GAME_SECONDS", 0.2)
+    mod = UnreadableSnapshotMod(tmp_path, at_title=True)
+    mod.telemetry_path.unlink()
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+
+    async def silent() -> None:
+        await asyncio.sleep(60)
+
+    mod.answer = silent  # type: ignore[method-assign]
+    started = time.monotonic()
+    asyncio.run(_launch_that_ends_early(mod, reader, timeout=0.2))
+
+    assert "loaded no world" in capsys.readouterr().err
+    assert time.monotonic() - started < 10.0
+
+
+def test_a_launch_kenshi_accepted_but_never_began_is_not_called_loading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(live_dev, "_ABANDONED_LOAD_SECONDS", 0.5)
+
+    class IdleMod(UnreadableSnapshotMod):
+        async def answer(self) -> None:
+            while True:
+                if self.request_path.exists():
+                    request = json.loads(self.request_path.read_text(encoding="utf-8"))
+                    self.request_path.unlink()
+                    now = self.sequence + 1
+                    self._answered = [
+                        NativeCommandAcknowledgement(
+                            command_id=request["command_id"],
+                            command="continue_game",
+                            status=NativeCommandStatus.ACCEPTED,
+                            reason="title_screen_action_issued",
+                            target_id="",
+                            selected_character_ids=[],
+                            based_on_telemetry_sequence=request["based_on_revision"][
+                                "telemetry_sequence"
+                            ],
+                            acknowledged_at_telemetry_sequence=now,
+                            accepted_at_telemetry_sequence=now,
+                        )
+                    ]
+                self.publish()
+                await asyncio.sleep(0.01)
+
+    mod = IdleMod(tmp_path, at_title=True)
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+
+    failure = asyncio.run(_launch_that_ends_early(mod, reader, timeout=0.5))
+
+    assert "after native acceptance" in str(failure)
+    said = capsys.readouterr().err
+    assert "still at its title screen" in said
+    assert "still loading" not in said
+
+
 @pytest.mark.parametrize("still_running", [False, True])
 def test_a_launch_stops_waiting_for_a_world_when_kenshi_is_gone(
     tmp_path: Path,
