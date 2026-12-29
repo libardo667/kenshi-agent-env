@@ -264,8 +264,13 @@ namespace KenshiAgentTelemetry
             const float dx = positions[index].x - destinationX;
             const float dz = positions[index].z - destinationZ;
             const float distanceSquared = dx * dx + dz * dz;
-            if (distanceSquared <= reach * reach)
+            if (distanceSquared <= reach * reach &&
+                (positions[index].sameSideOfWall ||
+                 distanceSquared <=
+                     WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE))
+            {
                 somebodyThere = true;
+            }
             if (positions[index].walking ||
                 distanceSquared > standingTolerance * standingTolerance)
             {
@@ -277,34 +282,6 @@ namespace KenshiAgentTelemetry
             window.gathered = false;
             return false;
         }
-        if (!window.gathered)
-        {
-            window.gathered = true;
-            window.gatheredAtMs = nowMs;
-            return false;
-        }
-        return nowMs - window.gatheredAtMs >= NATIVE_GROUP_SETTLE_MS;
-    }
-
-    bool ObserveNativeEntryEnd(
-        NativeMovementStallWindow& window,
-        const std::vector<NativeEntryMember>& members,
-        unsigned long nowMs)
-    {
-        bool allInside = true;
-        for (unsigned int index = 0; index < members.size(); ++index)
-        {
-            if (members[index].inside)
-                continue;
-            allInside = false;
-            if (members[index].ordered)
-            {
-                window.gathered = false;
-                return false;
-            }
-        }
-        if (allInside)
-            return true;
         if (!window.gathered)
         {
             window.gathered = true;

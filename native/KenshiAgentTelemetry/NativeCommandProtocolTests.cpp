@@ -1060,7 +1060,8 @@ namespace
         int idleFrames,
         int heldUpFrame,
         bool lastNeverStops,
-        float reach = KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE)
+        float reach = KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE,
+        bool sameSideOfWall = true)
     {
         using namespace KenshiAgentTelemetry;
         NativeMovementStallWindow window;
@@ -1085,6 +1086,7 @@ namespace
                     walking = true;
                 positions[member].x = at[member];
                 positions[member].walking = walking;
+                positions[member].sameSideOfWall = sameSideOfWall;
                 if (at[member] > farthest)
                     farthest = at[member];
             }
@@ -1168,68 +1170,140 @@ namespace
                 return Fail("people at the counter never reached the barman");
             }
         }
-        const std::vector<float> wall(1, 155.0f);
-        if (FarthestAtGroupArrival(
-                wall, wall, 0, 0, false, WALK_TO_PERSON_REACH) != -1.0f)
+        for (int away = 13; away <= 155; away += 6)
         {
-            return Fail("somebody behind the bar's back wall reached the barman");
-        }
-        return 0;
-    }
-
-    // When, in milliseconds, people sent in through a door were done with it,
-    // or 0 for never. Each goes in at their own time, or is stopped outside.
-    unsigned long EntryEndedAt(
-        const std::vector<int>& insideAt,
-        const std::vector<int>& stoppedAt)
-    {
-        using namespace KenshiAgentTelemetry;
-        NativeMovementStallWindow window;
-        ResetNativeMovementStallWindow(window);
-        for (int now = 100; now <= 20000; now += 100)
-        {
-            std::vector<NativeEntryMember> members(insideAt.size());
-            for (size_t member = 0; member < members.size(); ++member)
+            const std::vector<float> wall(1, static_cast<float>(away));
+            if (FarthestAtGroupArrival(
+                    wall, wall, 0, 0, false, WALK_TO_PERSON_REACH, false) !=
+                -1.0f)
             {
-                members[member].inside = now >= insideAt[member];
-                members[member].ordered = now < stoppedAt[member];
-            }
-            if (ObserveNativeEntryEnd(
-                    window, members, static_cast<unsigned long>(now)))
-            {
-                return static_cast<unsigned long>(now);
+                return Fail("somebody outside the bar reached the barman");
             }
         }
         return 0;
     }
 
-    int TestNativeEntryEnd()
+    // One party outside and inside a building spanning x 0 to 100, whose door
+    // is at x=100 and whose keeper is at x=20. Everybody carries out the first
+    // of their queued orders, as Kenshi has them do.
+    struct FakeParty
     {
-        const int never = 1000000;
-        // Whoever goes in first and whoever goes in last, the order follows
-        // the last of them, even if the first has nothing left to do by then.
-        for (int first = 100; first <= 9100; first += 1500)
-        for (int last = 100; last <= 9100; last += 1500)
+        enum Order { WALK_IN, TALK };
+
+        struct Member
         {
-            std::vector<int> insideAt(1, first);
-            insideAt.push_back(last);
-            std::vector<int> stoppedAt(1, first);
-            stoppedAt.push_back(never);
-            if (EntryEndedAt(insideAt, stoppedAt) !=
-                static_cast<unsigned long>(first > last ? first : last))
+            Member(float at, float stride)
+                : x(at), speed(stride), talkingSince(-1), talkedOutside(false),
+                  furthest(at) {}
+            float x;
+            float speed;
+            std::vector<Order> orders;
+            int talkingSince;
+            bool talkedOutside;
+            float furthest;
+        };
+
+        std::vector<Member> members;
+        bool takesOrders;
+
+        FakeParty() : takesOrders(true) {}
+
+        unsigned int Size() const
+        {
+            return static_cast<unsigned int>(members.size());
+        }
+        bool IsInside(unsigned int index) const
+        {
+            return members[index].x <= 100.0f;
+        }
+        bool TookOrder(unsigned int index) const
+        {
+            return !members[index].orders.empty();
+        }
+        void OrderEveryone()
+        {
+            for (size_t index = 0; index < members.size(); ++index)
+                members[index].orders.assign(takesOrders ? 1 : 0, TALK);
+        }
+        void WalkInThenOrder(unsigned int index)
+        {
+            members[index].orders.assign(1, WALK_IN);
+            members[index].orders.push_back(TALK);
+        }
+        void Frame(int frame)
+        {
+            for (size_t index = 0; index < members.size(); ++index)
             {
-                return Fail("the order did not follow the last one inside");
+                Member& member = members[index];
+                if (member.orders.empty())
+                    continue;
+                if (member.orders.front() == TALK)
+                {
+                    if (member.talkingSince < 0)
+                    {
+                        member.talkingSince = frame;
+                        member.talkedOutside = !IsInside(
+                            static_cast<unsigned int>(index));
+                    }
+                    continue;
+                }
+                member.x -= member.speed;
+                if (member.x <= 100.0f)
+                {
+                    member.x = 100.0f;
+                    member.orders.erase(member.orders.begin());
+                }
+                if (member.x > member.furthest)
+                    member.furthest = member.x;
             }
         }
-        std::vector<int> insideAt(1, 1000);
-        insideAt.push_back(never);
-        std::vector<int> stoppedAt(2, 4000);
-        const unsigned long ended = EntryEndedAt(insideAt, stoppedAt);
-        if (ended <= 4000 || ended > 7000)
-            return Fail("somebody stopped outside held the others up");
-        stoppedAt[1] = never;
-        if (EntryEndedAt(insideAt, stoppedAt) != 0)
-            return Fail("the order was given with somebody still on the way in");
+    };
+
+    int TestNativeOrderThroughDoor()
+    {
+        // Somebody beside the keeper, somebody far off, somebody who cannot
+        // move, in every order they might be listed in.
+        for (int first = 0; first < 3; ++first)
+        for (int second = 0; second < 3; ++second)
+        {
+            if (first == second)
+                continue;
+            const int listed[] = { first, second, 3 - first - second };
+            FakeParty party;
+            for (int index = 0; index < 3; ++index)
+            {
+                party.members.push_back(
+                    listed[index] == 0 ? FakeParty::Member(25.0f, 5.0f)
+                    : listed[index] == 1 ? FakeParty::Member(1000.0f, 5.0f)
+                    : FakeParty::Member(400.0f, 0.0f));
+            }
+            KenshiAgentTelemetry::OrderPartyThroughDoor(party);
+            for (int frame = 0; frame < 600; ++frame)
+                party.Frame(frame);
+            for (int index = 0; index < 3; ++index)
+            {
+                const FakeParty::Member& member = party.members[index];
+                if (listed[index] == 0 &&
+                    (member.talkingSince != 0 || member.furthest != 25.0f))
+                {
+                    return Fail("somebody beside the keeper was called away");
+                }
+                if (listed[index] == 1 &&
+                    (member.talkingSince < 0 || member.talkedOutside))
+                {
+                    return Fail("somebody outside was not brought in first");
+                }
+                if (listed[index] == 2 && member.talkingSince >= 0)
+                    return Fail("somebody stuck outside skipped the door");
+            }
+        }
+        // Kenshi made something else of the order, so there is none to queue.
+        FakeParty jobs;
+        jobs.takesOrders = false;
+        jobs.members.push_back(FakeParty::Member(1000.0f, 5.0f));
+        KenshiAgentTelemetry::OrderPartyThroughDoor(jobs);
+        if (!jobs.members[0].orders.empty())
+            return Fail("an order Kenshi did not take was queued behind a door");
         return 0;
     }
 
@@ -1874,9 +1948,9 @@ int main(int argc, char** argv)
     const int groupArrivalResult = TestNativeGroupArrival();
     if (groupArrivalResult != 0)
         return groupArrivalResult;
-    const int entryEndResult = TestNativeEntryEnd();
-    if (entryEndResult != 0)
-        return entryEndResult;
+    const int throughDoorResult = TestNativeOrderThroughDoor();
+    if (throughDoorResult != 0)
+        return throughDoorResult;
     const int mapTravelResult = TestNativeMapTravelEntry();
     if (mapTravelResult != 0)
         return mapTravelResult;

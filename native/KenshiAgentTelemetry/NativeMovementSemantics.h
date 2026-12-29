@@ -6,12 +6,16 @@ namespace KenshiAgentTelemetry
 {
     struct NativeMovementPosition
     {
-        NativeMovementPosition() : x(0.0f), z(0.0f), walking(true) {}
+        NativeMovementPosition()
+            : x(0.0f), z(0.0f), walking(true), sameSideOfWall(true) {}
 
         float x;
         float z;
         // Whether Kenshi still has them walking. Unknown counts as walking.
         bool walking;
+        // Whether they are in the same building as the person they were sent
+        // to, or both are outdoors.
+        bool sameSideOfWall;
     };
 
     struct NativeTrailingCameraPose
@@ -138,7 +142,8 @@ namespace KenshiAgentTelemetry
     // space the group needs, for a moment. Standing still alone is not enough:
     // so do people who have not set off yet, or are held up for a step.
     //
-    // `reach` is how near the first of them has to get.
+    // `reach` is how near the first of them has to get. More than the ordinary
+    // walk radius is room for a counter, never for a wall.
     bool ObserveNativeGroupArrival(
         NativeMovementStallWindow& window,
         const std::vector<NativeMovementPosition>& positions,
@@ -149,22 +154,20 @@ namespace KenshiAgentTelemetry
         float& farthestX,
         float& farthestZ);
 
-    struct NativeEntryMember
+    // Gives a party an order about somebody, and has whoever is not in that
+    // person's building yet walk in through its door first. Both steps go into
+    // Kenshi's own queue of orders for that one person, so nobody already
+    // inside is called back, and nobody waits for anybody else.
+    template <class PartyT>
+    void OrderPartyThroughDoor(PartyT& party)
     {
-        NativeEntryMember() : inside(false), ordered(true) {}
-
-        bool inside;
-        // Whether Kenshi still holds the order that sent them in.
-        bool ordered;
-    };
-
-    // Whether people sent in through a building's door are done with that, so
-    // the order that needed them inside can be given. Somebody Kenshi stopped
-    // outside does not hold the others up for longer than a moment.
-    bool ObserveNativeEntryEnd(
-        NativeMovementStallWindow& window,
-        const std::vector<NativeEntryMember>& members,
-        unsigned long nowMs);
+        party.OrderEveryone();
+        for (unsigned int index = 0; index < party.Size(); ++index)
+        {
+            if (!party.IsInside(index) && party.TookOrder(index))
+                party.WalkInThenOrder(index);
+        }
+    }
 
     enum NativeMapTravelDecision
     {

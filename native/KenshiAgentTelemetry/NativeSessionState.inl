@@ -58,11 +58,6 @@
         bool isMapTravel;
         bool isSquadRegroup;
         bool mapInteriorOrderIssued;
-        // The person an order is for is in a building the selection is still
-        // on its way into. `taskAfterEntry` is that order, not yet given.
-        bool isEntryLeg;
-        hand entryBuilding;
-        TaskType taskAfterEntry;
         // A parameter-free building exit succeeds after the selected character
         // remains outside every building or tightly reaches the native-resolved
         // outside-door point. Kenshi can retain its indoor handle across a
@@ -230,9 +225,6 @@
         g_activeNativeCommand.isMapTravel = false;
         g_activeNativeCommand.isSquadRegroup = false;
         g_activeNativeCommand.mapInteriorOrderIssued = false;
-        g_activeNativeCommand.isEntryLeg = false;
-        g_activeNativeCommand.entryBuilding = hand();
-        g_activeNativeCommand.taskAfterEntry = NULL_TASK;
         g_activeNativeCommand.isBuildingExit = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;
@@ -748,9 +740,6 @@
         g_activeNativeCommand.isMapTravel = false;
         g_activeNativeCommand.isSquadRegroup = false;
         g_activeNativeCommand.mapInteriorOrderIssued = false;
-        g_activeNativeCommand.isEntryLeg = false;
-        g_activeNativeCommand.entryBuilding = hand();
-        g_activeNativeCommand.taskAfterEntry = NULL_TASK;
         g_activeNativeCommand.isBuildingExit = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;

@@ -2227,8 +2227,104 @@
                task == RANGED_ATTACK_FOCUSED_UNPROVOKED;
     }
 
-    // Gives the selection an order about a person, through the door first when
-    // that person is in a building somebody selected is not in.
+    bool IsExactOrder(Tasker* order, TaskType task, const hand& targetHandle)
+    {
+        return order != NULL &&
+               order->key() == task &&
+               SameHandleIdentity(order->subject, targetHandle);
+    }
+
+    // Whether anybody is walking in through a door with this exact order next.
+    bool AnySelectedWalkingInForOrder(
+        const std::vector<hand>& selectedHandles,
+        TaskType task,
+        const hand& targetHandle)
+    {
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            Character* member = it->getCharacter();
+            AI* ai = member != NULL && member->isValid()
+                ? member->getAI()
+                : NULL;
+            AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+            if (tasks != NULL &&
+                tasks->getCurrentGoal().key() == MOVE_CUS_ORDERED &&
+                IsExactOrder(
+                    tasks->orders.getSecondTask(), task, targetHandle))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    struct SelectionOrderedToPerson
+    {
+        PlayerInterface* player;
+        const std::vector<hand>* selectedHandles;
+        TaskType task;
+        Character* target;
+
+        unsigned int Size() const
+        {
+            return static_cast<unsigned int>(selectedHandles->size());
+        }
+
+        void OrderEveryone()
+        {
+            player->newPlayerTaskSelectedCharacters(
+                task,
+                target->getHandle(),
+                target->isIndoors().getBuilding(),
+                target->getPosition(),
+                false);
+        }
+
+        bool IsInside(unsigned int index) const
+        {
+            Building* building = target->isIndoors().getBuilding();
+            Character* member = (*selectedHandles)[index].getCharacter();
+            return building == NULL ||
+                   !building->isValid() ||
+                   member == NULL ||
+                   !member->isValid() ||
+                   SameHandleIdentity(
+                       member->isIndoors(), target->isIndoors());
+        }
+
+        // Kenshi turns some orders into standing jobs, or into something else
+        // for an animal. Only one it took as given can be put behind a door.
+        bool TookOrder(unsigned int index) const
+        {
+            AI* ai = (*selectedHandles)[index].getCharacter()->getAI();
+            AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+            return tasks != NULL &&
+                   !IsAttackOrder(task) &&
+                   IsExactOrder(
+                       tasks->orders.getFirstTask(),
+                       task,
+                       target->getHandle());
+        }
+
+        void WalkInThenOrder(unsigned int index)
+        {
+            Character* member = (*selectedHandles)[index].getCharacter();
+            Building* building = target->isIndoors().getBuilding();
+            const Ogre::Vector3 origin = member->getPosition();
+            Ogre::Vector3 doorway = origin;
+            if (!FindNearestDoorPoint(building, origin, true, doorway))
+                return;
+            member->addOrder(
+                building, MOVE_CUS_ORDERED, NULL, false, true, doorway);
+            member->addOrder(
+                building, task, target, false, false, target->getPosition());
+        }
+    };
+
+    // Gives the selection an order about a person, through the door first for
+    // whoever is not in that person's building.
     //
     // Kenshi's route to somebody who cannot be stood next to, such as a barman
     // behind his counter, ends wherever its search gave up. From across The Hub
@@ -2241,44 +2337,12 @@
         TaskType task,
         Character* target)
     {
-        g_activeNativeCommand.isEntryLeg = false;
-        Building* building = target->isIndoors().getBuilding();
-        if (building != NULL && building->isValid() && !IsAttackOrder(task))
-        {
-            for (std::vector<hand>::const_iterator it =
-                     selectedHandles.begin();
-                 it != selectedHandles.end();
-                 ++it)
-            {
-                Character* member = it->getCharacter();
-                if (member == NULL || !member->isValid() ||
-                    SameHandleIdentity(
-                        member->isIndoors(), target->isIndoors()))
-                {
-                    continue;
-                }
-                const Ogre::Vector3 origin = member->getPosition();
-                Ogre::Vector3 doorway = origin;
-                if (!FindNearestDoorPoint(building, origin, true, doorway))
-                    break;
-                player->newPlayerTaskSelectedCharacters(
-                    MOVE_CUS_ORDERED,
-                    hand(),
-                    building,
-                    doorway,
-                    false);
-                g_activeNativeCommand.isEntryLeg = true;
-                g_activeNativeCommand.entryBuilding = target->isIndoors();
-                g_activeNativeCommand.taskAfterEntry = task;
-                return;
-            }
-        }
-        player->newPlayerTaskSelectedCharacters(
-            task,
-            target->getHandle(),
-            building,
-            target->getPosition(),
-            false);
+        SelectionOrderedToPerson selection;
+        selection.player = player;
+        selection.selectedHandles = &selectedHandles;
+        selection.task = task;
+        selection.target = target;
+        KenshiAgentTelemetry::OrderPartyThroughDoor(selection);
     }
 
     bool AllSelectedHoldNoOrderAtAll(const std::vector<hand>& selectedHandles)
