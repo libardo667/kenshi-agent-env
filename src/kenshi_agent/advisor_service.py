@@ -92,9 +92,10 @@ class AdvisorService:
         top_goal = brief.recommendations[0].goal if brief.recommendations else brief.summary
         return (
             f"A fresh strategic advisor brief ({brief.brief_id}) just arrived in "
-            f"advisor.latest_brief (top goal: {top_goal!r}). Review "
-            "advisor.latest_brief and re-evaluate your current plan rather than "
-            "repeating your previous loop."
+            f"advisor.latest_brief (first suggestion: {top_goal!r}). Weigh it "
+            "against this run's `objective` and your current plan. If what you "
+            "have been doing is not getting the objective done, change how you go "
+            "about it."
         )
 
     def acknowledge_auto_brief_seen(self) -> None:
@@ -121,9 +122,10 @@ class AdvisorService:
             return observation
         question = (
             f"Automatic strategic review ({availability.reason}) "
-            "Given our current squad health, gear, cats, location, recent outcomes, "
-            "and overall objective, should we pivot to a higher-leverage next goal "
-            "or concrete sequence of actions now?"
+            "Given our current squad health, gear, cats, location and recent "
+            "outcomes, what would best get this run's objective done from here: "
+            "the present approach, a different one, or a concrete sequence of "
+            "actions?"
         )[:600]
         result = await self.consult(
             ConsultAdvisorAction(

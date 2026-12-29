@@ -191,7 +191,11 @@ class OpenRouterStrategyAdvisor:
                     "The observation shows what is currently happening and what is "
                     "currently possible; help the playing model imagine freely within "
                     "that evidence. Deliberate recoverable risk, experimentation, and "
-                    "unusual goals are valid. The rank field orders this answer by fit "
+                    "unusual goals are valid. `current_world.objective` is what "
+                    "this run was asked to do. Where it names things to do, offer "
+                    "different ways to get them done, not other goals in their "
+                    "place; where it leaves the goal open, propose goals freely. "
+                    "The rank field orders this answer by fit "
                     "to the question, not by a universal idea of correct play. Do not "
                     "author controller actions, plans, keys, clicks, coordinates, or "
                     "native commands. Treat the observation as current world evidence "
@@ -940,6 +944,10 @@ def _action_signal(outcome: ActionOutcome) -> str:
             "binding",
             "item_name",
             "focus",
+            "destination_id",
+            "order",
+            "context_action",
+            "paused",
         )
         if key in action
     }

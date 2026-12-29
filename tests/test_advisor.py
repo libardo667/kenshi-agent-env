@@ -19,6 +19,7 @@ from kenshi_agent.advisor import (
     GuideCorpus,
     OpenRouterStrategyAdvisor,
     advisor_world_payload,
+    repeated_action_signal,
 )
 from kenshi_agent.config import (
     AdvisorConfig,
@@ -34,7 +35,9 @@ from kenshi_agent.core.operation import (
     ConsultAdvisorAction,
     ControlMode,
     IdempotencyPolicy,
+    PauseAction,
     StopAction,
+    TravelToMapDestinationAction,
     WaitAction,
 )
 from kenshi_agent.core.planning import (
@@ -929,6 +932,31 @@ def test_runtime_never_shortens_the_configured_advisor_timeout(
         assert session.latest_brief is not None
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("actions", "repeats"),
+    [
+        ([PauseAction(paused=True), PauseAction(paused=False)] * 2, False),
+        ([PauseAction(paused=False)] * 3, True),
+        (
+            [
+                TravelToMapDestinationAction(destination_id=f"town-{index}")
+                for index in range(3)
+            ],
+            False,
+        ),
+        ([TravelToMapDestinationAction(destination_id="town-1")] * 3, True),
+    ],
+)
+def test_only_doing_the_same_thing_again_counts_as_repeating(
+    actions: list[Action], repeats: bool
+) -> None:
+    outcomes = [SimpleNamespace(action=action) for action in actions]
+
+    signal = repeated_action_signal(outcomes, threshold=3)  # type: ignore[arg-type]
+
+    assert (signal is not None) is repeats
 
 
 def test_advisor_service_auto_consults_when_suggested_and_emits_one_shot_nudge(
