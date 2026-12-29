@@ -533,21 +533,6 @@ namespace
         json << "\"management_screen_open\":" << JsonBool(managementOpen) << ",";
         json << "\"management_tab\":" << managementTab << ",";
         json << "\"open_inventory_windows\":" << openInventoryWindows << ",";
-        // Whether Kenshi considers a shop trade to be in progress, by its own
-        // static answer rather than by our inference from who owns a window.
-        // The transfer routes a priced trade through the engine's adjudicator
-        // and an unpriced one through the inventory model, and this is the
-        // switch between them -- so it is exported, because a switch that
-        // silently reads NULL would move a shopkeeper's goods for free.
-        {
-            Character* npcTrader = InventoryGUI::getNPCTrader();
-            json << "\"shop_trader_name\":";
-            if (npcTrader != NULL && npcTrader->isValid())
-                json << "\"" << JsonEscape(npcTrader->getName()) << "\"";
-            else
-                json << "null";
-            json << ",";
-        }
         AppendOpenInventories(json, gui, selected);
         json << "\"dialogue_open\":" << JsonBool(dialogueOpen) << ",";
         std::string dialogueTargetId;

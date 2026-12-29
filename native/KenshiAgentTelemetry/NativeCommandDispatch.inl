@@ -1876,9 +1876,9 @@
             //
             // A model-level move carries none of Kenshi's adjudication, so
             // running one against a shopkeeper's stock would take the goods
-            // rather than buy them. `getNPCTrader` is Kenshi's own answer to
-            // "is a shop trade open", and it routes those to the adjudicator
-            // below instead.
+            // rather than buy them. Whether these two windows were opened to
+            // trade for money is Kenshi's answer: `IsBoughtAndSold`.
+            //
             // Money moves with the item, priced from the values Kenshi puts on
             // it, because the engine's own adjudicator turned out not to be
             // safely callable.
@@ -1901,44 +1901,26 @@
             // simpler economics than Kenshi's -- no haggling, no stolen-goods
             // penalty -- and it is ours to keep honest, which is stated plainly
             // rather than left to be discovered.
-            Character* npcTrader = InventoryGUI::getNPCTrader();
-            const bool activeNpcTrader =
-                npcTrader != NULL &&
-                npcTrader->isValid() &&
-                !npcTrader->isUnconcious() &&
-                !npcTrader->isDead();
-            Character* sourceOwner = source->getCallbackCharacter();
-            Character* destinationOwner = destination->getCallbackCharacter();
-            const bool sourceIsPlayer =
-                sourceOwner != NULL &&
-                sourceOwner->isValid() &&
-                sourceOwner->isPlayerCharacter();
-            const bool destinationIsPlayer =
-                destinationOwner != NULL &&
-                destinationOwner->isValid() &&
-                destinationOwner->isPlayerCharacter();
-            const hand& counterpartyHandle =
-                sourceIsPlayer ? destinationOwnerHandle : sourceOwnerHandle;
-            Character* counterpartyCharacter =
-                counterpartyHandle.getCharacter();
-            if (counterpartyCharacter == NULL)
+            Character* sourceOwner =
+                KenshiAgentTelemetry::PersonBehind<Character>(
+                    sourceOwnerHandle, *source);
+            Character* destinationOwner =
+                KenshiAgentTelemetry::PersonBehind<Character>(
+                    destinationOwnerHandle, *destination);
+            const TradingForMoneyFunction tradingForMoney =
+                InventoryMoneyTradeReach::ResolveTradingForMoney();
+            if (tradingForMoney == NULL)
             {
-                counterpartyCharacter =
-                    sourceIsPlayer ? destinationOwner : sourceOwner;
+                // Without Kenshi's answer a shop's goods would look free.
+                RejectNativeCommand(request, "payment_check_unavailable");
+                return;
             }
-            Building* counterpartyBuilding = counterpartyHandle.getBuilding();
-            const bool counterpartyIsNaturalResource =
-                counterpartyBuilding != NULL &&
-                InspectNaturalResource(counterpartyBuilding)
-                    .structurallyRecognized;
-            const bool counterpartyMatchesTrader =
-                !counterpartyIsNaturalResource &&
-                (counterpartyCharacter == NULL ||
-                 counterpartyCharacter == npcTrader);
-            const bool shopTradeOpen =
-                activeNpcTrader &&
-                (sourceIsPlayer != destinationIsPlayer) &&
-                counterpartyMatchesTrader;
+            const bool buying = KenshiAgentTelemetry::IsBoughtAndSold(
+                source, sourceOwner,
+                destination, destinationOwner, tradingForMoney);
+            const bool selling = KenshiAgentTelemetry::IsBoughtAndSold(
+                destination, destinationOwner,
+                source, sourceOwner, tradingForMoney);
             // How many, chosen by the agent rather than implied by a stack, and
             // drawn from every slot of this section that holds the same goods.
             const int available =
@@ -1951,13 +1933,12 @@
             int unitCost = 0;
             Inventory* payer = NULL;
             Inventory* payee = NULL;
-            if (shopTradeOpen)
+            if (buying || selling)
             {
                 // Buying is the player receiving; selling is the player giving.
                 // Kenshi asks more to buy than it pays to sell, and those are
                 // two different numbers on the same item.
-                unitCost =
-                    destinationIsPlayer ? goods.baseValue : goods.sellValue;
+                unitCost = buying ? goods.baseValue : goods.sellValue;
                 payer = destinationInventory;
                 payee = sourceInventory;
                 // Affordability is checked against the most this can cost; the
@@ -1984,7 +1965,7 @@
                     goods,
                     request.quantity);
             // Whatever arrived is paid for, also when only part of it fitted.
-            if (shopTradeOpen && unitCost > 0 && move.arrived > 0)
+            if (unitCost > 0 && move.arrived > 0)
             {
                 const int charge = unitCost * move.arrived;
                 payer->takeMoney(charge);

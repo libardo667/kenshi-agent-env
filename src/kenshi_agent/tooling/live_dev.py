@@ -2274,7 +2274,6 @@ def _telemetry_payload(result: TelemetryRead) -> dict[str, object]:
         # instead: is a shop trade open, whose windows are up, and can they
         # reach each other. A digest that omits the subject of the current work
         # is a digest you read once and then stop trusting.
-        "shop_trader_name": snapshot.ui.shop_trader_name,
         "open_inventories": [
             {
                 "owner_name": inventory.owner_name,
@@ -2282,6 +2281,7 @@ def _telemetry_payload(result: TelemetryRead) -> dict[str, object]:
                 "owner_kind": inventory.owner_kind,
                 "player_owned": inventory.player_owned,
                 "within_trade_range": inventory.within_trade_range,
+                "asks_payment": inventory.asks_payment,
                 "money": inventory.money,
                 "sections": [
                     {

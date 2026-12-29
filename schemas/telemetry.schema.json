@@ -1748,6 +1748,10 @@
           ],
           "default": null,
           "title": "Within Trade Range"
+        },
+        "asks_payment": {
+          "title": "Asks Payment",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1755,7 +1759,8 @@
         "owner_kind",
         "player_owned",
         "money",
-        "total_weight"
+        "total_weight",
+        "asks_payment"
       ],
       "title": "OpenInventory",
       "type": "object"
@@ -2110,19 +2115,6 @@
           ],
           "default": null,
           "title": "Character Editor Open"
-        },
-        "shop_trader_name": {
-          "anyOf": [
-            {
-              "maxLength": 200,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Shop Trader Name"
         },
         "dialogue_open": {
           "anyOf": [

@@ -13,7 +13,22 @@ and `Inventory::tryAddItem` at RVA `0x74AB10`. Current source measures source
 and destination state, attempts rollback, and reports partial movement when
 later destination counts contradict a false `tryAddItem` result.
 
-Shop classification uses `InventoryGUI::getNPCTrader` at RVA `0x70D060`.
+Whether a transfer is paid for is Kenshi's `InventoryGUI::isTradingForMoney` at
+declared RVA `0x70ECA0`, asked of the two windows. Disassembled in the installed
+Steam 1.0.65 build on 2026-12-29, where this class sits `0x6A0` higher than the
+declared RVAs: each open window carries a payment mark; `_showTradeWindow` sets
+it on both windows for `TW_MONEY_TRADING`, and for `TW_AUTO` only when the other
+party is an awake character; looting, and a window opened on its own, leave it
+clear. The check is true when either window is marked, so the customer's own mark
+would also answer for a crate or a body opened beside a shop. Project code
+therefore also requires that the other window belongs to an awake person.
+
+`InventoryGUI::getNPCTrader` at RVA `0x70D060`, used before, never looks at that
+mark: it returns the first non-player character behind any open window. For a
+container inside a shop, `Inventory::getCallbackCharacter` returns the shop's
+keeper. In run `20261229-alarm-03` that charged 2,610 cats for looting a Long
+Cleaver, paid into the crate that held it.
+
 Project-owned simplified pricing uses the item's virtual `getValueSingle`, the
 actual destination quantity change, and `Inventory::takeMoney` at RVA
 `0x744C20`. This path does not reproduce theft, haggling, faction, stolen-goods,

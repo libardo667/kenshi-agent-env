@@ -844,6 +844,78 @@ namespace
         return 0;
     }
 
+    struct FakePerson
+    {
+        FakePerson() : valid(true), player(false), out(false), dead(false) {}
+        bool isValid() const { return valid; }
+        bool isPlayerCharacter() const { return player; }
+        bool isUnconcious() const { return out; }
+        bool isDead() const { return dead; }
+        bool valid, player, out, dead;
+    };
+
+    struct FakeOwner
+    {
+        explicit FakeOwner(const int* what) : building(what) {}
+        const int* getBuilding() const { return building; }
+        const int* building;
+    };
+
+    // As in Kenshi, a money trade marks both windows, and either mark counts.
+    struct FakeWindow
+    {
+        FakeWindow(FakePerson* who, bool money) : person(who), forMoney(money) {}
+        FakePerson* getCallbackCharacter() { return person; }
+        static bool TradingForMoney(FakeWindow* one, FakeWindow* other)
+        {
+            return one->forMoney || other->forMoney;
+        }
+        FakePerson* person;
+        bool forMoney;
+    };
+
+    // Money passes only between the squad and somebody awake who trades for it.
+    int TestOnlyAPersonWhoTradesForMoneyIsPaid()
+    {
+        using namespace KenshiAgentTelemetry;
+        for (int bits = 0; bits < 256; ++bits)
+        {
+            const bool crate = (bits & 1) != 0;
+            const bool trade = (bits & 2) != 0;
+            FakePerson keeper;
+            keeper.out = (bits & 4) != 0;
+            keeper.dead = (bits & 8) != 0;
+            keeper.player = (bits & 16) != 0;
+            keeper.valid = (bits & 32) == 0;
+            FakePerson customer;
+            customer.player = (bits & 64) == 0;
+            // The squad's side can be a building too: its own storage.
+            const bool storage = (bits & 128) != 0;
+            // A crate's window names the shop's keeper, and carries no mark of
+            // its own; the customer's keeps the mark of the trade beside it.
+            FakeWindow theirs(&keeper, trade && !crate);
+            FakeWindow ours(&customer, trade);
+            const int building = 0;
+            const FakeOwner theirOwner(crate ? &building : NULL);
+            const FakeOwner ourOwner(storage ? &building : NULL);
+            const bool paid = IsBoughtAndSold(
+                &theirs,
+                PersonBehind<FakePerson>(theirOwner, theirs),
+                &ours,
+                PersonBehind<FakePerson>(ourOwner, ours),
+                &FakeWindow::TradingForMoney);
+            // Only the second bit may be set.
+            if (paid != (bits == 2))
+            {
+                std::ostringstream detail;
+                detail << "payment was " << (paid ? "" : "not ")
+                       << "asked in trade case " << bits;
+                return Fail(detail.str());
+            }
+        }
+        return 0;
+    }
+
     int TestRuntimeContextMenuSemantics()
     {
         using namespace KenshiAgentTelemetry;
@@ -2060,6 +2132,9 @@ int main(int argc, char** argv)
         TestGoodsAreGatheredFromEverySlotThatHoldsThem();
     if (gatheringResult != 0)
         return gatheringResult;
+    const int paymentResult = TestOnlyAPersonWhoTradesForMoneyIsPaid();
+    if (paymentResult != 0)
+        return paymentResult;
     const int itemTransferResult = TestItemsAreConservedByTransfers();
     if (itemTransferResult != 0)
         return itemTransferResult;

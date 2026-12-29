@@ -34,6 +34,10 @@ _MEANINGS: dict[str, str] = {
         "Whoever receives the goods has too little money for that many, so "
         "nothing moved. A smaller number may do."
     ),
+    "payment_check_unavailable": (
+        "The mod could not ask Kenshi whether these goods have to be paid for, so "
+        "nothing moved. Moving goods will not work until the mod is repaired."
+    ),
     "no_room": (
         "The receiving inventory has no space for this item, so nothing moved. "
         "Repeating it will be refused again until something is moved out. "

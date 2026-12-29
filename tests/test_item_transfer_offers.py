@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from kenshi_agent.affordance_sources import _item_transfer_offers
 from kenshi_agent.affordances import (
     AffordanceChoiceError,
     AffordanceSelection,
@@ -37,7 +36,6 @@ from kenshi_agent.core.telemetry import (
     TelemetrySnapshot,
     UIState,
     Vec3,
-    WorldTarget,
 )
 from kenshi_agent.core.transport import NativeCommandRequest
 from kenshi_agent.core.world import WorldStateRevision
@@ -79,6 +77,7 @@ def _inventory(
         total_weight=1.0,
         sections=sections,
         within_trade_range=within_trade_range,
+        asks_payment=False,
     )
 
 
@@ -320,75 +319,33 @@ def test_a_transfer_and_only_a_transfer_says_how_many(
         NativeCommandRequest.model_validate(request)
 
 
-def test_an_open_shop_says_what_each_costs_and_what_the_payer_has() -> None:
-    selling = "'Barman' pays 95 cats for each and has 1000."
-    buying = "'Fish' pays 380 cats for each and has 1000."
-    stocked = _barman().model_copy(
+def test_only_goods_that_are_paid_for_have_a_price() -> None:
+    goods = _carried(_priced("Raw Iron", 0, quantity=1, sells_for=95, costs=380))
+    barman = _barman().model_copy(update={"sections": goods, "asks_payment": True})
+    # What the mod reports for a crate in his shop while he is trading.
+    crate = barman.model_copy(
         update={
-            "sections": _carried(
-                _priced("Raw Iron", 0, quantity=1, sells_for=95, costs=380)
-            )
+            "owner_id": "entity-crate",
+            "owner_name": "Small Crate",
+            "owner_kind": "building",
+            "asks_payment": False,
         }
     )
+    descriptions = {
+        (
+            offer.operation_arguments["source_owner_id"],
+            offer.operation_arguments["destination_owner_id"],
+        ): offer.description
+        for offer in offered_affordances(_observation([_miner(), barman, crate]))
+        if offer.operation_arguments.get("item_name") == "Raw Iron"
+    }
 
-    def described(trader: str | None) -> dict[object, str]:
-        observation = _observation([_miner(), stocked])
-        assert observation.telemetry is not None
-        ui = observation.telemetry.ui.model_copy(update={"shop_trader_name": trader})
-        observation = observation.model_copy(
-            update={"telemetry": observation.telemetry.model_copy(update={"ui": ui})}
-        )
-        return {
-            offer.operation_arguments["source_owner_id"]: offer.description
-            for offer in offered_affordances(observation)
-            if offer.operation_arguments.get("item_name") == "Raw Iron"
-        }
-
-    trading = described("Barman")
-    assert selling in trading["entity-fish"]
-    assert buying in trading["entity-barman"]
-    # Nobody pays for what is handed over or looted.
-    for trader in (None, "Somebody Else"):
-        assert not any("cats" in text for text in described(trader).values())
-
-
-@pytest.mark.parametrize("deposit", [False, True])
-def test_only_a_deposit_is_free_beside_an_open_shop(deposit: bool) -> None:
-    """The mod prices an owner who is not a person, unless it is a deposit."""
-
-    container = _inventory(
-        "entity-container",
-        "Container",
-        player_owned=False,
-        sections=_carried(_priced("Raw Iron", 0, quantity=1, sells_for=95, costs=380)),
-    ).model_copy(update={"owner_kind": "building"})
-    observation = _observation([_miner(), container])
-    assert observation.telemetry is not None
-    telemetry = observation.telemetry.model_copy(
-        update={
-            "ui": observation.telemetry.ui.model_copy(
-                update={"shop_trader_name": "Barman"}
-            ),
-            "world_targets": [
-                WorldTarget.model_construct(
-                    id="entity-container", kind="natural_resource", name="Iron Resource"
-                )
-            ]
-            if deposit
-            else [],
-        }
-    )
-
-    described = [
-        offer.description
-        for offer in _item_transfer_offers(
-            observation.model_copy(update={"telemetry": telemetry})
-        )
-        if offer.operation_arguments["source_owner_id"] == "entity-container"
-    ]
-
-    assert len(described) == 1
-    assert ("'Fish' pays 380 cats" in described[0]) is not deposit
+    assert len(descriptions) == 6
+    selling = descriptions.pop(("entity-fish", "entity-barman"))
+    buying = descriptions.pop(("entity-barman", "entity-fish"))
+    assert selling.endswith("'Barman' pays 95 cats for each and has 1000.")
+    assert buying.endswith("'Fish' pays 380 cats for each and has 1000.")
+    assert not any("cats" in text for text in descriptions.values())
 
 
 def test_affordance_set_keeps_transfer_mechanics_private() -> None:
@@ -438,10 +395,8 @@ def test_native_transfer_authority_is_the_inventory_model_not_auto_trade() -> No
     assert "section->getItemAt" in transfer
     # What it does with the items is tested by the mod's own protocol program.
     assert "KenshiAgentTelemetry::MoveGoods(" in transfer
-    assert "InventoryGUI::getNPCTrader" in transfer
-    assert "counterpartyIsNaturalResource" in transfer
-    assert "counterpartyMatchesTrader" in transfer
-    assert "goods.baseValue : goods.sellValue" in transfer
+    assert "KenshiAgentTelemetry::IsBoughtAndSold(" in transfer
+    assert "buying ? goods.baseValue : goods.sellValue" in transfer
     assert "payer->takeMoney" in transfer
     assert "RClickAutoTrade(" not in transfer
 

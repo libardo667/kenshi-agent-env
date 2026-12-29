@@ -118,6 +118,42 @@ namespace KenshiAgentTelemetry
         return move;
     }
 
+    // The person whose goods a window shows, or NULL when it shows a building.
+    //
+    // For a crate or shelf inside a shop, `getCallbackCharacter` answers with
+    // the shop's keeper. Taking a cleaver out of one was charged as a purchase,
+    // and the squad paid 2,610 cats into the crate.
+    template <class CharacterT, class HandT, class WindowT>
+    CharacterT* PersonBehind(const HandT& owner, WindowT& window)
+    {
+        if (owner.getBuilding() != NULL)
+            return NULL;
+        CharacterT* person = window.getCallbackCharacter();
+        return person != NULL && person->isValid() ? person : NULL;
+    }
+
+    // Whether what passes between these two windows is bought and sold.
+    //
+    // `tradingForMoney` is Kenshi's own `InventoryGUI::isTradingForMoney`, true
+    // when either window was opened for a money trade. The customer's window
+    // keeps that mark whatever else is open, so it cannot answer for a building
+    // or for somebody lying on the floor: Kenshi itself only ever opens a money
+    // trade with a person who is awake.
+    template <class WindowT, class CharacterT>
+    bool IsBoughtAndSold(
+        WindowT* keeperWindow,
+        CharacterT* keeper,
+        WindowT* customerWindow,
+        CharacterT* customer,
+        bool (*tradingForMoney)(WindowT*, WindowT*))
+    {
+        return tradingForMoney != NULL &&
+            keeper != NULL && !keeper->isPlayerCharacter() &&
+            !keeper->isUnconcious() && !keeper->isDead() &&
+            customer != NULL && customer->isPlayerCharacter() &&
+            tradingForMoney(keeperWindow, customerWindow);
+    }
+
     // What makes two items interchangeable to whoever is trading them: exactly
     // the facts the agent is shown. A choice of "two of these" must never bring
     // something that is listed under another name or price.

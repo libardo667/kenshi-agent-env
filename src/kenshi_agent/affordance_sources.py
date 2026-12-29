@@ -1211,30 +1211,16 @@ def _different_goods(section: InventorySectionView) -> list[InventorySlotItem]:
 
 
 def _shop_price(
-    telemetry: TelemetrySnapshot,
-    source: OpenInventory,
-    destination: OpenInventory,
-    item: InventorySlotItem,
+    source: OpenInventory, destination: OpenInventory, item: InventorySlotItem
 ) -> str:
-    """What the mod charges or pays for one, and what the payer has.
+    """What the mod charges or pays for one, and what the payer has."""
 
-    While a shop is open the mod prices whatever passes between the squad and
-    the shopkeeper, or an owner who is not a person, unless that is a deposit.
-    """
-
-    trader = telemetry.ui.shop_trader_name
-    if trader is None or source.player_owned == destination.player_owned:
-        return ""
-    other = destination if source.player_owned else source
-    if other.owner_kind == "character":
-        if other.owner_name != trader:
-            return ""
-    elif any(
-        target.id == other.owner_id and target.kind == "natural_resource"
-        for target in telemetry.world_targets
+    if not (
+        (source.asks_payment and destination.player_owned)
+        or (destination.asks_payment and source.player_owned)
     ):
         return ""
-    price = item.item_sell_value if source.player_owned else item.item_base_value
+    price = item.item_base_value if source.asks_payment else item.item_sell_value
     return (
         f" {destination.owner_name!r} pays {price} cats for each and has "
         f"{destination.money}."
@@ -1323,7 +1309,7 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                             f"{source.owner_name!r} "
                             f"({'worn, ' if section.equipped else ''}in "
                             f"{section.name!r}) to {destination.owner_name!r}."
-                            + _shop_price(telemetry, source, destination, item)
+                            + _shop_price(source, destination, item)
                         ),
                         operation_kind="transfer_item",
                         target=AffordanceTarget(

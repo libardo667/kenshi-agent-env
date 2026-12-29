@@ -1195,6 +1195,10 @@ class OpenInventory(StrictModel):
     # every transfer, and the only signal was `OUT_OF_RANGE` after the attempt.
     # None means the engine could not be asked, which is silence, not a denial.
     within_trade_range: bool | None = None
+    # Whether goods passing between this inventory and the squad are bought and
+    # sold: its owner is a person Kenshi opened a money trade with. The mod
+    # charges by this same rule. A shop's crate or a body asks for nothing.
+    asks_payment: bool
 
 
 class UIState(StrictModel):
@@ -1205,12 +1209,6 @@ class UIState(StrictModel):
     # directly: an empty roster during recruitment is not a world with nobody
     # to control, and its exact CONFIRM control is not a generic close button.
     character_editor_open: bool | None = None
-    # Kenshi's own `InventoryGUI::getNPCTrader()`: who the player is trading
-    # with for money, or None. This is the switch a transfer uses to decide
-    # between the engine's priced adjudicator and a plain inventory move, and
-    # it is exported because a switch that silently reads None would move a
-    # shopkeeper's goods for free.
-    shop_trader_name: str | None = Field(default=None, max_length=200)
     dialogue_open: bool | None = None
     dialogue_target_id: str | None = None
     dialogue_options: list[str] | None = None
