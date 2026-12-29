@@ -13,6 +13,44 @@ namespace KenshiAgentTelemetry
         const char* result;
     };
 
+    template <class ItemsT, class DataT>
+    int CountItemsInSlot(const ItemsT& items, DataT* data)
+    {
+        int count = 0;
+        for (size_t index = 0; index < items.size(); ++index)
+        {
+            if (items[index].item != NULL &&
+                items[index].item->getGameData() == data)
+            {
+                count += items[index].item->quantity;
+            }
+        }
+        return count;
+    }
+
+    // How many of one kind an inventory holds, worn or carried.
+    //
+    // Kenshi's own `getNumItems` reads a flat list that things put in a worn
+    // slot are never added to. Counting with it called the sale of a worn
+    // helmet a mismatch, although the helmet and the money had both moved. The
+    // slots are the whole inventory, so they are what is counted.
+    template <class InventoryT, class DataT>
+    int CountItems(InventoryT& inventory, DataT* data)
+    {
+        int count = 0;
+        for (unsigned int slot = 0;
+             slot < inventory.sectionsInSearchOrder.size();
+             ++slot)
+        {
+            if (inventory.sectionsInSearchOrder[slot] != NULL)
+            {
+                count += CountItemsInSlot(
+                    inventory.sectionsInSearchOrder[slot]->getItems(), data);
+            }
+        }
+        return count;
+    }
+
     // Move `quantity` of one stack through Kenshi's inventory model, and count
     // both sides so that nothing can appear or vanish and still be called a
     // success.
@@ -44,8 +82,8 @@ namespace KenshiAgentTelemetry
         int quantity)
     {
         ItemMove move;
-        const int sourceBefore = source.getNumItems(data);
-        const int destinationBefore = destination.getNumItems(data);
+        const int sourceBefore = CountItems(source, data);
+        const int destinationBefore = CountItems(destination, data);
         const int stackBefore = item->quantity;
         const bool takesPart = quantity < stackBefore;
         ItemT* taken = source.removeItemDontDestroy_returnsItem(
@@ -65,8 +103,8 @@ namespace KenshiAgentTelemetry
             // the owner's feet rather than deleted.
             source.addItem(taken, 1, true, false);
         }
-        const int lost = sourceBefore - source.getNumItems(data);
-        move.arrived = destination.getNumItems(data) - destinationBefore;
+        const int lost = sourceBefore - CountItems(source, data);
+        move.arrived = CountItems(destination, data) - destinationBefore;
         if (move.arrived != quantity - leftover || lost != move.arrived)
             move.result = "item_count_changed";
         else if (move.arrived == 0)

@@ -438,23 +438,45 @@ namespace
         return 0;
     }
 
-    // One kind of item, in an inventory that keeps Kenshi's own conventions
-    // for adding and removing, as read from the running game.
+    const int FAKE_KIND = 0;
+    const int OTHER_FAKE_KIND = 0;
+
     struct FakeItem
     {
-        explicit FakeItem(int count) : quantity(count) {}
+        explicit FakeItem(int count) : quantity(count), kind(&FAKE_KIND) {}
+        const int* getGameData() const { return kind; }
         int quantity;
+        const int* kind;
     };
 
+    struct FakeSection
+    {
+        struct SectionItem { FakeItem* item; };
+
+        explicit FakeSection(FakeItem* held)
+        {
+            SectionItem entry;
+            entry.item = held;
+            items.push_back(entry);
+        }
+        const std::vector<SectionItem>& getItems() const { return items; }
+
+        std::vector<SectionItem> items;
+    };
+
+    // One pack and one worn slot, in an inventory that keeps Kenshi's own
+    // conventions for adding and removing, as read from the running game.
     struct FakeInventory
     {
         FakeInventory(int count, int capacity)
-            : stack(count), taken(0), room(capacity), realStock(count),
-              dropped(0), misplaced(false), keeps(false), invents(false)
+            : stack(count), worn(0), taken(0), room(capacity), realStock(count),
+              dropped(0), misplaced(false), keeps(false), invents(false),
+              wearsWhatItGets(false), pack(&stack), body(&worn)
         {
+            sectionsInSearchOrder.push_back(&body);
+            sectionsInSearchOrder.push_back(NULL);
+            sectionsInSearchOrder.push_back(&pack);
         }
-
-        int getNumItems(const int*) const { return stack.quantity; }
 
         // A shop's window follows its keeper's real stock only through this.
         void _sectionUpdateItemCallback(FakeItem* item, int before)
@@ -486,6 +508,12 @@ namespace
 
         bool tryAddItem(FakeItem* item, int quantity)
         {
+            if (wearsWhatItGets)
+            {
+                worn.quantity += quantity + item->quantity - 1;
+                item->quantity = 0;
+                return true;
+            }
             const int before = stack.quantity;
             const int wanted = quantity + item->quantity - 1;
             const int space = room - before;
@@ -506,6 +534,7 @@ namespace
         }
 
         FakeItem stack;
+        FakeItem worn;
         FakeItem taken;
         int room;
         int realStock;
@@ -513,6 +542,15 @@ namespace
         bool misplaced;
         bool keeps;
         bool invents;
+        bool wearsWhatItGets;
+        FakeSection pack;
+        FakeSection body;
+        std::vector<FakeSection*> sectionsInSearchOrder;
+
+    private:
+        // The sections point into this object.
+        FakeInventory(const FakeInventory&);
+        FakeInventory& operator=(const FakeInventory&);
     };
 
     // Runs the watch over the write stamp each frame sees, and says which
@@ -591,7 +629,7 @@ namespace
 
     int TestItemsAreConservedByTransfers()
     {
-        const int kind = 0;
+        const int& kind = FAKE_KIND;
         // Every stack, request and amount of room up to a few items.
         for (int held = 1; held <= 6; ++held)
         for (int asked = 1; asked <= held; ++asked)
@@ -638,6 +676,39 @@ namespace
             {
                 return Fail("an item that was never taken was handed over");
             }
+        }
+
+        // What somebody wears is as much theirs as what they carry: taken off
+        // to be handed over, or put straight on by whoever receives it.
+        for (int spare = 0; spare <= 2; ++spare)
+        for (int putsItOn = 0; putsItOn <= 1; ++putsItOn)
+        {
+            FakeInventory source(spare, 5);
+            FakeInventory destination(spare, 5);
+            source.worn.quantity = 1;
+            destination.wearsWhatItGets = putsItOn == 1;
+            const KenshiAgentTelemetry::ItemMove move =
+                KenshiAgentTelemetry::MoveItems(
+                    source, destination, &source.worn, &kind, 1);
+            if (std::string(move.result) != "item_transferred" ||
+                move.arrived != 1 || source.worn.quantity != 0 ||
+                source.stack.quantity != spare ||
+                destination.stack.quantity + destination.worn.quantity !=
+                    spare + 1)
+            {
+                return Fail(
+                    std::string("handing over something worn ended as ") +
+                    move.result);
+            }
+        }
+
+        // Something else in the same inventory is not part of the count.
+        {
+            FakeInventory holder(3, 5);
+            holder.worn.quantity = 4;
+            holder.worn.kind = &OTHER_FAKE_KIND;
+            if (KenshiAgentTelemetry::CountItems(holder, &kind) != 3)
+                return Fail("another kind of item was counted");
         }
 
         // Whichever side is wrong, it is not a transfer.
