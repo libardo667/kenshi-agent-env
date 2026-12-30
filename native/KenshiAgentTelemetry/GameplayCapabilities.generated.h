@@ -25,6 +25,8 @@ namespace KenshiAgentTelemetry
             "roster.indoors",
             "roster.current_goal",
             "roster.work_channels",
+            "law.standing",
+            "law.ownership",
             "platoons.membership",
             "platoons.active",
             "selection.complete",

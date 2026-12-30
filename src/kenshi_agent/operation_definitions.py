@@ -1962,9 +1962,11 @@ TRANSFER_ITEM_DEFINITION = OperationDefinition(
         "Native code takes them from that slot and then from others in the same "
         "section holding the same goods, and adds them to the destination; when a "
         "shop trade is open, the project charges a simplified buy or sell value "
-        "from Item::getValueSingle. This does not reproduce Kenshi's theft, "
-        "faction-standing, stolen-goods, or haggling rules. Success requires an "
-        "observed move, not merely a returned call."
+        "from Item::getValueSingle, without haggling. Taking what belongs to "
+        "somebody else is theft by Kenshi's own rules: for every slot the owner "
+        "may notice, as a buyer may notice stolen goods, and that ends the trade "
+        "and closes every inventory. Success requires an observed move, not "
+        "merely a returned call."
     ),
     argument_source=(
         "Copy source_owner_id and destination_owner_id from open_inventories, "

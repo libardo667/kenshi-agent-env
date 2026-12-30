@@ -42,6 +42,7 @@ from .core.transport import (
     Transition,
 )
 from .core.world import WorldStateRevision
+from .law import law_changes
 from .nutrition import nutrition_reserve_change
 from .operation_definitions import definition_for
 from .planner_service import bounded_text
@@ -173,9 +174,9 @@ class OutcomeRecorder:
     @staticmethod
     def _character_inventory_digest(
         character: CharacterState,
-    ) -> list[tuple[str, int, str | None, bool | None]]:
+    ) -> list[tuple[str, int, str | None, bool | None, bool | None]]:
         return [
-            (item.name, item.quantity, item.section, item.equipped)
+            (item.name, item.quantity, item.section, item.equipped, item.stolen)
             for item in character.inventory
         ]
 
@@ -742,6 +743,10 @@ class OutcomeRecorder:
                 for label in cls._building_changes(
                     before, after, member_after, was_indoors=member_before.indoors
                 )
+            )
+            changes.extend(
+                TelemetryChange(label)
+                for label in law_changes(member_before, member_after)
             )
             if member_id == selected_id:
                 continue

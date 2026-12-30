@@ -45,6 +45,28 @@ _MEANINGS: dict[str, str] = {
         "The mod could not ask Kenshi whether these goods have to be paid for, so "
         "nothing moved. Moving goods will not work until the mod is repaired."
     ),
+    "thief_detected": (
+        "Somebody noticed the theft. The item they noticed stayed where it was, "
+        "and every inventory was closed. What came out of earlier slots was taken. "
+        "Guards nearby may come, so read who is around and who is wanted now."
+    ),
+    "selling_stolen_item_detected": (
+        "The buyer noticed that the goods were stolen, refused them, and every "
+        "inventory was closed. What was sold from earlier slots was paid for. "
+        "Guards nearby may come, so read who is around and who is wanted now."
+    ),
+    "illegal_goods": (
+        "The law of this town bans these goods, so the buyer refused them and every "
+        "inventory was closed. Somebody who deals in such goods, or another town, "
+        "may take them."
+    ),
+    "thats_mine": (
+        "The seller is wearing that and does not sell it, so nothing moved."
+    ),
+    "out_of_trade_range": (
+        "They are too far apart, so nothing happened. Taking what belongs to "
+        "somebody else means standing closer than trading does."
+    ),
     "no_room": (
         "The receiving inventory has no space for this item, so nothing moved. "
         "Repeating it will be refused again until something is moved out. "

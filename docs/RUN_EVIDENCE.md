@@ -20,6 +20,12 @@ that was locked for the night ended at its door.
 each and the squad's money rose from 72 to 630. This one turn is kept as a complete log
 excerpt, which the [sample report](generated/REPORTING_SURFACE.md) reads.
 
+**Jail and a theft, 30 December 2026** (`20261230-law-02`). Three wanted people served their
+time in a Shek Kingdom jail. Each was let out within ten seconds and no longer had a bounty.
+One then stole a Cotton from a locked shop: it was marked as stolen, a bounty of 2,500 cats
+followed at once, and the thief was knocked out.
+[Standings and the theft](../game_sources/research/crime_and_ownership/live_evidence/20261230-law-02.json).
+
 **Digging, walking and selling, 10 August 2026**
 (`native-mining-local-trade-regression-20260810-r1`). Native productive work created one
 Copper, collection moved it into Slowline's inventory, and walking reduced the distance to
@@ -66,6 +72,10 @@ runs made since August 2026 have not been summarised here.
   changes on the way.
 - Buildings: a door that locks or unlocks during the walk, a broken door, and a private
   house whose people object to visitors.
+- Ownership and the law: a theft that Kenshi's roll gives away, selling stolen goods, banned
+  goods and an arrest after a theft. The rules for them come from
+  [reading Kenshi's own code](../game_sources/research/crime_and_ownership/conclusion.md) and
+  are tested away from the game.
 - Replacing an order that is still being carried out with a new one.
 - Recovering a run after the whole squad is lost, by taking over another body.
 - Progress of work at a deposit. No percentage is exported, because the native fields that

@@ -58,6 +58,14 @@
             "category": "sensing"
         },
         {
+            "name": "law.standing",
+            "category": "sensing"
+        },
+        {
+            "name": "law.ownership",
+            "category": "sensing"
+        },
+        {
             "name": "platoons.membership",
             "category": "representation"
         },

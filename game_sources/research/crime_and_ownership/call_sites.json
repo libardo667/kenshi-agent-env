@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "subsystem": "crime_and_ownership",
+  "executable": {
+    "product": "Kenshi",
+    "version": "1.0.65",
+    "architecture": "x64",
+    "steam_build_id": "13871665",
+    "sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1"
+  },
+  "libraries": [
+    {
+      "name": "KenshiLib",
+      "version": "0.4.0",
+      "repository_commit": "b566d74bf3d74629cc2fb632a97595b8202993f1",
+      "artifact_sha256": "d407bf18c807cd3390643227ca4dc3ee4628fedc520870eee250201c04db311d",
+      "headers_sha256": "fbfa33a283ed840e70f6f5f6675c2544df89bc18f8901b81eaa7095b466ec4c8",
+      "working_tree_state": "KenshiLib 0.4.0 checkout with locally modified library binaries; exact artifact and header hashes are authoritative"
+    }
+  ],
+  "sites": [
+    {
+      "id": "record_crime",
+      "component": "Kenshi",
+      "symbol": "BountyManager::setCrime",
+      "rva": "0x8516F0",
+      "declared_signature": "bool BountyManager::setCrime(CrimeEnum crime, Faction* against, const hand& agnst)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/BountyManager.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 394,
+          "contains": "setCrime(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "bool IsNoticedTaking("
+        }
+      ]
+    },
+    {
+      "id": "notice_theft",
+      "component": "Kenshi",
+      "symbol": "Character::ImStealingDoYouNotice",
+      "rva": "0x7935B0",
+      "declared_signature": "virtual bool Character::ImStealingDoYouNotice(RootObject* stealFrom, Item* item)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 399,
+          "contains": "ImStealingDoYouNotice(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "bool IsNoticedTaking("
+        }
+      ]
+    },
+    {
+      "id": "stealing_chance",
+      "component": "Kenshi",
+      "symbol": "Character::getStealingSuccessChance",
+      "rva": "0x793270",
+      "declared_signature": "float Character::getStealingSuccessChance(RootObject* stealFrom, Item* item, Character** victimOut)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 278,
+          "contains": "getStealingSuccessChance(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "void AppendTaking("
+        }
+      ]
+    },
+    {
+      "id": "may_loot",
+      "component": "Kenshi",
+      "symbol": "Character::isItOkForMeToLoot",
+      "rva": "0x7926E0",
+      "declared_signature": "virtual bool Character::isItOkForMeToLoot(RootObject* _victim, Item* item)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 244,
+          "contains": "isItOkForMeToLoot(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "Crime CrimeOfTaking("
+        }
+      ]
+    },
+    {
+      "id": "notice_stolen_goods",
+      "component": "Kenshi",
+      "symbol": "Character::stolenGoodsDetectionCheck",
+      "rva": "0x792510",
+      "declared_signature": "virtual bool Character::stolenGoodsDetectionCheck(Item* item, RootObject* thief) override",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 346,
+          "contains": "stolenGoodsDetectionCheck(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "const char* Stops("
+        }
+      ]
+    },
+    {
+      "id": "fencing_chance",
+      "component": "Kenshi",
+      "symbol": "Character::getFencingSuccessChance",
+      "rva": "0x792230",
+      "declared_signature": "float Character::getFencingSuccessChance(Item* item, RootObject* thief)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 301,
+          "contains": "getFencingSuccessChance(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "void AppendSelling("
+        }
+      ]
+    },
+    {
+      "id": "refuse_banned_goods",
+      "component": "Kenshi",
+      "symbol": "Character::smugglingTradeCheck",
+      "rva": "0x793C20",
+      "declared_signature": "virtual YesNoMaybe Character::smugglingTradeCheck(Item* item, Character* who)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 348,
+          "contains": "smugglingTradeCheck(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "const char* Stops("
+        }
+      ]
+    },
+    {
+      "id": "mark_theft",
+      "component": "Kenshi",
+      "symbol": "Item::notifyTheftFrom",
+      "rva": "0x791520",
+      "declared_signature": "virtual void Item::notifyTheftFrom(RootObject* obj)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Item.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 361,
+          "contains": "notifyTheftFrom(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "void ChangeOwner("
+        }
+      ]
+    },
+    {
+      "id": "is_stolen",
+      "component": "Kenshi",
+      "symbol": "InventoryItemBase::isStolen",
+      "rva": "0x79D2F0",
+      "declared_signature": "bool InventoryItemBase::isStolen(bool includeUnknown) const",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Item.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 165,
+          "contains": "isStolen(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "explicit Theft("
+        }
+      ]
+    },
+    {
+      "id": "bounty_expiry",
+      "component": "Kenshi",
+      "symbol": "BountyManager::getBountyExpirationTime",
+      "rva": "0x850980",
+      "declared_signature": "static float BountyManager::getBountyExpirationTime(int bounty)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/BountyManager.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
+          "line": 1008,
+          "contains": "getBountyExpirationTime",
+          "source_sha256": "4f92d64f5c9656a1531eff09b43028c3930d00cfb49a03b36f57fb35957020e9",
+          "enclosing_function": "std::string BuildSnapshot("
+        }
+      ]
+    },
+    {
+      "id": "free_to_go",
+      "component": "Kenshi",
+      "symbol": "Character::isPrisonerFreeToGo",
+      "rva": "0x5C9780",
+      "declared_signature": "bool Character::isPrisonerFreeToGo()",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/LawSemantics.h",
+          "line": 504,
+          "contains": "isPrisonerFreeToGo(",
+          "source_sha256": "ff2e079d92684a57a21ec263184dc1670b13c864f9e03e8f2520804a342adf7f",
+          "enclosing_function": "void AppendLaw("
+        }
+      ]
+    }
+  ]
+}

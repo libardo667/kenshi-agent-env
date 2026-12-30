@@ -47,8 +47,13 @@ from .hosted_continuation import (
     message_field,
     structured_json_was_truncated,
 )
+from .law import law_state
 from .nutrition import model_facing_telemetry_payload
-from .planner_context import planner_nutrition_digest, planner_wound_digest
+from .planner_context import (
+    planner_law_digest,
+    planner_nutrition_digest,
+    planner_wound_digest,
+)
 from .planners.schema_dialect import portable_response_format
 
 
@@ -730,6 +735,7 @@ def advisor_state_fingerprint(observation: Observation) -> str:
                     "down": member.down,
                     "imprisoned": member.imprisoned,
                     "enslaved": member.enslaved,
+                    "law": law_state(member),
                 }
                 for member in telemetry.roster
             ]
@@ -881,7 +887,8 @@ def _advisor_squad_digest(observation: Observation) -> dict[str, Any] | None:
 def advisor_world_payload(observation: Observation) -> dict[str, Any]:
     digest = observation.log_digest()
     if digest["telemetry"] is not None:
-        # For the run record. The adviser gets squad_roster and roster_wounds.
+        # For the run record. The adviser gets squad_roster, roster_wounds
+        # and roster_law.
         del digest["telemetry"]["squad"]
     return {
         "objective": observation.objective,
@@ -891,6 +898,7 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
         "squad_roster": _advisor_squad_digest(observation),
         "roster_nutrition": planner_nutrition_digest(observation),
         "roster_wounds": planner_wound_digest(observation),
+        "roster_law": planner_law_digest(observation),
         "telemetry_semantics": {
             "partly_known": (
                 "The kinds of choice that are not listed in full. `truncated` means "

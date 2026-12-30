@@ -1330,6 +1330,60 @@
       "title": "BodyPartState",
       "type": "object"
     },
+    "Bounty": {
+      "additionalProperties": false,
+      "description": "What one faction wants somebody for.",
+      "properties": {
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Faction"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "integer"
+        },
+        "crimes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Crimes",
+          "type": "array"
+        },
+        "hours_left": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hours Left"
+        },
+        "claimed_before": {
+          "title": "Claimed Before",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "faction",
+        "amount",
+        "hours_left",
+        "claimed_before"
+      ],
+      "title": "Bounty",
+      "type": "object"
+    },
     "CameraState": {
       "additionalProperties": false,
       "properties": {
@@ -2048,6 +2102,17 @@
             }
           ],
           "default": null
+        },
+        "law": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LawStanding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -2463,6 +2528,53 @@
       "title": "CreateFieldbookProjectOperation",
       "type": "object"
     },
+    "CrimeInProgress": {
+      "additionalProperties": false,
+      "description": "A crime that anybody who notices now can still raise the alarm about.",
+      "properties": {
+        "what": {
+          "maxLength": 80,
+          "title": "What",
+          "type": "string"
+        },
+        "against_faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Against Faction"
+        },
+        "against": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Against"
+        },
+        "seconds_left": {
+          "title": "Seconds Left",
+          "type": "number"
+        }
+      },
+      "required": [
+        "what",
+        "against_faction",
+        "against",
+        "seconds_left"
+      ],
+      "title": "CrimeInProgress",
+      "type": "object"
+    },
     "CurrentObservationEvidence": {
       "additionalProperties": false,
       "description": "The exact observation the planner was looking at when it wrote this.",
@@ -2521,6 +2633,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Owner"
             },
             {
               "type": "null"
@@ -3370,6 +3493,30 @@
           "default": null,
           "title": "Stolen"
         },
+        "stolen_from": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From",
+          "type": "string"
+        },
+        "stolen_from_faction": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From Faction",
+          "type": "string"
+        },
+        "illegal_here": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Illegal Here"
+        },
         "item_name": {
           "anyOf": [
             {
@@ -3521,6 +3668,46 @@
           "title": "Item Type",
           "type": "integer"
         },
+        "stolen": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stolen"
+        },
+        "stolen_from": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From",
+          "type": "string"
+        },
+        "stolen_from_faction": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From Faction",
+          "type": "string"
+        },
+        "taking": {
+          "items": {
+            "$ref": "#/$defs/TakingRisk"
+          },
+          "maxItems": 32,
+          "title": "Taking",
+          "type": "array"
+        },
+        "selling": {
+          "items": {
+            "$ref": "#/$defs/SellingRisk"
+          },
+          "maxItems": 32,
+          "title": "Selling",
+          "type": "array"
+        },
         "x": {
           "minimum": 0,
           "title": "X",
@@ -3554,6 +3741,47 @@
         "h"
       ],
       "title": "InventorySlotItem",
+      "type": "object"
+    },
+    "JailTime": {
+      "additionalProperties": false,
+      "description": "Somebody in a cage: a convict, a captive or a slave.",
+      "properties": {
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Faction"
+        },
+        "hours_left": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hours Left"
+        },
+        "free_to_go": {
+          "title": "Free To Go",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "faction",
+        "hours_left",
+        "free_to_go"
+      ],
+      "title": "JailTime",
       "type": "object"
     },
     "JsonValue": {},
@@ -3698,6 +3926,61 @@
         "distance"
       ],
       "title": "KnownMapDestination",
+      "type": "object"
+    },
+    "LawStanding": {
+      "additionalProperties": false,
+      "description": "How one person stands with every faction's law.",
+      "properties": {
+        "bounties": {
+          "items": {
+            "$ref": "#/$defs/Bounty"
+          },
+          "title": "Bounties",
+          "type": "array"
+        },
+        "crime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CrimeInProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "jail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JailTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slavery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Slavery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escaped_prisoner": {
+          "title": "Escaped Prisoner",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "crime",
+        "jail",
+        "slavery",
+        "escaped_prisoner"
+      ],
+      "title": "LawStanding",
       "type": "object"
     },
     "MachineInput": {
@@ -5071,6 +5354,29 @@
           "default": null,
           "title": "Conscious"
         },
+        "law": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LawStanding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protected_by_law": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Protected By Law"
+        },
         "advertised_tasks": {
           "items": {
             "$ref": "#/$defs/AdvertisedTask"
@@ -5207,6 +5513,14 @@
         "asks_payment": {
           "title": "Asks Payment",
           "type": "boolean"
+        },
+        "taken_into": {
+          "items": {
+            "$ref": "#/$defs/TakenInto"
+          },
+          "maxItems": 32,
+          "title": "Taken Into",
+          "type": "array"
         }
       },
       "required": [
@@ -5258,6 +5572,32 @@
         "second_owner_id"
       ],
       "title": "OpenTradeWindowAction",
+      "type": "object"
+    },
+    "Owner": {
+      "additionalProperties": false,
+      "description": "Whose a thing is.",
+      "properties": {
+        "faction": {
+          "maxLength": 200,
+          "title": "Faction",
+          "type": "string"
+        },
+        "player_owned": {
+          "title": "Player Owned",
+          "type": "boolean"
+        },
+        "protected_by_law": {
+          "title": "Protected By Law",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "faction",
+        "player_owned",
+        "protected_by_law"
+      ],
+      "title": "Owner",
       "type": "object"
     },
     "PauseAction": {
@@ -6572,6 +6912,34 @@
       "title": "SelectSquadMemberExactAction",
       "type": "object"
     },
+    "SellingRisk": {
+      "additionalProperties": false,
+      "description": "What selling one item to one buyer would risk.",
+      "properties": {
+        "into_id": {
+          "maxLength": 200,
+          "title": "Into Id",
+          "type": "string"
+        },
+        "unnoticed_chance": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Unnoticed Chance",
+          "type": "number"
+        },
+        "refused_as_illegal": {
+          "title": "Refused As Illegal",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "into_id",
+        "unnoticed_chance",
+        "refused_as_illegal"
+      ],
+      "title": "SellingRisk",
+      "type": "object"
+    },
     "SetFieldbookProjectStatusOperation": {
       "additionalProperties": false,
       "properties": {
@@ -6644,6 +7012,51 @@
         "target_id"
       ],
       "title": "ShiftIntoBodyAction",
+      "type": "object"
+    },
+    "Slavery": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "slave",
+            "escaping",
+            "former"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Faction"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Owner"
+        }
+      },
+      "required": [
+        "state",
+        "faction",
+        "owner"
+      ],
+      "title": "Slavery",
       "type": "object"
     },
     "SplitCharacterToNewPlatoonAction": {
@@ -6823,6 +7236,70 @@
         }
       },
       "title": "SurveyLocalResourcesAction",
+      "type": "object"
+    },
+    "TakenInto": {
+      "additionalProperties": false,
+      "description": "An inventory that goods would go into as theft.",
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "title": "Id",
+          "type": "string"
+        },
+        "within_reach": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Within Reach"
+        }
+      },
+      "required": [
+        "id",
+        "within_reach"
+      ],
+      "title": "TakenInto",
+      "type": "object"
+    },
+    "TakingRisk": {
+      "additionalProperties": false,
+      "description": "What taking one item into one other inventory would be.",
+      "properties": {
+        "into_id": {
+          "maxLength": 200,
+          "title": "Into Id",
+          "type": "string"
+        },
+        "crime": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Crime"
+        },
+        "unnoticed_chance": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Unnoticed Chance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "into_id",
+        "crime",
+        "unnoticed_chance"
+      ],
+      "title": "TakingRisk",
       "type": "object"
     },
     "TaskCollection": {
@@ -7235,7 +7712,7 @@
     },
     "TransferItemAction": {
       "additionalProperties": false,
-      "description": "Move some of one kind of goods between two open inventories.\n\nLooting a body, buying from a shop, handing something to a squadmate and\nemptying a mining crate are one model-level move with different owners.\nThe plug-in removes the item from the source `Inventory` and tries to add it\nto the destination. When a shop trade is open, the project applies a\ndeliberately simplified price from `Item::getValueSingle`; it does not call\n`InventoryGUI::RClickAutoTrade` or inherit Kenshi's theft, faction-standing,\nstolen-goods, or haggling adjudication.\n\nThe slot is the address. `InventorySection::getItemAt(x, y)` resolves the\nsource item, so `(section_name, slot_x, slot_y)` names it to the model,\nunlike a cell label read off a widget, which names a picture of it.\n\n`quantity` may be more than that one slot holds. Kenshi gives some goods a\nslot each, so the rest come from other slots of the same section holding the\nsame goods.",
+      "description": "Move some of one kind of goods between two open inventories.\n\nLooting a body, buying from a shop, handing something to a squadmate and\nemptying a mining crate are one model-level move with different owners.\nThe plug-in removes the item from the source `Inventory` and tries to add it\nto the destination. When a shop trade is open, the project applies a\ndeliberately simplified price from `Item::getValueSingle`; it does not call\n`InventoryGUI::RClickAutoTrade` or inherit its haggling. Whether anybody\nnotices a theft, stolen goods or banned goods is put to Kenshi's own checks.\n\nThe slot is the address. `InventorySection::getItemAt(x, y)` resolves the\nsource item, so `(section_name, slot_x, slot_y)` names it to the model,\nunlike a cell label read off a widget, which names a picture of it.\n\n`quantity` may be more than that one slot holds. Kenshi gives some goods a\nslot each, so the rest come from other slots of the same section holding the\nsame goods.",
       "properties": {
         "kind": {
           "const": "transfer_item",
@@ -7837,6 +8314,30 @@
           "default": null,
           "title": "Item Type"
         },
+        "stolen": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stolen"
+        },
+        "stolen_from": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From",
+          "type": "string"
+        },
+        "stolen_from_faction": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From Faction",
+          "type": "string"
+        },
         "selected_inventory_accepts_item": {
           "anyOf": [
             {
@@ -8052,6 +8553,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Owner"
             },
             {
               "type": "null"

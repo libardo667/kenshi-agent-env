@@ -39,6 +39,7 @@
 #include <kenshi/ZoneManager.h>
 #include <kenshi/Globals.h>
 #include <kenshi/Platoon.h>
+#include <kenshi/StateBroadcastData.h>
 // The pinned KenshiLib headers declare BuildingDesignation independently in
 // Platoon.h and Building.h. Rename the building-header copy in this one
 // translation unit; both are ABI-identical enums and this plugin does not pass
@@ -118,6 +119,7 @@
 #include "TaskTypeVocabulary.generated.h"
 #include "InventoryScreenSemantics.h"
 #include "InventoryTransferSemantics.h"
+#include "LawSemantics.h"
 #include "NativeCommandProtocol.h"
 #include "NativeCommandTiming.h"
 #include "NativeMovementSemantics.h"
@@ -976,6 +978,9 @@ namespace
                             ++emitted;
                             json << "{";
                             AppendItemFacts(json, carried);
+                            json << "\"illegal_here\":"
+                                 << JsonBool(IsIllegalWhere(character, carried))
+                                 << ",";
                             json << "\"section\":\"" << JsonEscape(section->name)
                                  << "\",";
                             json << "\"equipped\":"
@@ -995,6 +1000,12 @@ namespace
                 {
                     json << "null";
                 }
+                json << ",";
+                KenshiAgentTelemetry::AppendLaw(
+                    json,
+                    &JsonEscape,
+                    *character,
+                    &BountyManager::getBountyExpirationTime);
                 json << ",";
                 AppendCharacterWorkState(json, character);
                 json << "}";
@@ -1129,6 +1140,16 @@ namespace
                 json << "\"visible\":" << JsonBool(hasScreenPosition) << ",";
                 json << "\"conscious\":" << JsonBool(!target->isUnconcious());
                 json << ",";
+                KenshiAgentTelemetry::AppendLaw(
+                    json,
+                    &JsonEscape,
+                    *target,
+                    &BountyManager::getBountyExpirationTime);
+                json << ",\"protected_by_law\":"
+                     << JsonBool(
+                            KenshiAgentTelemetry::IsProtectedFrom(
+                                target->getFaction(), *selected))
+                     << ",";
                 const bool probeThisTarget =
                     probeIds.find(targetId) != probeIds.end();
                 std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
@@ -1413,8 +1434,7 @@ namespace
                     !knownMapDestinationsTruncated)
              << ",";
         json << "\"warnings\":["
-             << "\"Partial telemetry only: body-part wounds, "
-             << "getting-eaten state, imprisonment/enslavement, "
+             << "\"Partial telemetry only: getting-eaten state, "
              << "distant world state, and click-target occlusion "
              << "are not exported or validated. "
              << "The food_items scalar is not authoritative over the named inventory list. "

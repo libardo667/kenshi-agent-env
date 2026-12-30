@@ -63,7 +63,7 @@ SOURCE-SPECIFIC COMPLETENESS BOUNDARIES
   context_orders: Emits standing natural-resource operate jobs (when complete engine operator state is exported), squad-character first_aid (when not superseded by probed character orders), and every probed context-menu order Kenshi advertises on non-character discovered world objects. Unprobed or unverified context actions are withheld rather than routed through the retired pointer path.
   body_shift: Native-assisted stable identity and nearby-character evidence; a body outside the reported radius cannot be offered and a hostile one is deliberately withheld.
   character_orders: Bounded by the native probe budget: the nearest few people and player squadmates are asked what they afford, and the rest report that they were not asked.
-  item_transfers: Uncapped across the currently exported open inventories. Native model capacity and simplified shop pricing are enforced at dispatch; Kenshi's richer trade and theft adjudication is not claimed.
+  item_transfers: Uncapped across the currently exported open inventories. Native model capacity, simplified shop pricing and Kenshi's own checks for theft, stolen goods and banned goods are applied at dispatch. What a seller wears is left out, because Kenshi does not sell it.
   trade_windows: Unknown or greater-than-30-unit distance is withheld before rendering. Uncapped and distance-sorted within each category; after a local open, Kenshi's exact trade-range predicate remains the terminal authority.
   dialogue_targets: Native-assisted stable identity and dialogue-role evidence.
   characters: Offers require the source-specific selection, identity, geometry, and safety facts.

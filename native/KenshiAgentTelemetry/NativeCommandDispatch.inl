@@ -1775,9 +1775,9 @@
             // doing so.
             //
             // The inventory model moves it. Capacity comes from the destination
-            // inventory; shop affordability and payment follow the deliberately
-            // simplified rule below. This path does not claim the richer trade
-            // and theft adjudication carried by Kenshi's mouse handler.
+            // inventory, and affordability and payment from the rule below.
+            // Whether anybody minds is asked of Kenshi by `TradeLaw`, because
+            // the model itself asks nobody.
             if (gui == NULL || gui->inDialogue() || gui->hasModalMessage())
             {
                 RejectNativeCommand(request, "conflicting_modal_open");
@@ -1878,7 +1878,10 @@
             // A model-level move carries none of Kenshi's adjudication, so
             // running one against a shopkeeper's stock would take the goods
             // rather than buy them. Whether these two windows were opened to
-            // trade for money is Kenshi's answer: `IsBoughtAndSold`.
+            // trade for money is Kenshi's answer: `IsBoughtAndSold`. Goods that
+            // are neither paid for nor the squad's own are being taken, and
+            // `TradeLaw` puts that to Kenshi's own checks: the thief's crime,
+            // whoever notices, and the mark that the goods keep.
             //
             // Money moves with the item, priced from the values Kenshi puts on
             // it, because the engine's own adjudicator turned out not to be
@@ -1899,9 +1902,9 @@
             // which is the same pair of numbers the item shows in its own
             // tooltip and that telemetry already exports: base value to buy,
             // sell value to sell. Whoever receives the item pays. That is a
-            // simpler economics than Kenshi's -- no haggling, no stolen-goods
-            // penalty -- and it is ours to keep honest, which is stated plainly
-            // rather than left to be discovered.
+            // simpler economics than Kenshi's -- no haggling -- and it is ours
+            // to keep honest, which is stated plainly rather than left to be
+            // discovered.
             Character* sourceOwner =
                 KenshiAgentTelemetry::PersonBehind<Character>(
                     sourceOwnerHandle, *source);
@@ -1922,6 +1925,26 @@
             const bool selling = KenshiAgentTelemetry::IsBoughtAndSold(
                 destination, destinationOwner,
                 source, sourceOwner, tradingForMoney);
+            const bool taking = InventoryWindowIsTakenFrom(*source, buying);
+            if (taking)
+            {
+                // A thief has to stand closer than a customer. Nobody could
+                // notice a hand that reaches in from across the street.
+                bool rangeKnown = false;
+                if (!InventoryWindowIsWithinTradeRange(
+                        source,
+                        destination->getCallbackCharacter(),
+                        true,
+                        rangeKnown) &&
+                    rangeKnown)
+                {
+                    RejectNativeCommand(request, "out_of_trade_range");
+                    return;
+                }
+            }
+            KenshiAgentTelemetry::TradeLaw<
+                Character, InventoryGUI, hand, CrimeEnum>
+                law(*source, *destination, buying, selling, taking);
             const KenshiAgentTelemetry::ItemMove move =
                 KenshiAgentTelemetry::MoveAsShown(
                     *sourceInventory,
@@ -1932,7 +1955,8 @@
                     selling,
                     request.itemName,
                     request.unitPrice,
-                    request.quantity);
+                    request.quantity,
+                    law);
             const std::string result = move.result;
             g_lastNativeCommandTargetId = request.targetId;
             if (result == "item_transferred" ||
@@ -1940,6 +1964,13 @@
             {
                 AddNativeAcknowledgement(
                     request, "completed", move.result, true, true);
+            }
+            else if (KenshiAgentTelemetry::EndsTheTrade(result))
+            {
+                // Not a refusal: somebody noticed, and the world has moved on.
+                gui->closeAllInventories();
+                AddNativeAcknowledgement(
+                    request, "cancelled", move.result, true, true);
             }
             else if (result == "item_count_changed")
             {

@@ -48,6 +48,7 @@ from kenshi_agent.planners.base import (
     hosted_proposal_model,
     output_token_budget,
     planner_context_manifest,
+    render_planner_instructions,
     validate_planner_prompt_budget,
 )
 from kenshi_agent.planners.context_capacity import (
@@ -1278,7 +1279,12 @@ def test_every_code_derived_static_prompt_surface_stays_inside_the_budget() -> N
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    instructions = (root / "prompts" / "planner_system.md").read_text(encoding="utf-8")
+    # As the model gets it: the template alone was 641 characters short of that,
+    # and a prompt over the budget passed here and stopped a live run.
+    instructions = render_planner_instructions(
+        (root / "prompts" / "planner_system.md").read_text(encoding="utf-8"),
+        PLANNER_OUTPUT_POLICY,
+    )
     for model in (PlanProposal,):
         schema = projected_response_format(model)["json_schema"]["schema"]
         validate_planner_prompt_budget(

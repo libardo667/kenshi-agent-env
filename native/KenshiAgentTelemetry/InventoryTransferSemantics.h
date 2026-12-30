@@ -4,6 +4,8 @@
 #include <cstring>
 #include <string>
 
+#include "LawSemantics.h"
+
 namespace KenshiAgentTelemetry
 {
     struct ItemMove
@@ -75,13 +77,17 @@ namespace KenshiAgentTelemetry
     // to a stack makes. A shop shows a copy of its keeper's real stock and
     // follows changes through that callback alone, so without it a customer
     // could buy the same goods again.
-    template <class InventoryT, class ItemT, class DataT>
+    //
+    // What moves may change owners on the way: see `TradeLaw`. Only what was
+    // taken off is marked, so whatever stays behind is still its owner's.
+    template <class InventoryT, class ItemT, class DataT, class LawT>
     ItemMove MoveItems(
         InventoryT& source,
         InventoryT& destination,
         ItemT* item,
         DataT* data,
-        int quantity)
+        int quantity,
+        LawT& law)
     {
         ItemMove move;
         const int sourceBefore = CountItems(source, data);
@@ -97,10 +103,13 @@ namespace KenshiAgentTelemetry
         }
         if (takesPart)
             source._sectionUpdateItemCallback(item, stackBefore);
+        const typename LawT::Owner ownedBy = taken->getProperOwner();
+        law.ChangeOwner(taken);
         int leftover = 0;
         if (!destination.tryAddItem(taken, 1))
         {
             leftover = taken->quantity;
+            taken->setProperOwner(ownedBy);
             // Back where it came from. Should that fail too, it is dropped at
             // the owner's feet rather than deleted.
             source.addItem(taken, 1, true, false);
@@ -160,28 +169,30 @@ namespace KenshiAgentTelemetry
     struct Goods
     {
         template <class ItemT>
-        explicit Goods(const ItemT& item)
+        explicit Goods(ItemT& item)
             : name(item.getName()),
               type(static_cast<int>(item.getItemType())),
               sellValue(item.getValueSingle(true)),
-              baseValue(item.getValueSingle(false))
+              baseValue(item.getValueSingle(false)),
+              theft(item)
         {
         }
 
         template <class ItemT>
-        bool Include(const ItemT* item) const
+        bool Include(ItemT* item) const
         {
             return item != NULL && item->isValid() && item->quantity > 0 &&
                 static_cast<int>(item->getItemType()) == type &&
                 item->getValueSingle(true) == sellValue &&
                 item->getValueSingle(false) == baseValue &&
-                item->getName() == name;
+                item->getName() == name && Theft(*item) == theft;
         }
 
         std::string name;
         int type;
         int sellValue;
         int baseValue;
+        Theft theft;
     };
 
     template <class SectionT>
@@ -219,27 +230,45 @@ namespace KenshiAgentTelemetry
     // An item belongs to the destination once it has moved, or no longer exists
     // because it joined a stack there. So the next one is looked up afresh, and
     // so is the section, in case the inventory was rebuilt around the change.
-    template <class InventoryT, class ItemT>
+    //
+    // Each slot is its own deed to Kenshi: judged by itself, and paid for
+    // before the next one is judged. Whoever notices something wrong ends the
+    // trade there and keeps what was fairly bought before it.
+    template <class InventoryT, class ItemT, class LawT>
     ItemMove MoveGoods(
         InventoryT& source,
         InventoryT& destination,
         const std::string& sectionName,
         ItemT* named,
         const Goods& goods,
-        int quantity)
+        int quantity,
+        int price,
+        LawT& law)
     {
         ItemMove total;
         ItemT* item = named;
         while (item != NULL && total.arrived < quantity)
         {
+            const char* stopped = law.Stops(item);
+            if (stopped != NULL)
+            {
+                total.result = stopped;
+                return total;
+            }
             const int wanted = quantity - total.arrived;
             const ItemMove move = MoveItems(
                 source,
                 destination,
                 item,
                 item->getGameData(),
-                wanted < item->quantity ? wanted : item->quantity);
+                wanted < item->quantity ? wanted : item->quantity,
+                law);
             total.arrived += move.arrived;
+            if (price > 0 && move.arrived > 0)
+            {
+                destination.takeMoney(price * move.arrived);
+                source.takeMoney(-price * move.arrived);
+            }
             if (std::strcmp(move.result, "item_transferred") != 0)
             {
                 const bool miscounted =
@@ -257,7 +286,8 @@ namespace KenshiAgentTelemetry
         return total;
     }
 
-    // One order to move goods, paid for when they are bought or sold.
+    // One order to move goods, paid for when they are bought or sold, and
+    // subject to whoever may notice that they should not change hands.
     //
     // The order says what whoever gave it was shown: the goods' name, and the
     // price of one, 0 for goods that are not paid for. An inventory can change
@@ -267,7 +297,7 @@ namespace KenshiAgentTelemetry
     // Kenshi asks more to buy than it pays to sell, and those are two different
     // numbers on the same item. Whoever receives the goods pays, for what
     // arrived, also when only part of it fitted.
-    template <class InventoryT, class ItemT>
+    template <class InventoryT, class ItemT, class LawT>
     ItemMove MoveAsShown(
         InventoryT& source,
         InventoryT& destination,
@@ -277,7 +307,8 @@ namespace KenshiAgentTelemetry
         bool selling,
         const std::string& shownName,
         int shownPrice,
-        int quantity)
+        int quantity,
+        LawT& law)
     {
         ItemMove refused;
         const Goods goods(*named);
@@ -297,14 +328,9 @@ namespace KenshiAgentTelemetry
             refused.result = "no_room";
         else
         {
-            const ItemMove move = MoveGoods(
-                source, destination, sectionName, named, goods, quantity);
-            if (price > 0 && move.arrived > 0)
-            {
-                destination.takeMoney(price * move.arrived);
-                source.takeMoney(-price * move.arrived);
-            }
-            return move;
+            return MoveGoods(
+                source, destination, sectionName, named, goods, quantity,
+                price, law);
         }
         return refused;
     }

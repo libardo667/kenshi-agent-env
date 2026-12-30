@@ -426,6 +426,9 @@ class Observation(StrictModel):
                         "owner_kind": inventory.owner_kind,
                         "player_owned": inventory.player_owned,
                         "asks_payment": inventory.asks_payment,
+                        "taken_into": [
+                            _json_model(taken) for taken in inventory.taken_into
+                        ],
                         "money": inventory.money,
                         "item_count": sum(
                             len(section.items) for section in inventory.sections
@@ -484,6 +487,10 @@ class Observation(StrictModel):
                     "knockout_seconds": member.knockout_seconds,
                     "knockout_point": member.knockout_point,
                     "held_down_by_wounds": member.held_down_by_wounds,
+                    "law": _json_model(member.law) if member.law is not None else None,
+                    "stolen_goods": [
+                        _json_model(item) for item in member.inventory if item.stolen
+                    ],
                     "hurt_parts": [
                         _json_model(part)
                         for part in member.body_parts

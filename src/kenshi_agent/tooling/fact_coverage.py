@@ -229,6 +229,23 @@ FACTS: tuple[Fact, ...] = (
         lambda s: any(not inv.player_owned for inv in s.ui.open_inventories),
         _trading,
     ),
+    # --- the law ----------------------------------------------------------
+    Fact(
+        "law.standing",
+        "Who is wanted, jailed or enslaved, and for how much longer.",
+        1,
+        "open the character's stats window and read the bounty line",
+        lambda s: any(member.law is not None for member in s.roster),
+        lambda s: bool(s.roster),
+    ),
+    Fact(
+        "law.ownership",
+        "Whose goods these are, and whether anybody would notice a theft.",
+        1,
+        "hover the cell and read its tooltip",
+        lambda s: any(item.stolen is not None for item in _open_inventory_items(s)),
+        lambda s: bool(_open_inventory_items(s)),
+    ),
     # --- interaction ------------------------------------------------------
     Fact(
         "ui.dialogue_options",

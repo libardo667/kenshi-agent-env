@@ -1,0 +1,1 @@
+{"stolen":true,"stolen_from":"Barman","stolen_from_faction":"Shek Kingdom","taking":[{"into_id":"id-beep","crime":"stealing","unnoticed_chance":0.25},{"into_id":"id-ruka","crime":"stealing","unnoticed_chance":0.05}],"selling":[{"into_id":"id-trader","unnoticed_chance":0.5,"refused_as_illegal":true}]}

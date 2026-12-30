@@ -165,8 +165,10 @@ confidence, probes, crashes, contradictions, and withheld claims:
 - [context-menu orders](../../game_sources/research/context_menu_orders/conclusion.md);
 - [inventory transfer and simplified pricing](../../game_sources/research/inventory_transfer/conclusion.md);
 - [body shift](../../game_sources/research/body_shift/conclusion.md);
-- [prospecting window](../../game_sources/research/prospecting_window/conclusion.md); and
-- [player topology](../../game_sources/research/player_topology/conclusion.md); and
+- [crime and ownership](../../game_sources/research/crime_and_ownership/conclusion.md);
+- [wounds](../../game_sources/research/wounds/conclusion.md);
+- [prospecting window](../../game_sources/research/prospecting_window/conclusion.md);
+- [player topology](../../game_sources/research/player_topology/conclusion.md);
 - [task channels](../../game_sources/research/task_channels/conclusion.md); and
 - [resource operators](../../game_sources/research/resource_operators/conclusion.md).
 

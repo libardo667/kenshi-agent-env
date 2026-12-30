@@ -16,7 +16,7 @@ from kenshi_agent.control.win32 import (
     select_unique_window,
     wheel_delta_data,
 )
-from kenshi_agent.core.operation import CoordinateSpace
+from kenshi_agent.core.operation import CoordinateSpace, KeyAction
 
 
 class FakeModernUser32:
@@ -235,3 +235,65 @@ def test_relative_correction_needs_a_synchronised_starting_point() -> None:
     # is precisely why a desynchronised start is unrecoverable without a resync.
     assert relative_pointer_delta((651, 185), (651, 185), max_step_pixels=12,
                                   tolerance_pixels=1) == (0, 0)
+
+
+class DeafKenshi(Win32InputController):
+    """Kenshi's window as it was found: in front, and deaf until refocused."""
+
+    KENSHI, TASKBAR = 10, 20
+
+    def __init__(self, *, deaf: bool, taskbar: bool = True) -> None:
+        self.user32 = self
+        self.focus_before_input = True
+        self.post_input_delay_seconds = 0.0
+        self._lease_active = False
+        self._safety_override_active = False
+        self.front = self.KENSHI
+        self.deaf = deaf
+        self.taskbar = taskbar
+        self.heard: list[bool] = []
+
+    def _find_window(self) -> int:
+        return self.KENSHI
+
+    def FindWindowW(self, name: str, _title: None) -> int | None:
+        assert name == "Shell_TrayWnd"
+        return self.TASKBAR if self.taskbar else None
+
+    def GetForegroundWindow(self) -> int:
+        return self.front
+
+    def ShowWindow(self, _hwnd: int, _how: int) -> bool:
+        return True
+
+    def SetForegroundWindow(self, hwnd: int) -> bool:
+        if self.front != self.KENSHI and hwnd == self.KENSHI:
+            self.deaf = False
+        self.front = hwnd
+        return True
+
+    def _keyboard_input(self, _vk: int, *, key_up: bool) -> object:
+        return key_up
+
+    def _send(self, inputs: list[object]) -> None:
+        if self.front == self.KENSHI and not self.deaf:
+            self.heard.extend(bool(key_up) for key_up in inputs)
+
+
+@pytest.mark.parametrize("deaf", [True, False])
+def test_kenshi_hears_a_safety_key_even_when_it_had_stopped_listening(deaf: bool) -> None:
+    kenshi = DeafKenshi(deaf=deaf)
+
+    receipt = asyncio.run(kenshi.execute_safety(KeyAction(key="f5")))
+
+    assert receipt.executed
+    assert kenshi.heard == [False, True]
+    assert kenshi.front == kenshi.KENSHI
+
+
+def test_a_safety_key_is_still_sent_where_there_is_no_taskbar() -> None:
+    kenshi = DeafKenshi(deaf=False, taskbar=False)
+
+    asyncio.run(kenshi.execute_safety(KeyAction(key="f5")))
+
+    assert kenshi.heard == [False, True]
