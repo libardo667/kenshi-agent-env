@@ -125,6 +125,10 @@ def test_every_probe_names_a_field_the_emitter_writes(question) -> None:  # type
         assert question.probe.split(".")[0] in _manifest_fields()
     elif question.event_type == "affordance_set":
         assert question.probe.split(".")[0] in _affordance_set_fields()
+    elif question.event_type == "action_outcome":
+        from kenshi_agent.core.evidence import ActionOutcome
+
+        assert question.probe in ActionOutcome.model_fields
     elif question.event_type == "affordance_receipt":
         head, _, rest = question.probe.partition(".")
         # The emitter wraps the receipt model under a "receipt" key.

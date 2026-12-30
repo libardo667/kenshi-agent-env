@@ -17,9 +17,24 @@ events                    45
 observation share       6.7%
 questions answered      5 of 8
 
+COMMAND OUTCOME EVIDENCE
+command receipts       1
+command outcomes       1
+consistent pairs       1
+only world events      0
+missing outcomes       0
+orphan outcomes        0
+ambiguous commands     0
+incomplete pairs       0
+inconsistent pairs     0
+uncorrelated receipts  0
+uncorrelated outcomes  0
+recorded assessments   {'changed': 1}
+controller verified    0 (as logged)
+
 POST-MORTEM COVERAGE
-  What did the agent choose, and did it work?
-    answered               via affordance_receipt (1 events)
+  What outcomes were recorded for the issued commands?
+    answered               via action_outcome (1 events)
   Why did a chosen operation fail?
     answered               via affordance_receipt (1 events)
 >>What else could it have chosen at that moment?

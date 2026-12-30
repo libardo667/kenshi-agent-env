@@ -35,34 +35,34 @@
   "artifacts": {
     "installed_while_kenshi_closed": true,
     "pre_change_dll": {
-      "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\pre-change\\KenshiAgentTelemetry.dll",
+      "path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\pre-change\\KenshiAgentTelemetry.dll",
       "sha256": "76310e286fc4caf833ee865e0c68c01c25f4382cbbbc39db92e5640050b08f62",
       "size_bytes": 436736
     },
     "replacement_dll": {
-      "built_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
-      "backup_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\replacement\\KenshiAgentTelemetry.dll",
+      "built_path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
+      "backup_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\replacement\\KenshiAgentTelemetry.dll",
       "installed_path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll",
       "sha256": "7aae1d50a36f8fdd6ddfbf43392632ebfd597b3306ef3c9c0af14b53fc5a6b42",
       "size_bytes": 440320,
       "built_backup_installed_equal": true
     },
     "replacement_pdb": {
-      "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\replacement\\KenshiAgentTelemetry.pdb",
+      "path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\replacement\\KenshiAgentTelemetry.pdb",
       "sha256": "0e601c7e68623b15d902018f1aacf7270edd280212a32df2899b2deed652ee95",
       "size_bytes": 11136000
     },
     "native_conformance": {
-      "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
+      "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
       "sha256": "46411ba3aa44eb0802027a185cc5af460005ddfe7b7749922096e4f2fd946af6",
       "size_bytes": 322560,
       "result": "Native protocol fixtures and semantics passed."
     },
     "commands": {
       "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_native.ps1",
-      "install_current_build": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
-      "reinstall_replacement": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\replacement\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
-      "rollback_pre_change": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\pre-change\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
+      "install_current_build": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
+      "reinstall_replacement": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\replacement\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
+      "rollback_pre_change": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-character-editor-confirmation\\pre-change\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
     }
   }
 }

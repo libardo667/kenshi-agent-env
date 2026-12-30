@@ -18,7 +18,7 @@
         "sha256": "504b362cde850d56afb1cea6f5b7b0ee014d9dd7b47e188599d91c804502cd3e"
       },
       "built_dll": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
         "size_bytes": 430080,
         "sha256": "c8e3da7572b2074db55c941acd1ff26bdc4d302a6b8c8f62bd20b10e9b55e083"
       },
@@ -28,7 +28,7 @@
         "sha256": "c8e3da7572b2074db55c941acd1ff26bdc4d302a6b8c8f62bd20b10e9b55e083"
       },
       "matching_pdb": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.pdb",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.pdb",
         "size_bytes": 11127808,
         "sha256": "6ecac286b8972f791c873db4fada4e81f1e6fcd0205a3985e00a0756343be28b"
       }

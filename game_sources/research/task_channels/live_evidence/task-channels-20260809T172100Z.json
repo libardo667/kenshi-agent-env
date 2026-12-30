@@ -11,7 +11,7 @@
     "protocol_version": "1.20.0",
     "binary_provenance": {
       "built_dll": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
         "sha256": "3746e1dfd1feb9564c4a539388790b7d3f7f19e3971d965c08b223e8766b0d2f",
         "size_bytes": 414208
       },
@@ -21,7 +21,7 @@
         "size_bytes": 414208
       },
       "native_conformance_exe": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
         "sha256": "08c960a8b4e0049f4bc42857157922736a8ce500e6dcaabbf51ae16c4f028a95",
         "size_bytes": 284160,
         "result": "Native protocol fixtures and semantics passed."
@@ -119,7 +119,7 @@
       "source_path": "runs/dev-snapshots/20260809T172100.539288Z-task-channels-pre-dispatch",
       "manifest_evidence": "Fresh 1.20 loaded and paused state: selected and primary Paste; Paste and Hep had complete empty ordinary orders, Jobs, and permanent Jobs, with null current activity; one exact Iron Resource advertised operate.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -147,7 +147,7 @@
       "source_path": "runs/dev-snapshots/20260809T172213.562147Z-task-channels-retained-order-and-activity",
       "manifest_evidence": "Forty-nine sequences after acknowledgement: Paste ordinary_orders contained one exact OPERATE_MACHINERY at position 0 while current_activity independently contained OPERATE_MACHINERY with null position; Jobs and permanent Jobs remained complete and empty.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -175,7 +175,7 @@
       "source_path": "runs/dev-snapshots/20260809T172240.393151Z-task-channels-final-disposition",
       "manifest_evidence": "Loaded, paused, modal-free world with no active native command. The retained ordinary order and separate current activity were still present; Jobs and permanent Jobs remained complete and empty.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}

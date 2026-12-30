@@ -26,3 +26,4 @@ remote.local.toml
 native/**/x64/
 native/**/Debug/
 native/**/Release/
+/.claude/settings.local.json

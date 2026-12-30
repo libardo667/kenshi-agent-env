@@ -1,11 +1,55 @@
 # Kenshi Agent Environment
 
-Kenshi Agent Environment lets a language model play a supervised game of Kenshi.
+Kenshi Agent Environment lets a language model choose actions in a live game.<br>
+It’s for engineers testing how agents act when the world changes between observation and execution.<br>
+With [uv](https://docs.astral.sh/uv/), run `uv run --frozen --extra dev pytest tests/test_action_evidence.py` without installing the game.
 
-A native mod reads the game state and performs gameplay actions. The Python runtime
-captures screenshots, builds a list of actions that are valid right now, asks the
-model to choose from that list, checks the choice against fresh game state, and
-records what happened.
+A target can move or disappear while the model decides. The runtime rechecks
+the chosen action against fresh state before sending it to the native mod.
+Agents acting in the physical world face the same risk of acting on stale observations.
+
+The run log helps answer three questions. Was the action accepted? Did the world change?
+Does the log contain enough evidence to tell? You can exercise the reporting
+path [without installing the game](#inspect-one-run-without-the-game).
+
+## Inspect one run without the game
+
+A controller can acknowledge a command and advance the world clock while nothing
+changes for the agent. Compare the receipt with the later observation before
+drawing conclusions about the action. The portable checks use the real mock
+runner and remove, duplicate, contradict and reorder events in temporary logs.
+
+```bash
+uv run --frozen --extra dev pytest tests/test_action_evidence.py
+uv run --frozen python -m kenshi_agent.tooling.reporting_surface tests/fixtures/run_bundles/live_reporting_surface/events.jsonl
+```
+
+The included live-run excerpt contains one matching pair. It records a change
+without claiming controller verification. Substitute a run’s own `events.jsonl`
+to investigate it.
+
+Append `--json --require-pairs` for aggregate command counts and an exit status.
+Zero means every command ID in this log has one consistent receipt and later
+outcome. One indicates missing, ambiguous or incomplete evidence, including
+an empty set of commands. Two indicates an unreadable or malformed event stream.
+Events without a command ID, including runtime-only stops, have separate counts.
+A `no_op` can be a consistent pair. This checks recorded observations and
+cannot certify live gameplay. See the [sample report](docs/generated/REPORTING_SURFACE.md).
+
+## Live operation and recorded evidence
+
+The named runs below document behavior observed on their recorded builds.
+Recheck live integration on your own build before relying on it.
+In the published evidence, `%LOCALAPPDATA%` replaces personal Windows path
+prefixes, including those in recorded commands. Substitute your own paths
+before use. The capability manifest hashes the redacted copies where referenced.
+Recorded binary hashes are unchanged.
+
+To compare your own build with the installed mod, pass both DLL paths.
+
+```bash
+uv run --frozen python scripts/check_native_provenance.py --built "<build DLL>" --installed "<installed DLL>"
+```
 
 The model does not write key presses, screen coordinates, native commands, or retry
 loops. Gameplay actions offered to the model go through the native mod and do not use
@@ -18,8 +62,6 @@ the native side cannot be trusted to stop itself.
 
 This is experimental software for supervised runs with disposable saves. It is not
 a general-purpose Kenshi bot.
-
-## What works today
 
 The current action set covers:
 
@@ -37,9 +79,9 @@ The current action set covers:
 - reading a local resource survey;
 - pausing, restoring normal game speed, operation-gated stationary acceleration,
   bounded observation waits, and stopping a run;
-- electively shifting into an eligible nearby body; the operation is authorable
-  with an empty roster, while live end-to-end recovery after true total party
-  loss remains unproven; and
+- switching the player's control to an eligible nearby character by choice
+  (the "body shift" operation); this can be planned even when the squad is empty, but
+  recovering live after losing the whole squad has not been shown end to end; and
 - using campaign memory, the fieldbook, and the read-only strategy advisor.
 
 The current 2.0 telemetry contract separately exports the complete player
@@ -101,10 +143,6 @@ raw hashes, and the excluded interrupted attempts.
 
 There are still important limits:
 
-- `controller_commands.commands` is plural at both producer and consumer. The
-  temporary one-record producer bridge carried a deletion deadline of
-  **2026-09-20** and was removed early on **2026-08-10**; the bounded retained
-  registry is now emitted directly.
 - Some group behavior is still unproven, including group dialogue participation,
   mixed-building exits, threat-response scope, and delayed map-travel continuation
   after changing selection.
@@ -113,8 +151,18 @@ There are still important limits:
 - `close_active_interface` is planner-visible when fresh telemetry proves a blocking
   Prospecting, dialogue, modal, inventory, stats, or management interface.
 
-The exact Protocol 2.0 ownership and retired producer bridge are recorded in the
+For command ownership and protocol history, see the
 [Protocol 2.0 world-model decision](docs/PROTOCOL_2_WORLD_MODEL_DECISION.md).
+
+## How it was built
+
+I’m Levi Banks. I designed the boundary between choosing an action and
+executing it, and decided what a run must show before I count an effect.
+Claude Code and Codex wrote most of the code. The agent discussions are
+private. The [integration record](https://github.com/libardo667/evogen/blob/main/docs/INTEGRATION_CHECKPOINT.md)
+records reviewer objections to the Kenshi adapter and how they were tested.
+`./dev verify-portable` checks the reporting logic. A live result still
+needs observations from the game.
 
 ## How a run works
 

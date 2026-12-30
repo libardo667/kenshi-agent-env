@@ -11,7 +11,7 @@
     "protocol_version": "1.21.0",
     "binary_provenance": {
       "built_dll": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll",
         "sha256": "91526b828e44035b0cb6de5a22b7cc5ad0c2e392b66a7b8adcbf9ae9403d8db8",
         "size_bytes": 424448
       },
@@ -21,7 +21,7 @@
         "size_bytes": 424448
       },
       "native_conformance_exe": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
         "sha256": "c57f19c8de54a083cdd9df950685d12df146e4b942fd3c0114e0dfd74c170e6f",
         "size_bytes": 292352,
         "result": "Native protocol fixtures and semantics passed."
@@ -127,7 +127,7 @@
       "source_path": "runs/dev-snapshots/20260809T201826.885768Z-resource-operators-capacity-one-pre-dispatch",
       "manifest_evidence": "Fresh paused 1.21 state had exact selected Ribs and Hand, a Small Iron Resource with operator_capacity 1, current_operator_ids empty and complete, output inventory empty and complete, and no active command. Both characters still had orders and activity for the prior capacity-three resource, proving those channels did not make either an operator of this capacity-one target.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -155,7 +155,7 @@
       "source_path": "runs/dev-snapshots/20260809T201958.012578Z-resource-operators-capacity-one-accepted",
       "manifest_evidence": "After the exact two-recipient request, the target still reported capacity 1 but current_operator_ids contained only Ribs. Both Ribs and Hand had the exact ordinary OPERATE_MACHINERY order for this target; only Ribs had matching current activity. The command was completed/resource_operator_accepted at engine sequence 803.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}
@@ -183,7 +183,7 @@
       "source_path": "runs/dev-snapshots/20260809T202021.384144Z-resource-operators-capacity-one-final",
       "manifest_evidence": "Loaded, paused, modal-free final state with active_command_id null. Two selected and two queued identities remained visible while the complete accepted set still contained only Ribs for capacity one.",
       "telemetry_projection": {
-        "source": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\telemetry.latest.json",
+        "source": "%LOCALAPPDATA%\\KenshiAgent\\telemetry.latest.json",
         "roster": [],
         "world_targets": [],
         "ui": {}

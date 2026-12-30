@@ -30,20 +30,20 @@
       "pre_dialogue_dll": {
         "size_bytes": 430080,
         "sha256": "aecc380c672eeeda9203227cbe483ac5313736e3d5a52d8d9e681b6075aa00c1",
-        "preserved_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\pre-dialogue\\KenshiAgentTelemetry.dll"
+        "preserved_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\pre-dialogue\\KenshiAgentTelemetry.dll"
       },
       "replacement_installed_dll": {
         "size_bytes": 435712,
         "sha256": "033cf6e489816644f5310eb38d90ffc4e625e4812f8ed41d79aac05d58e4dfdd",
-        "preserved_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\replacement\\KenshiAgentTelemetry.dll"
+        "preserved_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\replacement\\KenshiAgentTelemetry.dll"
       },
       "replacement_pdb": {
         "size_bytes": 11127808,
         "sha256": "9976a2e536e838ecc635ed2b29504b38fd9f686475530ab185c1c5ddaa2fd4d6",
-        "preserved_path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\replacement\\KenshiAgentTelemetry.pdb"
+        "preserved_path": "%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\replacement\\KenshiAgentTelemetry.pdb"
       },
       "native_conformance": {
-        "path": "C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
+        "path": "%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\NativeCommandProtocolTests.exe",
         "size_bytes": 317440,
         "sha256": "88e5535518c2633355dcea17d050f95313e4c6106664ee73c2a3172a149f1f37",
         "result": "Native protocol fixtures and semantics passed."
@@ -158,9 +158,9 @@
   ],
   "artifact_commands": {
     "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_native.ps1",
-    "install_current_build": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
-    "reinstall_preserved_replacement": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\replacement\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
-    "rollback_pre_dialogue": "Copy-Item -LiteralPath 'C:\\Users\\levib\\AppData\\Local\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\pre-dialogue\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
+    "install_current_build": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\build\\native\\bin\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
+    "reinstall_preserved_replacement": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\replacement\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force",
+    "rollback_pre_dialogue": "Copy-Item -LiteralPath '%LOCALAPPDATA%\\KenshiAgent\\backups\\native\\20260810-dialogue-affordances\\pre-dialogue\\KenshiAgentTelemetry.dll' -Destination 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi\\mods\\KenshiAgentTelemetry\\KenshiAgentTelemetry.dll' -Force"
   },
   "final_disposition": {
     "live_result": "Passed. Two exact current dialogue reply affordances were selected through Dialogue::replyClicked(int). The first produced a later complete option-list change; the second produced a later dialogue close, c.2,000 payment, and world-screen disposition.",
