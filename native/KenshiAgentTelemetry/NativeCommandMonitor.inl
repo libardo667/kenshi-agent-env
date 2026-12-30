@@ -827,15 +827,26 @@
                         member->isIndoors(), place->getHandle());
                     positions.push_back(position);
                 }
+                // Shops lock up at night, and somebody may still be on the way.
+                if (g_activeNativeCommand.placeOpenToWalkIn &&
+                    !IsPlaceOpenToWalkIn(place, walker))
+                {
+                    g_activeNativeCommand.placeOpenToWalkIn = false;
+                    Ogre::Vector3 doorstep = here;
+                    if (FindNearestDoorPoint(
+                            place, walker, here, false, doorstep, true))
+                    {
+                        g_activeNativeCommand.destinationX = doorstep.x;
+                        g_activeNativeCommand.destinationZ = doorstep.z;
+                        destinationX = doorstep.x;
+                        destinationZ = doorstep.z;
+                    }
+                }
                 std::vector<KenshiAgentTelemetry::NativeMovementPosition>
                     atDoor = positions;
+                // Either side of a locked door is at the door.
                 for (unsigned int index = 0; index < atDoor.size(); ++index)
-                {
-                    // Outside is where everybody belongs at a locked door.
-                    atDoor[index].sameSideOfWall =
-                        g_activeNativeCommand.placeOpenToWalkIn ||
-                        !positions[index].sameSideOfWall;
-                }
+                    atDoor[index].sameSideOfWall = true;
                 float stallX = here.x;
                 float stallZ = here.z;
                 const bool gathered = KenshiAgentTelemetry::

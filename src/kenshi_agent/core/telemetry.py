@@ -838,7 +838,7 @@ class Place(StrictModel):
     # Open to visitors by day. People may object to anybody walking into the rest.
     public: bool
     for_sale: bool
-    # Nobody can walk in: every door is locked or broken shut.
+    # The squad cannot walk in: every door is locked, and none of them is theirs.
     locked: bool
     squad_inside_ids: list[str] = Field(default_factory=list)
     distance: float = Field(ge=0.0)

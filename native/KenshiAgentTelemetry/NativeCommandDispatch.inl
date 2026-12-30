@@ -1987,8 +1987,9 @@
 
             // The order being tracked may be mining this same deposit. If it is
             // already letting go of the job, there is nothing left to take over.
-            // If not, whoever started the job still has to end it, and from here
-            // on that is this command.
+            // If not, and that order started the job, this command takes over
+            // ending it. A job left running by an order before that one stays
+            // whoever's it was: nothing is remembered that far back.
             const bool trackedMinesHere =
                 g_activeNativeCommand.active &&
                 g_activeNativeCommand.isResourceProduction &&
@@ -2255,9 +2256,14 @@
             destination.x = middle.x;
             destination.y = middle.y;
             destination.z = middle.z;
-            const bool openToWalkIn = IsPlaceOpenToWalkIn(place, origin);
+            const bool openToWalkIn = IsPlaceOpenToWalkIn(place, walker);
             FindNearestDoorPoint(
-                place, origin, openToWalkIn, destination, !openToWalkIn);
+                place,
+                walker,
+                origin,
+                openToWalkIn,
+                destination,
+                !openToWalkIn);
             player->newPlayerTaskSelectedCharacters(
                 MOVE_CUS_ORDERED,
                 hand(),
@@ -2375,7 +2381,8 @@
 
             const Ogre::Vector3 origin = walker->getPosition();
             Ogre::Vector3 destination = origin;
-            if (!FindNearestDoorPoint(building, origin, false, destination))
+            if (!FindNearestDoorPoint(
+                    building, walker, origin, false, destination))
             {
                 RejectNativeCommand(request, "no_usable_exit");
                 return;

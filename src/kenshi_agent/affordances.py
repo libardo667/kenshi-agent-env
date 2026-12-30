@@ -34,6 +34,7 @@ from .affordance_sources import (
     _inventory_source,
     _item_transfer_offers,
     _map_offers,
+    _map_source,
     _native_and_composite_offers,
     _native_composite_source,
     _nearby_source,
@@ -347,7 +348,7 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
         operation_kinds=frozenset({"travel_to_map_destination"}),
         denominator="Every currently known exact map destination.",
         completeness_boundary="Only destinations with authoritative current travel applicability.",
-        completeness=_complete_source,
+        completeness=_map_source,
         enumerate=_map_offers,
     ),
     AffordanceAdapter(

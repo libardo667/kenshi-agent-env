@@ -63,7 +63,7 @@ _MEANINGS: dict[str, str] = {
         "place of the one before. Read who is open now and give it to them."
     ),
     "place_door_reached": (
-        "Everybody is outside the door. Every way in is locked, so nobody went in."
+        "Everybody is at the door. Every way in is locked, so nobody could go in."
     ),
     "survey_still_running": (
         "A survey of the ground is still under way and has to finish first, which "

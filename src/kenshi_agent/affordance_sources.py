@@ -1739,18 +1739,18 @@ def _character_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         )
 
 
+MAP_CAPABILITIES = frozenset(
+    {"control.travel_to_map_destination", "world.known_map_destinations"}
+)
+PLACE_CAPABILITIES = frozenset({"control.go_to_place", "world.places"})
+
+
 def _map_offers(observation: Observation) -> Iterable[AffordanceOffer]:
     telemetry = observation.telemetry
     if telemetry is None:
         return
     capabilities = set(telemetry.capabilities)
-    if (
-        not {
-            "control.travel_to_map_destination",
-            "world.known_map_destinations",
-        }
-        <= capabilities
-    ):
+    if not MAP_CAPABILITIES <= capabilities:
         return
     selected = telemetry.selected_characters()
     if not selected or _immobile_selected_members(telemetry):
@@ -1790,7 +1790,7 @@ def _place_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         return
     telemetry = observation.telemetry
     assert telemetry is not None
-    if not {"control.go_to_place", "world.places"} <= set(telemetry.capabilities):
+    if not PLACE_CAPABILITIES <= set(telemetry.capabilities):
         return
     selected_count = len(telemetry.selected_characters())
     who = "" if selected_count == 1 else f" with all {selected_count} selected"
@@ -2022,9 +2022,30 @@ def _complete_source(observation: Observation) -> _SourceCompleteness:
     return _SourceCompleteness(AffordanceSourceCompletenessStatus.COMPLETE)
 
 
-def _place_source(observation: Observation) -> _SourceCompleteness:
+def _reported_source(
+    observation: Observation, capabilities: frozenset[str]
+) -> _SourceCompleteness:
+    """A mod that never reports something has not said there is none of it."""
+
     telemetry = observation.telemetry
-    if telemetry is not None and not telemetry.places_complete:
+    if telemetry is None or not capabilities <= set(telemetry.capabilities):
+        return _SourceCompleteness(
+            AffordanceSourceCompletenessStatus.UNKNOWN,
+            frozenset({AffordanceWithheldCategory.SOURCE_UNKNOWN}),
+        )
+    return _complete_source(observation)
+
+
+def _map_source(observation: Observation) -> _SourceCompleteness:
+    return _reported_source(observation, MAP_CAPABILITIES)
+
+
+def _place_source(observation: Observation) -> _SourceCompleteness:
+    reported = _reported_source(observation, PLACE_CAPABILITIES)
+    if reported.status is not AffordanceSourceCompletenessStatus.COMPLETE:
+        return reported
+    assert observation.telemetry is not None
+    if not observation.telemetry.places_complete:
         return _truncated_source()
     return _complete_source(observation)
 

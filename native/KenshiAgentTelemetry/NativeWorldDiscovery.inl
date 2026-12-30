@@ -1752,7 +1752,7 @@
             selected->getPosition(),
             WORLD_CONTEXT_TARGET_RADIUS,
             BUILDING,
-            MAX_OUTER_WORLD_CONTEXT_BUILDINGS,
+            MAX_SCANNED_BUILDINGS,
             selected);
         for (lektor<RootObject*>::iterator it = outerBuildings.begin();
              it != outerBuildings.end();
@@ -2167,10 +2167,22 @@
         return false;
     }
 
+    // A door that was broken open lets everybody through, whatever its lock
+    // says: DoorStuff::isDisabled only returns that it is broken. People open
+    // the locked doors of their own faction themselves.
+    bool DoorIsShutTo(DoorStuff* door, Character* visitor)
+    {
+        if (door->isBroken() || !door->isLocked())
+            return false;
+        Faction* owner = door->getFaction();
+        return owner == NULL || owner != visitor->getFaction();
+    }
+
     // The point just outside or just inside the nearest door of a building that
-    // somebody can walk through.
+    // the visitor can walk through.
     bool FindNearestDoorPoint(
         Building* building,
+        Character* visitor,
         const Ogre::Vector3& origin,
         bool inside,
         Ogre::Vector3& point,
@@ -2188,8 +2200,7 @@
             DoorStuff* door = doorBuilding->getDoor();
             if (door == NULL ||
                 !door->isValid() ||
-                (!evenLocked &&
-                 (door->isDisabled() || door->isLocked())))
+                (!evenLocked && DoorIsShutTo(door, visitor)))
             {
                 continue;
             }
@@ -2214,12 +2225,13 @@
         return found;
     }
 
-    // Whether anybody can walk in. Some buildings have no door at all.
-    bool IsPlaceOpenToWalkIn(Building* place, const Ogre::Vector3& origin)
+    // Whether the visitor can walk in. Some buildings have no door at all.
+    bool IsPlaceOpenToWalkIn(Building* place, Character* visitor)
     {
+        const Ogre::Vector3 origin = visitor->getPosition();
         Ogre::Vector3 doorway = origin;
         return place->doors.size() == 0 ||
-               FindNearestDoorPoint(place, origin, true, doorway);
+               FindNearestDoorPoint(place, visitor, origin, true, doorway);
     }
 
     // What Kenshi itself calls a building's purpose. A building without one is
@@ -2327,7 +2339,7 @@
 
     void AppendPlaces(
         std::ostringstream& json,
-        RootObject* selected,
+        Character* selected,
         const lektor<Character*>* squad,
         bool& complete)
     {
@@ -2372,8 +2384,7 @@
             json << "\"public\":" << JsonBool(place->isPublic()) << ",";
             json << "\"for_sale\":" << JsonBool(place->isForSale()) << ",";
             json << "\"locked\":"
-                 << JsonBool(!IsPlaceOpenToWalkIn(
-                        place, selected->getPosition()))
+                 << JsonBool(!IsPlaceOpenToWalkIn(place, selected))
                  << ",";
             json << "\"squad_inside_ids\":[";
             bool firstInside = true;
@@ -2500,7 +2511,7 @@
             Building* building = target->isIndoors().getBuilding();
             const Ogre::Vector3 origin = member->getPosition();
             Ogre::Vector3 doorway = origin;
-            if (!FindNearestDoorPoint(building, origin, true, doorway))
+            if (!FindNearestDoorPoint(building, member, origin, true, doorway))
                 return;
             member->addOrder(
                 building, MOVE_CUS_ORDERED, NULL, false, true, doorway);

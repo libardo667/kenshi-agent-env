@@ -165,6 +165,41 @@ def test_a_search_that_stopped_early_is_not_called_complete() -> None:
     assert status() is AffordanceSourceCompletenessStatus.TRUNCATED
 
 
+@pytest.mark.parametrize(
+    ("source_name", "missing"),
+    [
+        ("places", "world.places"),
+        ("places", "control.go_to_place"),
+        ("map", "world.known_map_destinations"),
+        ("map", "control.travel_to_map_destination"),
+    ],
+)
+def test_a_mod_that_reports_nothing_is_not_an_empty_world(
+    source_name: str, missing: str
+) -> None:
+    observation = _town([])
+    assert observation.telemetry is not None
+    needed = [
+        *PLACE_CAPABILITIES,
+        "control.travel_to_map_destination",
+        "world.known_map_destinations",
+    ]
+
+    def status(capabilities: list[str]) -> AffordanceSourceCompletenessStatus:
+        assert observation.telemetry is not None
+        observation.telemetry.capabilities = capabilities
+        evidence = enumerate_affordance_set(observation).as_evidence(context_id="pc-1")
+        return next(
+            source.status
+            for source in evidence.source_completeness
+            if source.source_adapter == source_name
+        )
+
+    assert status(needed) is AffordanceSourceCompletenessStatus.COMPLETE
+    without = [name for name in needed if name != missing]
+    assert status(without) is AffordanceSourceCompletenessStatus.UNKNOWN
+
+
 def test_the_planner_and_the_adviser_both_see_every_place() -> None:
     places = [
         _place("bar", name="Bar", use="bar", keeper="Carp"),

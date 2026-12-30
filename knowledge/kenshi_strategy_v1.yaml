@@ -107,6 +107,13 @@ sources:
     source_type: community wiki reference
     accessed_on: 2026-08-02
 
+  - source_id: fandom_shek_bar
+    title: Shek Bar
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Shek_Bar
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
   - source_id: fandom_generic_recruits
     title: Generic Recruits
     creator: Kenshi Wiki contributors
@@ -302,7 +309,7 @@ facts:
     claim: Many shops restock about once a day and are closed at night, while bars are often open all night.
     source_ids:
       - fandom_general_shop
-      - fandom_bars
+      - fandom_shek_bar
     tags: [economy, general]
     confidence: medium
 

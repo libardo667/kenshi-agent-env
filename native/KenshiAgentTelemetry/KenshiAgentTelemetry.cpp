@@ -167,11 +167,14 @@ namespace
     const float NEAR_WORLD_CONTEXT_TARGET_RADIUS = 400.0f;
     const float WORLD_CONTEXT_TARGET_RADIUS = 2000.0f;
     const int MAX_NEAR_WORLD_CONTEXT_BUILDINGS = 128;
-    // A town has well over a thousand buildings once its furniture is counted,
-    // and an ore deposit is a building too. At 256 the deposits outside town
-    // were missing for as long as somebody stood in it.
+    const int MAX_OUTER_WORLD_CONTEXT_BUILDINGS = 256;
+    // For the searches that want every building of some kind around here. A
+    // town has well over a thousand once its furniture is counted, and an ore
+    // deposit is a building too: at 256 the deposits outside town were missing
+    // for as long as somebody stood in it. The lookups that go through every
+    // object category keep the smaller limit, or one miss would repeat a search
+    // this size a hundred times.
     const int MAX_SCANNED_BUILDINGS = 8192;
-    const int MAX_OUTER_WORLD_CONTEXT_BUILDINGS = MAX_SCANNED_BUILDINGS;
     const float PLACE_SCAN_RADIUS = 3000.0f;
     const unsigned int MAX_WORLD_CONTEXT_TARGETS = 128;
     // Nearest targets asked what they afford, per snapshot. The frontier
@@ -1265,7 +1268,7 @@ namespace
                 selectedPosition,
                 WORLD_CONTEXT_TARGET_RADIUS,
                 BUILDING,
-                MAX_OUTER_WORLD_CONTEXT_BUILDINGS,
+                MAX_SCANNED_BUILDINGS,
                 selected);
             worldTargetScanAtCapacity =
                 IsWorldTargetScanAtCapacity(
@@ -1275,7 +1278,7 @@ namespace
                 IsWorldTargetScanAtCapacity(
                     static_cast<unsigned int>(outerBuildings.size()),
                     static_cast<unsigned int>(
-                        MAX_OUTER_WORLD_CONTEXT_BUILDINGS));
+                        MAX_SCANNED_BUILDINGS));
             std::vector<NaturalResourceTargetSnapshot> candidates;
             std::map<std::string, RootObject*> candidateObjects;
             AppendNaturalResourceCandidates(
