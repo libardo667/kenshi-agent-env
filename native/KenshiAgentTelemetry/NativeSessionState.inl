@@ -64,6 +64,9 @@
         // outside-door point. Kenshi can retain its indoor handle across a
         // visually complete doorway traversal.
         bool isBuildingExit;
+        // Going into a building, or up to its door when nobody can walk in.
+        bool isPlaceVisit;
+        bool placeOpenToWalkIn;
         bool isContextAction;
         // A trade window is asked for, not opened on the spot: `showTradeWindow`
         // records the request and the GUI pairs the windows on a later update.
@@ -229,6 +232,8 @@
         g_activeNativeCommand.isSquadRegroup = false;
         g_activeNativeCommand.mapInteriorOrderIssued = false;
         g_activeNativeCommand.isBuildingExit = false;
+        g_activeNativeCommand.isPlaceVisit = false;
+        g_activeNativeCommand.placeOpenToWalkIn = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;
         g_activeNativeCommand.tradeWindowStartedTick = 0;
@@ -746,6 +751,8 @@
         g_activeNativeCommand.isSquadRegroup = false;
         g_activeNativeCommand.mapInteriorOrderIssued = false;
         g_activeNativeCommand.isBuildingExit = false;
+        g_activeNativeCommand.isPlaceVisit = false;
+        g_activeNativeCommand.placeOpenToWalkIn = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;
         g_activeNativeCommand.tradeWindowStartedTick = 0;

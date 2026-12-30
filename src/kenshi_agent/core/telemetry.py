@@ -820,6 +820,37 @@ class KnownMapDestination(StrictModel):
     has_gates: bool | None = None
 
 
+class Place(StrictModel):
+    """One building nearby that has an inside.
+
+    What it is for and who runs it, as Kenshi records it. What a shop has in
+    stock is left out: a player learns that by going in.
+    """
+
+    id: str = Field(min_length=1, max_length=200)
+    name: str = Field(max_length=200)
+    # Kenshi's own purpose for the building; null when it was given none.
+    use: str | None = Field(default=None, max_length=80)
+    # Kenshi's name for the group that lives or trades there.
+    residents: str | None = Field(default=None, max_length=200)
+    keeper: str | None = Field(default=None, max_length=200)
+    faction: str | None = Field(default=None, max_length=200)
+    # Open to visitors by day. People may object to anybody walking into the rest.
+    public: bool
+    for_sale: bool
+    # Nobody can walk in: every door is locked or broken shut.
+    locked: bool
+    squad_inside_ids: list[str] = Field(default_factory=list)
+    distance: float = Field(ge=0.0)
+
+    def label(self) -> str:
+        """What a player would call it, without where it is."""
+
+        kind = (self.use or "building").replace("_", " ")
+        named = f"{kind} {self.name!r}" if self.name else kind
+        return f"{named}, run by {self.keeper}" if self.keeper else named
+
+
 # This is intentionally a planner-policy radius, not a duplicate of the native
 # walk-arrival tolerance. A settlement marker already within local-interaction
 # range is still observed, but ordering another map-scale journey to it cannot
@@ -1402,6 +1433,7 @@ NATIVE_COMMANDS_NAMING_A_TARGET: frozenset[str] = frozenset(
         "clear_character_jobs",
         "regroup_with_squad_member",
         "travel_to_map_destination",
+        "go_to_place",
         "perform_context_action",
         # Names the exact person the order is issued against.
         "perform_character_order",
@@ -1541,6 +1573,7 @@ NativeWireCommand = Literal[
     "regroup_with_squad_member",
     "move_in_direction",
     "travel_to_map_destination",
+    "go_to_place",
     "exit_current_building",
     "perform_context_action",
     "perform_character_order",
@@ -1843,6 +1876,10 @@ class TelemetrySnapshot(StrictModel):
     # last survey found.
     prospect_survey: ProspectSurvey | None = None
     known_map_destinations: list[KnownMapDestination] = Field(default_factory=list)
+    # Every building with an inside within 3,000 units, nearest first.
+    places: list[Place] = Field(default_factory=list)
+    # False when the mod's search for buildings stopped early.
+    places_complete: bool = True
     warnings: list[str] = Field(default_factory=list)
 
     def orderable_objects(self) -> list[DiscoveredObject]:

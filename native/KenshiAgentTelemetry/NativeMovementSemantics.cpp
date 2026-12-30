@@ -300,6 +300,24 @@ namespace KenshiAgentTelemetry
                (!destinationHasGates || insideTownWalls);
     }
 
+    NativePlaceVisit EvaluateNativePlaceVisit(
+        bool openToWalkIn,
+        const std::vector<NativeMovementPosition>& positions,
+        bool gatheredAtDestination)
+    {
+        bool everybodyInside = !positions.empty();
+        for (unsigned int index = 0; index < positions.size(); ++index)
+        {
+            if (!positions[index].sameSideOfWall)
+                everybodyInside = false;
+        }
+        if (everybodyInside)
+            return PLACE_VISIT_ENTERED;
+        return !openToWalkIn && gatheredAtDestination
+            ? PLACE_VISIT_AT_DOOR
+            : PLACE_VISIT_CONTINUE;
+    }
+
     NativeMapTravelDecision EvaluateNativeMapTravel(
         bool currentTownIdentityMatches,
         bool destinationHasGates,

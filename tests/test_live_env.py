@@ -55,6 +55,7 @@ from kenshi_agent.core.telemetry import (
     NativeControlState,
     NearbyEntity,
     NormalizedPointerBounds,
+    Place,
     PlatoonState,
     TelemetrySnapshot,
     UIState,
@@ -733,6 +734,7 @@ class NativePulseTelemetry(PulseTelemetry):
         self.indoors = False
         self.first_aid_target_enabled = False
         self.known_map_destinations: list[KnownMapDestination] = []
+        self.places: list[Place] = []
         self.selected_character_id = "entity-selected"
         self.selected_character_ids = ["entity-selected"]
         self.platoons: list[PlatoonState] = []
@@ -864,6 +866,7 @@ class NativePulseTelemetry(PulseTelemetry):
                     ),
                 ],
                 known_map_destinations=self.known_map_destinations,
+                places=self.places,
             ),
             age_seconds=0.0,
             stale=False,

@@ -1316,6 +1316,7 @@
             "regroup_with_squad_member",
             "move_in_direction",
             "travel_to_map_destination",
+            "go_to_place",
             "exit_current_building",
             "perform_context_action",
             "perform_character_order",
@@ -1883,6 +1884,109 @@
         "asks_payment"
       ],
       "title": "OpenInventory",
+      "type": "object"
+    },
+    "Place": {
+      "additionalProperties": false,
+      "description": "One building nearby that has an inside.\n\nWhat it is for and who runs it, as Kenshi records it. What a shop has in\nstock is left out: a player learns that by going in.",
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        },
+        "use": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Use"
+        },
+        "residents": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Residents"
+        },
+        "keeper": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keeper"
+        },
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Faction"
+        },
+        "public": {
+          "title": "Public",
+          "type": "boolean"
+        },
+        "for_sale": {
+          "title": "For Sale",
+          "type": "boolean"
+        },
+        "locked": {
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "squad_inside_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Squad Inside Ids",
+          "type": "array"
+        },
+        "distance": {
+          "minimum": 0.0,
+          "title": "Distance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "public",
+        "for_sale",
+        "locked",
+        "distance"
+      ],
+      "title": "Place",
       "type": "object"
     },
     "PlatoonState": {
@@ -3043,6 +3147,18 @@
       },
       "title": "Known Map Destinations",
       "type": "array"
+    },
+    "places": {
+      "items": {
+        "$ref": "#/$defs/Place"
+      },
+      "title": "Places",
+      "type": "array"
+    },
+    "places_complete": {
+      "default": true,
+      "title": "Places Complete",
+      "type": "boolean"
     },
     "warnings": {
       "items": {

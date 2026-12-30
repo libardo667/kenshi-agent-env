@@ -226,6 +226,7 @@ namespace KenshiAgentTelemetry
                command == "clear_character_jobs" ||
                command == "regroup_with_squad_member" ||
                command == "travel_to_map_destination" ||
+               command == "go_to_place" ||
                command == "perform_context_action" ||
                // One order, on one nearby person, named by Kenshi's own task
                // vocabulary. Deliberately not a verb per gameplay action: the

@@ -59,6 +59,16 @@ def test_python_accepts_exact_known_map_destination_request_fixture() -> None:
     assert request.distance_units == 0.0
 
 
+def test_python_accepts_go_to_place_request_fixture() -> None:
+    request = NativeCommandRequest.model_validate_json(
+        (FIXTURES / "valid_go_to_place_request.json").read_bytes()
+    )
+
+    assert request.command == "go_to_place"
+    assert request.selected_character_ids == ["entity-selected", "entity-companion"]
+    assert request.target_id == "entity-bar"
+
+
 def test_python_accepts_exact_squad_selection_request_fixture() -> None:
     request = NativeCommandRequest.model_validate_json(
         (FIXTURES / "valid_squad_selection_request.json").read_bytes()

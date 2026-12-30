@@ -21,6 +21,7 @@ from .core.operation import (
     ConfirmCharacterEditorAction,
     ConsultAdvisorAction,
     ExitCurrentBuildingAction,
+    GoToPlaceAction,
     MoveInDirectionAction,
     MoveToCharacterAction,
     NoopAction,
@@ -55,6 +56,7 @@ from .core.telemetry import (
     DiscoveredObject,
     Disposition,
     NearbyEntity,
+    Place,
     TelemetrySnapshot,
     WorldTarget,
     dialogue_targets,
@@ -1946,6 +1948,73 @@ def map_travel_is_currently_authorable(observation: Observation) -> bool:
             )
             for destination in telemetry.known_map_destinations
         )
+    )
+
+
+def places_to_go(telemetry: TelemetrySnapshot) -> list[Place]:
+    """Every place that somebody in the current selection is not already in."""
+
+    selected = set(telemetry.selected_character_ids)
+    return [
+        place for place in telemetry.places if selected - set(place.squad_inside_ids)
+    ]
+
+
+def bind_go_to_place(
+    action: Action,
+    observation: Observation,
+) -> BoundNamedTarget | BindingFailure:
+    """Bind the current selection to one exact building that has an inside."""
+
+    if not isinstance(action, GoToPlaceAction):
+        return _unbound("Action is not a go_to_place action.")
+    telemetry = observation.telemetry
+    if telemetry is None:
+        return _unbound("No telemetry is available to bind going to a place.")
+    if observation.telemetry_stale:
+        return _unbound("Telemetry is stale, so going to a place cannot be bound.")
+    if telemetry.game.loaded is not True:
+        return _unbound("The game is not loaded, so no order can be given.")
+    if failure := _world_interface_error(observation):
+        return _unbound(failure)
+    selected = telemetry.selected_characters()
+    if not selected:
+        return _unbound("No squad members are selected to receive the order.")
+    if incapacitated := _incapacitated_selected_members(telemetry):
+        names = ", ".join(repr(member.name) for member in incapacitated)
+        return _unbound(
+            f"Selected squad member(s) {names} are unconscious or dead and "
+            "cannot walk or crawl; deselect them first."
+        )
+    matches = [place for place in telemetry.places if place.id == action.place_id]
+    if len(matches) != 1:
+        return _unbound(
+            f"Place {action.place_id!r} matches {len(matches)} buildings nearby, "
+            "and exactly one is needed."
+        )
+    place = matches[0]
+    if place not in places_to_go(telemetry):
+        return _unbound(f"Everybody selected is already inside the {place.label()}.")
+    return BoundNamedTarget(
+        reason=(
+            f"Bound {len(selected)} selected squad member(s) to walking into the "
+            f"{place.label()} ({place.id})."
+        ),
+        target_id=place.id,
+        resolved_label=place.label(),
+        source_revision=observation.world_revision,
+    )
+
+
+def go_to_place_is_currently_authorable(observation: Observation) -> bool:
+    telemetry = observation.telemetry
+    return bool(
+        telemetry is not None
+        and not observation.telemetry_stale
+        and telemetry.game.loaded is True
+        and telemetry.selected_characters()
+        and not _incapacitated_selected_members(telemetry)
+        and places_to_go(telemetry)
     )
 
 

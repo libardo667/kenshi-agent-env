@@ -167,6 +167,8 @@ def describe_action(action: Action) -> str:
         )
     if kind == "travel_to_map_destination":
         return "Traveling to the selected map destination."
+    if kind == "go_to_place":
+        return "Walking over to that building."
     if kind == "exit_current_building":
         return "Leaving the building."
     if kind == "move_to_character":
@@ -185,6 +187,8 @@ def describe_receipt(receipt: ActionReceipt) -> str:
     if acknowledgement is not None:
         native_results = {
             "map_destination_reached": "I reached the map destination.",
+            "place_entered": "I went inside.",
+            "place_door_reached": "I am at the door, and it is locked.",
             "walk_destination_reached": "I reached the walking destination.",
             "dialogue_started": "The conversation has started.",
             "context_task_started": "The task has started.",

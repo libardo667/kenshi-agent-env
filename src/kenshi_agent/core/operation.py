@@ -501,6 +501,18 @@ class TravelToMapDestinationAction(StrictModel):
     destination_id: str = Field(min_length=1, max_length=200)
 
 
+class GoToPlaceAction(StrictModel):
+    """Walk into one exact building nearby, or up to its door if it is locked.
+
+    Native code finds the building again by its identity, picks the door and
+    decides when everybody selected is inside. The planner supplies no door,
+    coordinates or bearing.
+    """
+
+    kind: Literal["go_to_place"] = "go_to_place"
+    place_id: str = Field(min_length=1, max_length=200)
+
+
 class ExitCurrentBuildingAction(StrictModel):
     """Leave the selected character's current building through a native door.
 
@@ -879,6 +891,7 @@ CompositeRuntimeOperation: TypeAlias = (
     | MoveToCharacterAction
     | MoveInDirectionAction
     | TravelToMapDestinationAction
+    | GoToPlaceAction
     | ExitCurrentBuildingAction
 )
 """Executor-owned options that require continuous plan supervision."""
@@ -923,6 +936,7 @@ SEMANTIC_ACTION_KINDS: frozenset[str] = frozenset(
         "move_to_character",
         "move_in_direction",
         "travel_to_map_destination",
+        "go_to_place",
         "exit_current_building",
         "survey_local_resources",
         "shift_into_body",

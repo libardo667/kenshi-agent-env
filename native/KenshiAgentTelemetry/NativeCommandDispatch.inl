@@ -108,6 +108,7 @@
         const bool isDirection = request.command == "move_in_direction";
         const bool isMapTravel =
             request.command == "travel_to_map_destination";
+        const bool isPlaceVisit = request.command == "go_to_place";
         const bool isBuildingExit =
             request.command == "exit_current_building";
         const bool isContextAction =
@@ -139,7 +140,7 @@
         const bool isPause = request.command == "pause";
         const bool isSetSpeed = request.command == "set_speed";
         if (isCloseActiveInterface || isConfirmCharacterEditor || isActivateUIControl || isDialogueOption || isPause || isSetSpeed || isBodyShift || isBodyShiftProbe || isApproach || isMove || isSquadSelection || isAddSquadSelection || isRemoveSquadSelection || isSelectPlatoon || isAssignPlatoon || isSplitPlatoon || isClearCharacterJobs || isSquadRegroup ||
-            isDirection || isMapTravel || isBuildingExit || isContextAction ||
+            isDirection || isMapTravel || isPlaceVisit || isBuildingExit || isContextAction ||
             isCharacterOrder || isObjectOrder ||
             isResourceProduction || isResourceSurvey ||
             isTransfer || isTradeWindow)
@@ -156,6 +157,7 @@
             !isSquadRegroup &&
             !isDirection &&
             !isMapTravel &&
+            !isPlaceVisit &&
             !isBuildingExit &&
             !isContextAction &&
             !isCharacterOrder &&
@@ -2206,6 +2208,82 @@
             g_activeNativeCommand.destinationZ = destination.z;
             g_lastNativeCommandResult = "issued";
             g_lastNativeCommandTarget = target->getKnownName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isPlaceVisit)
+        {
+            Character* walker = selectedHandle.getCharacter();
+            if (walker == NULL || !walker->isValid())
+            {
+                RejectNativeCommand(request, "selection_mismatch");
+                return;
+            }
+            Building* place = FindExactPlace(walker, request.targetId);
+            if (place == NULL)
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            bool everybodyInside = true;
+            for (unsigned int index = 0;
+                 index < selectedHandles.size();
+                 ++index)
+            {
+                Character* member = selectedHandles[index].getCharacter();
+                if (member == NULL || !member->isValid())
+                {
+                    RejectNativeCommand(request, "selection_mismatch");
+                    return;
+                }
+                if (!SameHandleIdentity(
+                        member->isIndoors(), place->getHandle()))
+                {
+                    everybodyInside = false;
+                }
+            }
+            if (everybodyInside)
+            {
+                RejectNativeCommand(request, "target_already_reached");
+                return;
+            }
+
+            const Ogre::Vector3 origin = walker->getPosition();
+            const Ogre::Vector3 middle = place->getPosition();
+            Ogre::Vector3 destination = origin;
+            destination.x = middle.x;
+            destination.y = middle.y;
+            destination.z = middle.z;
+            const bool openToWalkIn = IsPlaceOpenToWalkIn(place, origin);
+            FindNearestDoorPoint(
+                place, origin, openToWalkIn, destination, !openToWalkIn);
+            player->newPlayerTaskSelectedCharacters(
+                MOVE_CUS_ORDERED,
+                hand(),
+                openToWalkIn ? place : NULL,
+                destination,
+                false);
+            AddNativeAcknowledgement(request, "accepted", "issued", true, false);
+            BeginActiveNativeCommand(request);
+            g_activeNativeCommand.targetId = request.targetId;
+            g_activeNativeCommand.selectedCharacterId = selectedId;
+            g_activeNativeCommand.selectedCharacterIds =
+                request.selectedCharacterIds;
+            g_activeNativeCommand.targetHandle = place->getHandle();
+            g_activeNativeCommand.selectedHandle = selectedHandle;
+            g_activeNativeCommand.isWalk = true;
+            g_activeNativeCommand.hasFixedDestination = true;
+            g_activeNativeCommand.isPlaceVisit = true;
+            g_activeNativeCommand.placeOpenToWalkIn = openToWalkIn;
+            g_activeNativeCommand.targetKind = NATIVE_TARGET_NONE;
+            g_activeNativeCommand.expectedTask = NULL_TASK;
+            g_activeNativeCommand.originX = origin.x;
+            g_activeNativeCommand.originZ = origin.z;
+            g_activeNativeCommand.destinationX = destination.x;
+            g_activeNativeCommand.destinationZ = destination.z;
+            g_lastNativeCommandResult = "issued";
+            g_lastNativeCommandTarget = place->getName();
             g_lastNativeCommandTargetId = request.targetId;
             return;
         }

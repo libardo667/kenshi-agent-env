@@ -46,7 +46,11 @@ from .core.telemetry import (
     inventory_owner_is_within_trade_authoring_distance,
     map_destination_travel_available,
 )
-from .operation_binders import is_non_character_discovered_object
+from .operation_binders import (
+    go_to_place_is_currently_authorable,
+    is_non_character_discovered_object,
+    places_to_go,
+)
 from .operation_definitions import (
     NATIVE_CHARACTER_ORDER_CAPABILITY,
     NATIVE_CLEAR_CHARACTER_JOBS_CAPABILITY,
@@ -1781,6 +1785,37 @@ def _map_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         )
 
 
+def _place_offers(observation: Observation) -> Iterable[AffordanceOffer]:
+    if not go_to_place_is_currently_authorable(observation):
+        return
+    telemetry = observation.telemetry
+    assert telemetry is not None
+    if not {"control.go_to_place", "world.places"} <= set(telemetry.capabilities):
+        return
+    selected_count = len(telemetry.selected_characters())
+    who = "" if selected_count == 1 else f" with all {selected_count} selected"
+    for place in places_to_go(telemetry):
+        yield _offer(
+            observation,
+            source=AffordanceSource.PLACE,
+            semantic="go_to_locked_door" if place.locked else "go_inside",
+            description=(
+                f"Walk up to the {place.label()}{who}; it is locked. "
+                f"{place.distance:.0f} units away."
+                if place.locked
+                else f"Go into the {place.label()}{who}. "
+                f"{place.distance:.0f} units away."
+            ),
+            operation_kind="go_to_place",
+            target=AffordanceTarget(
+                target_id=place.id,
+                label=place.label(),
+                kind="place",
+            ),
+            arguments={"place_id": place.id},
+        )
+
+
 def _native_and_composite_offers(
     observation: Observation,
 ) -> Iterable[AffordanceOffer]:
@@ -1985,6 +2020,13 @@ class _SourceCompleteness:
 def _complete_source(observation: Observation) -> _SourceCompleteness:
     del observation
     return _SourceCompleteness(AffordanceSourceCompletenessStatus.COMPLETE)
+
+
+def _place_source(observation: Observation) -> _SourceCompleteness:
+    telemetry = observation.telemetry
+    if telemetry is not None and not telemetry.places_complete:
+        return _truncated_source()
+    return _complete_source(observation)
 
 
 def _truncated_source(*, unprobed: bool = False) -> _SourceCompleteness:

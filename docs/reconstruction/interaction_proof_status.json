@@ -519,6 +519,12 @@
       "note": "Named bundles live-prove inventory-model movement for equipped-body loot, resource-output collection, and one exact vendor sale with conserved c.195 value. That does not generalize to every shop rule. Binding still proves both inventories open, the section present, and the named item still in its slot, since position alone is not identity."
     },
     {
+      "operation_kind": "go_to_place",
+      "proof_status": "unproven",
+      "evidence": [],
+      "note": "Compiled and covered by portable tests; no live run has used it yet. Locked buildings and groups split between buildings are the cases to watch for."
+    },
+    {
       "operation_kind": "travel_to_map_destination",
       "proof_status": "live_proven",
       "artifact_refs": [

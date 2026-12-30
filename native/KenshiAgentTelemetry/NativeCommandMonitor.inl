@@ -788,6 +788,92 @@
                 }
                 return;
             }
+            if (g_activeNativeCommand.isPlaceVisit)
+            {
+                Building* place =
+                    g_activeNativeCommand.targetHandle.getBuilding();
+                if (place == NULL ||
+                    !place->isValid() ||
+                    StableEntityId(place->getHandle()) !=
+                        g_activeNativeCommand.targetId)
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled",
+                        "target_lifetime_changed");
+                    return;
+                }
+                std::vector<KenshiAgentTelemetry::NativeMovementPosition>
+                    positions;
+                for (unsigned int index = 0;
+                     index < selectedHandles.size();
+                     ++index)
+                {
+                    Character* member =
+                        selectedHandles[index].getCharacter();
+                    if (member == NULL || !member->isValid())
+                    {
+                        FinishActiveNativeCommand(
+                            "cancelled",
+                            "selection_mismatch");
+                        return;
+                    }
+                    const Ogre::Vector3 memberPosition =
+                        member->getPosition();
+                    KenshiAgentTelemetry::NativeMovementPosition position;
+                    position.x = memberPosition.x;
+                    position.z = memberPosition.z;
+                    position.walking = IsStillWalking(member);
+                    position.sameSideOfWall = SameHandleIdentity(
+                        member->isIndoors(), place->getHandle());
+                    positions.push_back(position);
+                }
+                std::vector<KenshiAgentTelemetry::NativeMovementPosition>
+                    atDoor = positions;
+                for (unsigned int index = 0; index < atDoor.size(); ++index)
+                {
+                    // Outside is where everybody belongs at a locked door.
+                    atDoor[index].sameSideOfWall =
+                        g_activeNativeCommand.placeOpenToWalkIn ||
+                        !positions[index].sameSideOfWall;
+                }
+                float stallX = here.x;
+                float stallZ = here.z;
+                const bool gathered = KenshiAgentTelemetry::
+                    ObserveNativeGroupArrival(
+                        g_activeNativeCommand.stallWindow,
+                        atDoor,
+                        destinationX,
+                        destinationZ,
+                        KenshiAgentTelemetry::WALK_TO_PERSON_REACH,
+                        GetTickCount(),
+                        stallX,
+                        stallZ);
+                const KenshiAgentTelemetry::NativePlaceVisit visit =
+                    KenshiAgentTelemetry::EvaluateNativePlaceVisit(
+                        g_activeNativeCommand.placeOpenToWalkIn,
+                        positions,
+                        gathered);
+                if (visit != KenshiAgentTelemetry::PLACE_VISIT_CONTINUE)
+                {
+                    FinishActiveNativeCommand(
+                        "completed",
+                        visit == KenshiAgentTelemetry::PLACE_VISIT_ENTERED
+                            ? "place_entered"
+                            : "place_door_reached");
+                    return;
+                }
+                if (KenshiAgentTelemetry::ObserveNativeMovementStall(
+                        g_activeNativeCommand.stallWindow,
+                        false,
+                        stallX,
+                        stallZ,
+                        GetTickCount()))
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled", "movement_stalled");
+                }
+                return;
+            }
             bool buildingExitIndoors = false;
             if (g_activeNativeCommand.isBuildingExit)
             {

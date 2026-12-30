@@ -28,6 +28,7 @@ _TELEMETRY_COLLECTION_PATHS = (
     "telemetry.nearby_entities",
     "telemetry.world_targets",
     "telemetry.known_map_destinations",
+    "telemetry.places",
     "telemetry.warnings",
 )
 _COLLECTION_PATHS = _ROOT_COLLECTION_PATHS + _TELEMETRY_COLLECTION_PATHS
@@ -303,6 +304,8 @@ def budget_observation_payload(
                     entity,
                 )
             )
+        for place in telemetry["places"]:
+            attempt(_append_mutator("telemetry.places", place))
         retained_world_target_ids = {
             target["id"] for target in retained["telemetry"]["world_targets"]
         }
@@ -449,6 +452,7 @@ def irreducible_payload(
                 key=_entity_sort_key,
             ),
             "known_map_destinations": [],
+            "places": [],
             "warnings": [],
         }
     )
@@ -475,6 +479,7 @@ def _current_memory_target_ids(original: JsonObject) -> set[str]:
         "nearby_entities",
         "world_targets",
         "known_map_destinations",
+        "places",
     ):
         collection = telemetry.get(collection_name)
         if not isinstance(collection, list):

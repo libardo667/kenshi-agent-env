@@ -1616,6 +1616,57 @@ namespace
         return 0;
     }
 
+    // Every party of up to three, each inside or outside and gathered or not.
+    int TestNativePlaceVisit()
+    {
+        using KenshiAgentTelemetry::EvaluateNativePlaceVisit;
+        using KenshiAgentTelemetry::NativeMovementPosition;
+        for (unsigned int size = 0; size <= 3; ++size)
+        {
+            for (unsigned int inside = 0; inside < (1u << size); ++inside)
+            {
+                std::vector<NativeMovementPosition> party;
+                for (unsigned int index = 0; index < size; ++index)
+                {
+                    NativeMovementPosition person;
+                    person.x = 0.0f;
+                    person.z = 0.0f;
+                    person.walking = false;
+                    person.sameSideOfWall = (inside & (1u << index)) != 0;
+                    party.push_back(person);
+                }
+                const bool everybodyInside =
+                    size > 0 && inside == (1u << size) - 1;
+                for (int flags = 0; flags < 4; ++flags)
+                {
+                    const bool open = (flags & 1) != 0;
+                    const bool gathered = (flags & 2) != 0;
+                    const KenshiAgentTelemetry::NativePlaceVisit visit =
+                        EvaluateNativePlaceVisit(open, party, gathered);
+                    if ((visit == KenshiAgentTelemetry::PLACE_VISIT_ENTERED) !=
+                        everybodyInside)
+                    {
+                        return Fail(
+                            "being inside was not judged by everybody inside");
+                    }
+                    if (visit == KenshiAgentTelemetry::PLACE_VISIT_AT_DOOR &&
+                        (open || !gathered))
+                    {
+                        return Fail(
+                            "a visit ended outside a door that opens, or "
+                            "before everybody got there");
+                    }
+                    if (!open && gathered &&
+                        visit == KenshiAgentTelemetry::PLACE_VISIT_CONTINUE)
+                    {
+                        return Fail("a visit to a locked building never ends");
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
     int TestNativeMapTravelEntry()
     {
         using KenshiAgentTelemetry::EvaluateNativeMapTravel;
@@ -2273,6 +2324,9 @@ int main(int argc, char** argv)
     const int throughDoorResult = TestNativeOrderThroughDoor();
     if (throughDoorResult != 0)
         return throughDoorResult;
+    const int placeVisitResult = TestNativePlaceVisit();
+    if (placeVisitResult != 0)
+        return placeVisitResult;
     const int mapTravelResult = TestNativeMapTravelEntry();
     if (mapTravelResult != 0)
         return mapTravelResult;
@@ -2382,6 +2436,26 @@ int main(int argc, char** argv)
         mapTravel.distanceUnits != 0.0)
     {
         return Fail("map travel did not retain its exact known destination");
+    }
+
+    KenshiAgentTelemetry::NativeCommandRequest placeVisit;
+    const std::string placeVisitPayload =
+        ReadFile(prefix + "valid_go_to_place_request.json");
+    if (placeVisitPayload.empty())
+        return Fail("could not read valid_go_to_place_request.json");
+    if (!KenshiAgentTelemetry::ParseNativeCommandRequest(
+            placeVisitPayload,
+            placeVisit,
+            rejectionReason))
+    {
+        return Fail(
+            "valid place request was rejected as " + rejectionReason);
+    }
+    if (placeVisit.command != "go_to_place" ||
+        placeVisit.selectedCharacterIds.size() != 2 ||
+        placeVisit.targetId != "entity-bar")
+    {
+        return Fail("a place request did not keep its building");
     }
 
     KenshiAgentTelemetry::NativeCommandRequest squadRegroup;
@@ -3275,6 +3349,7 @@ int main(int argc, char** argv)
         "regroup_with_squad_member",
         "move_in_direction",
         "travel_to_map_destination",
+        "go_to_place",
         "exit_current_building",
         "perform_context_action",
         "perform_character_order",

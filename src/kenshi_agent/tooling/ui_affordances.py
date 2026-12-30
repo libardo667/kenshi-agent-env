@@ -104,9 +104,9 @@ AFFORDANCES: tuple[Affordance, ...] = (
     Affordance(
         Interface.WORLD,
         Operation.NAVIGATE,
-        "Travel by observed identity, discovered destination, or bounded bearing.",
+        "Travel by observed identity, building, discovered destination, or bounded bearing.",
         Mechanism.NATIVE,
-        "move_to_character / travel_to_map_destination / move_in_direction",
+        "move_to_character / go_to_place / travel_to_map_destination / move_in_direction",
     ),
     Affordance(
         Interface.WORLD,

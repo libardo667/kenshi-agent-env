@@ -15,18 +15,18 @@ evidence appears only through the proof manifest, and unproven group cases
 remain unproven even when their intended contract is implemented.
 
 ```text
-operations               34
-planner-visible          34
+operations               35
+planner-visible          35
 internal-only             0
-native commands          27
-manifest entries         36
+native commands          28
+manifest entries         37
 coverage proof          PASS
 
 PROOF STATUS
   source_proven      9
   unit_proven        9
   live_proven       11
-  unproven           7
+  unproven           8
   withheld           0
 
 INTERACTION CONTRACT (resolved from the sole operation registry)
@@ -40,6 +40,7 @@ INTERACTION CONTRACT (resolved from the sole operation registry)
   confirm_character_editor            global_ui          none                none             world_outcome_observed  unit_proven
   consult_advisor                     runtime_only       none                none             input_delivered         source_proven
   exit_current_building               ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
+  go_to_place                         ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   move_in_direction                   ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   move_to_character                   ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   noop                                runtime_only       none                none             input_delivered         source_proven
@@ -80,6 +81,7 @@ EXECUTION AND ROUTING
   confirm_character_editor            atomic_handler     paused_transaction       confirm_character_editor   character_editor
   consult_advisor                     atomic_handler     any                      -                          runtime
   exit_current_building               monitored_option   running_for_progress     exit_current_building      native_and_composite
+  go_to_place                         monitored_option   running_for_progress     go_to_place                places
   move_in_direction                   monitored_option   running_for_progress     -                          native_and_composite
   move_to_character                   monitored_option   running_for_progress     move_to_character          characters
   noop                                atomic_handler     any                      -                          runtime
@@ -115,6 +117,7 @@ NATIVE COMMAND ROUTES
   close_active_interface       -> close_active_interface
   confirm_character_editor     -> confirm_character_editor
   exit_current_building        -> exit_current_building
+  go_to_place                  -> go_to_place
   move_in_direction            -> respond_to_immediate_threat
   move_to_character            -> move_to_character
   open_trade_window            -> open_trade_window

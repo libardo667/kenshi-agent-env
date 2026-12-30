@@ -154,6 +154,7 @@
         "squad",
         "nearby_character",
         "map",
+        "place",
         "native_operation",
         "composite_operation"
       ],
@@ -815,6 +816,29 @@
       ],
       "title": "FieldbookProjectStatus",
       "type": "string"
+    },
+    "GoToPlaceAction": {
+      "additionalProperties": false,
+      "description": "Walk into one exact building nearby, or up to its door if it is locked.\n\nNative code finds the building again by its identity, picks the door and\ndecides when everybody selected is inside. The planner supplies no door,\ncoordinates or bearing.",
+      "properties": {
+        "kind": {
+          "const": "go_to_place",
+          "default": "go_to_place",
+          "title": "Kind",
+          "type": "string"
+        },
+        "place_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Place Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place_id"
+      ],
+      "title": "GoToPlaceAction",
+      "type": "object"
     },
     "HotkeyAction": {
       "additionalProperties": false,
@@ -1502,6 +1526,9 @@
             },
             {
               "$ref": "#/$defs/TravelToMapDestinationAction"
+            },
+            {
+              "$ref": "#/$defs/GoToPlaceAction"
             },
             {
               "$ref": "#/$defs/ExitCurrentBuildingAction"

@@ -154,6 +154,7 @@
         "squad",
         "nearby_character",
         "map",
+        "place",
         "native_operation",
         "composite_operation"
       ],

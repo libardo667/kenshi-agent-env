@@ -233,6 +233,7 @@ class MockOperationPort:
         )
 
     exit_current_building = _record
+    go_to_place = _record
     move_in_direction = _record
     move_to_character = _record
     perform_context_action = _record

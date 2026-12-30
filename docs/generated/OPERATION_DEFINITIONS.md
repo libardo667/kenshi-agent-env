@@ -12,10 +12,10 @@ Internal-only definitions are controller phases or runtime operations;
 they still bind through this registry but are not planner-visible offers.
 
 ```text
-definitions             34
-adapter operation kinds  34
-adapter routes           34
-adapters                 13
+definitions             35
+adapter operation kinds  35
+adapter routes           35
+adapters                 14
 ownership proof         PASS
 
 DEFINITIONS
@@ -28,6 +28,7 @@ DEFINITIONS
   confirm_character_editor            resources.confirm_character_editor                      ConfirmCharacterEditorAction [character_editor]
   consult_advisor                     cognition.advisor                                       ConsultAdvisorAction [runtime]
   exit_current_building               movement.exit_current_building                          ExitCurrentBuildingAction [native_and_composite]
+  go_to_place                         movement.go_to_place                                    GoToPlaceAction [places]
   move_in_direction                   movement.move_in_direction                              MoveInDirectionAction [native_and_composite]
   move_to_character                   movement.move_to_character                              MoveToCharacterAction [characters]
   noop                                runtime.noop                                            NoopAction [runtime]
@@ -67,5 +68,6 @@ SOURCE-SPECIFIC COMPLETENESS BOUNDARIES
   dialogue_targets: Native-assisted stable identity and dialogue-role evidence.
   characters: Offers require the source-specific selection, identity, geometry, and safety facts.
   map: Only destinations with authoritative current travel applicability.
+  places: Buildings that everybody selected is already in are left out.
   native_and_composite: Only operations with a current binder and declared runtime completion boundary. Resource production stops at observed output; transferring that output remains a separate inventory operation.
 ```

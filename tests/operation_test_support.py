@@ -61,6 +61,7 @@ _EXACT_METHODS = frozenset(
         "shift_into_body",
         "set_speed",
         "travel_to_map_destination",
+        "go_to_place",
         "wait",
     }
 )

@@ -14,6 +14,7 @@ from .core.operation import (
     Action,
     ApproachDialogueTargetAction,
     ExitCurrentBuildingAction,
+    GoToPlaceAction,
     MoveInDirectionAction,
     MoveToCharacterAction,
     PerformCharacterOrderAction,
@@ -52,6 +53,7 @@ NativeMovementAction: TypeAlias = (
     | MoveToCharacterAction
     | RegroupWithSquadMemberAction
     | TravelToMapDestinationAction
+    | GoToPlaceAction
     | ExitCurrentBuildingAction
     | PerformContextAction
     | PerformCharacterOrderAction
@@ -561,6 +563,12 @@ class StatefulNativeMovementOption:
                 raise OptionLifecycleError(
                     "Map-travel option requires one exact currently known destination."
                 )
+        if isinstance(self.action, GoToPlaceAction):
+            place_id = self.action.place_id
+            if sum(place.id == place_id for place in telemetry.places) != 1:
+                raise OptionLifecycleError(
+                    "Going to a place requires one exact building that is nearby now."
+                )
         if isinstance(self.action, ExitCurrentBuildingAction):
             selected = telemetry.selected_characters()
             # Being indoors is mechanics; how many characters may be ordered
@@ -635,6 +643,11 @@ class StatefulNativeMovementOption:
         elif isinstance(self.action, TravelToMapDestinationAction):
             self.reason = (
                 "Map-travel order dispatched; awaiting arrival at the exact known destination."
+            )
+        elif isinstance(self.action, GoToPlaceAction):
+            self.reason = (
+                "Order to go to a building dispatched; awaiting everybody inside it, "
+                "or at its door when it is locked."
             )
         elif isinstance(self.action, MoveToCharacterAction):
             self.reason = (

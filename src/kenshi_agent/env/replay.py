@@ -83,6 +83,7 @@ class ReplayOperationPort:
     set_speed = _execute
     shift_into_body = _execute
     travel_to_map_destination = _execute
+    go_to_place = _execute
     transfer_item = _execute
     open_trade_window = _execute
     survey_local_resources = _execute

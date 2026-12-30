@@ -2322,6 +2322,7 @@ def _telemetry_payload(result: TelemetryRead) -> dict[str, object]:
             destination.model_dump(mode="json", exclude_none=True)
             for destination in snapshot.known_map_destinations
         ],
+        "places": [place.model_dump(mode="json") for place in snapshot.places],
         "world_target_count": len(snapshot.world_targets),
         "context_targets": [
             target.model_dump(mode="json")

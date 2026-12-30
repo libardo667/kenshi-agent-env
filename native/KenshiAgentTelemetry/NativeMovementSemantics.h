@@ -169,6 +169,21 @@ namespace KenshiAgentTelemetry
         }
     }
 
+    enum NativePlaceVisit
+    {
+        PLACE_VISIT_CONTINUE,
+        PLACE_VISIT_ENTERED,
+        PLACE_VISIT_AT_DOOR
+    };
+
+    // Going to a building ends once everybody is inside. Only when nobody can
+    // walk in does it end outside, with everybody gathered at the door.
+    // `sameSideOfWall` says who is inside.
+    NativePlaceVisit EvaluateNativePlaceVisit(
+        bool openToWalkIn,
+        const std::vector<NativeMovementPosition>& positions,
+        bool gatheredAtDestination);
+
     enum NativeMapTravelDecision
     {
         MAP_TRAVEL_CONTINUE,

@@ -2173,7 +2173,8 @@
         Building* building,
         const Ogre::Vector3& origin,
         bool inside,
-        Ogre::Vector3& point)
+        Ogre::Vector3& point,
+        bool evenLocked = false)
     {
         bool found = false;
         float bestDistanceSquared = 0.0f;
@@ -2187,8 +2188,8 @@
             DoorStuff* door = doorBuilding->getDoor();
             if (door == NULL ||
                 !door->isValid() ||
-                door->isDisabled() ||
-                door->isLocked())
+                (!evenLocked &&
+                 (door->isDisabled() || door->isLocked())))
             {
                 continue;
             }
@@ -2211,6 +2212,191 @@
             }
         }
         return found;
+    }
+
+    // Whether anybody can walk in. Some buildings have no door at all.
+    bool IsPlaceOpenToWalkIn(Building* place, const Ogre::Vector3& origin)
+    {
+        Ogre::Vector3 doorway = origin;
+        return place->doors.size() == 0 ||
+               FindNearestDoorPoint(place, origin, true, doorway);
+    }
+
+    // What Kenshi itself calls a building's purpose. A building without one is
+    // still somewhere to go, so it is reported as null and not left out.
+    const char* PlaceUseName(BuildingDesignation designation)
+    {
+        switch (designation)
+        {
+        case BD_SHOP: return "shop";
+        case BD_BARRACKS: return "barracks";
+        case BD_BAR: return "bar";
+        case BD_HOSPITAL: return "hospital";
+        case BD_ARMOURY: return "armoury";
+        case BD_TREASURE: return "treasury";
+        case BD_PRISON: return "prison";
+        case BD_HQ: return "headquarters";
+        case BD_RESIDENTIAL: return "home";
+        case BD_SLAVE_STORAGE: return "slave_storage";
+        case BD_RESIDENTIAL_SMALL: return "small_home";
+        case BD_NONE:
+        default: return NULL;
+        }
+    }
+
+    struct PlaceSnapshot
+    {
+        Building* building;
+        std::string id;
+        float distance;
+    };
+
+    bool PlaceNearestFirst(const PlaceSnapshot& left, const PlaceSnapshot& right)
+    {
+        if (left.distance != right.distance)
+            return left.distance < right.distance;
+        return left.id < right.id;
+    }
+
+    // Every building around here that has an inside.
+    //
+    // The object scan fills up with whatever lies closest. Inside a bar that is
+    // its cups and stools, and the rest of the town did not exist for the agent:
+    // on 2026-12-30 it asked one barman and his guard for a first aid kit forty
+    // times over, with the town's shops all around it.
+    void CollectPlaces(
+        RootObject* selected,
+        std::vector<PlaceSnapshot>& places,
+        bool& complete)
+    {
+        places.clear();
+        complete = true;
+        if (ou == NULL || selected == NULL || !selected->isValid())
+            return;
+        const Ogre::Vector3 origin = selected->getPosition();
+        lektor<RootObject*> found;
+        ou->getObjectsWithinSphere(
+            found,
+            origin,
+            PLACE_SCAN_RADIUS,
+            BUILDING,
+            MAX_SCANNED_BUILDINGS,
+            selected);
+        complete = static_cast<int>(found.size()) < MAX_SCANNED_BUILDINGS;
+        for (lektor<RootObject*>::iterator it = found.begin();
+             it != found.end();
+             ++it)
+        {
+            RootObject* object = *it;
+            if (object == NULL || !object->isValid())
+                continue;
+            Building* building = object->getHandle().getBuilding();
+            if (building == NULL ||
+                building->isFurnitureOrDoor() ||
+                building->isAWall() != NULL ||
+                building->isDestroyed() ||
+                !building->hasInterior())
+            {
+                continue;
+            }
+            PlaceSnapshot place;
+            place.building = building;
+            place.id = StableEntityId(building->getHandle());
+            if (place.id.empty())
+                continue;
+            place.distance = Distance(building->getPosition(), origin);
+            places.push_back(place);
+        }
+        std::sort(places.begin(), places.end(), PlaceNearestFirst);
+    }
+
+    Building* FindExactPlace(RootObject* selected, const std::string& placeId)
+    {
+        std::vector<PlaceSnapshot> places;
+        bool complete = true;
+        CollectPlaces(selected, places, complete);
+        for (std::vector<PlaceSnapshot>::const_iterator it = places.begin();
+             it != places.end();
+             ++it)
+        {
+            if (it->id == placeId)
+                return it->building;
+        }
+        return NULL;
+    }
+
+    void AppendPlaces(
+        std::ostringstream& json,
+        RootObject* selected,
+        const lektor<Character*>* squad,
+        bool& complete)
+    {
+        std::vector<PlaceSnapshot> places;
+        CollectPlaces(selected, places, complete);
+        for (size_t index = 0; index < places.size(); ++index)
+        {
+            Building* place = places[index].building;
+            // The member is all Building::getBuildingDesignation returns. The
+            // function itself cannot be linked: its return type is one of the
+            // two copies that KenshiAgentTelemetry.cpp has to rename.
+            const char* use = PlaceUseName(
+                static_cast<BuildingDesignation>(place->designation));
+            Character* keeper = place->getResidentSquadLeader();
+            Faction* owner = place->getFaction();
+            GameData* residents = place->residentSquadTemplate;
+            if (index > 0)
+                json << ",";
+            json << "{";
+            json << "\"id\":\"" << places[index].id << "\",";
+            json << "\"name\":\"" << JsonEscape(place->getName()) << "\",";
+            json << "\"use\":";
+            if (use == NULL)
+                json << "null,";
+            else
+                json << "\"" << use << "\",";
+            json << "\"residents\":";
+            if (residents == NULL)
+                json << "null,";
+            else
+                json << "\"" << JsonEscape(residents->name) << "\",";
+            json << "\"keeper\":";
+            if (keeper == NULL || !keeper->isValid())
+                json << "null,";
+            else
+                json << "\"" << JsonEscape(keeper->getName()) << "\",";
+            json << "\"faction\":";
+            if (owner == NULL)
+                json << "null,";
+            else
+                json << "\"" << JsonEscape(owner->getName()) << "\",";
+            json << "\"public\":" << JsonBool(place->isPublic()) << ",";
+            json << "\"for_sale\":" << JsonBool(place->isForSale()) << ",";
+            json << "\"locked\":"
+                 << JsonBool(!IsPlaceOpenToWalkIn(
+                        place, selected->getPosition()))
+                 << ",";
+            json << "\"squad_inside_ids\":[";
+            bool firstInside = true;
+            for (unsigned int member = 0;
+                 squad != NULL && member < squad->size();
+                 ++member)
+            {
+                Character* person = (*squad)[member];
+                if (person == NULL || !person->isValid() ||
+                    !SameHandleIdentity(
+                        person->isIndoors(), place->getHandle()))
+                {
+                    continue;
+                }
+                if (!firstInside)
+                    json << ",";
+                firstInside = false;
+                json << "\"" << StableEntityId(person) << "\"";
+            }
+            json << "],";
+            json << "\"distance\":" << places[index].distance;
+            json << "}";
+        }
     }
 
     // Fighters pick their own way to somebody, and a shooter may not need to go

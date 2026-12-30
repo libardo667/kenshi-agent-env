@@ -5,6 +5,7 @@ from __future__ import annotations
 from .core.operation import (
     Action,
     ExitCurrentBuildingAction,
+    GoToPlaceAction,
     MoveInDirectionAction,
     MoveToCharacterAction,
     PerformCharacterOrderAction,
@@ -25,6 +26,7 @@ def has_keyed_native_movement_terminal(action: Action) -> bool:
         or isinstance(action, MoveToCharacterAction)
         or isinstance(action, RegroupWithSquadMemberAction)
         or isinstance(action, TravelToMapDestinationAction)
+        or isinstance(action, GoToPlaceAction)
         or isinstance(action, ExitCurrentBuildingAction)
         or isinstance(action, PerformCharacterOrderAction)
         or isinstance(action, PerformObjectOrderAction)

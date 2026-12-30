@@ -34,6 +34,7 @@
 #include <kenshi/CameraClass.h>
 #include <kenshi/Dialogue.h>
 #include <kenshi/Faction.h>
+#include <kenshi/GameData.h>
 #include <kenshi/GameWorld.h>
 #include <kenshi/ZoneManager.h>
 #include <kenshi/Globals.h>
@@ -166,7 +167,12 @@ namespace
     const float NEAR_WORLD_CONTEXT_TARGET_RADIUS = 400.0f;
     const float WORLD_CONTEXT_TARGET_RADIUS = 2000.0f;
     const int MAX_NEAR_WORLD_CONTEXT_BUILDINGS = 128;
-    const int MAX_OUTER_WORLD_CONTEXT_BUILDINGS = 256;
+    // A town has well over a thousand buildings once its furniture is counted,
+    // and an ore deposit is a building too. At 256 the deposits outside town
+    // were missing for as long as somebody stood in it.
+    const int MAX_SCANNED_BUILDINGS = 8192;
+    const int MAX_OUTER_WORLD_CONTEXT_BUILDINGS = MAX_SCANNED_BUILDINGS;
+    const float PLACE_SCAN_RADIUS = 3000.0f;
     const unsigned int MAX_WORLD_CONTEXT_TARGETS = 128;
     // Nearest targets asked what they afford, per snapshot. The frontier
     // needs each (kind, task) pair once, not every target every 500ms, and
@@ -1322,6 +1328,10 @@ namespace
             }
         }
         json << "],";
+        bool placesComplete = true;
+        json << "\"places\":[";
+        AppendPlaces(json, selected, characters, placesComplete);
+        json << "],\"places_complete\":" << JsonBool(placesComplete) << ",";
         bool knownMapDestinationsTruncated = false;
         json << "\"known_map_destinations\":[";
         if (selected != NULL && selected->isValid())

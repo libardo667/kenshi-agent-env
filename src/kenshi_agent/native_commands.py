@@ -41,6 +41,7 @@ NATIVE_SHIFT_BODY_WIRE_COMMAND: Literal["shift_into_body"] = "shift_into_body"
 NATIVE_MAP_TRAVEL_WIRE_COMMAND: Literal["travel_to_map_destination"] = (
     "travel_to_map_destination"
 )
+NATIVE_GO_TO_PLACE_WIRE_COMMAND: Literal["go_to_place"] = "go_to_place"
 NATIVE_EXIT_BUILDING_WIRE_COMMAND: Literal["exit_current_building"] = (
     "exit_current_building"
 )

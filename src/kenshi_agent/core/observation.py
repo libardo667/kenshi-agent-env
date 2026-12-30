@@ -139,6 +139,7 @@ class Observation(StrictModel):
                 telemetry.nearby_entities,
                 telemetry.world_targets,
                 telemetry.known_map_destinations,
+                telemetry.places,
             )
             for item in collection
             if item.id

@@ -1,5 +1,5 @@
 corpus_version: kenshi-strategy-v1
-updated_on: 2026-08-02
+updated_on: 2026-12-30
 
 sources:
   - source_id: steam_objective_guide_reignswolf
@@ -77,6 +77,76 @@ sources:
     creator: Kenshi Wiki contributors
     url: https://kenshi.fandom.com/wiki/Guide_to_Training_Statistics
     source_type: community wiki mechanic guide
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_general_shop
+    title: General Shop
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/General_Shop
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_travel_supplies_shops
+    title: Travel Supplies Shops
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Travel_Supplies_Shops
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_medical_items
+    title: Medical Items
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Medical_Items
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_bars
+    title: Bars
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Bars
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_generic_recruits
+    title: Generic Recruits
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Generic_Recruits
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_major_towns
+    title: Major Towns
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Major_Towns
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_maps
+    title: Maps
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Maps
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_ancient_ruins
+    title: Ancient Ruins
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Ancient_Ruins
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_police_station
+    title: Police Station
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Police_Station
+    source_type: community wiki reference
+    accessed_on: 2026-08-02
+
+  - source_id: fandom_bounty
+    title: Bounty
+    creator: Kenshi Wiki contributors
+    url: https://kenshi.fandom.com/wiki/Bounty
+    source_type: community wiki reference
     accessed_on: 2026-08-02
 
 facts:
@@ -205,4 +275,70 @@ facts:
     source_ids:
       - steam_objective_guide_reignswolf
     tags: [next_goal, economy, survival]
+    confidence: medium
+
+  - fact_id: towns_hold_several_kinds_of_shop
+    claim: A major town usually holds several kinds of shop (general goods, travel supplies, weapons, armour) and often more than one bar, and each trader stocks different things.
+    source_ids:
+      - fandom_major_towns
+      - fandom_general_shop
+      - fandom_travel_supplies_shops
+    tags: [economy, general, next_goal]
+    confidence: high
+    note: Which of them exist here is in the current list of places.
+
+  - fact_id: where_first_aid_kits_are_sold
+    claim: General shops and travel supply shops commonly stock first aid kits. Barmen sell mostly food and drink. Medical Supplies are a trade good and heal nobody.
+    source_ids:
+      - fandom_general_shop
+      - fandom_travel_supplies_shops
+      - fandom_medical_items
+      - fandom_bars
+    tags: [survival, economy, general]
+    confidence: medium
+    note: Stock varies by town and faction; look at what the shop has today.
+
+  - fact_id: shops_restock_and_close
+    claim: Many shops restock about once a day and are closed at night, while bars are often open all night.
+    source_ids:
+      - fandom_general_shop
+      - fandom_bars
+    tags: [economy, general]
+    confidence: medium
+
+  - fact_id: bars_are_where_people_are
+    claim: Bars are where most recruits are found, and also mercenaries for hire, food, drink and beds. A bar does not fill up again with new recruits.
+    source_ids:
+      - fandom_bars
+      - fandom_generic_recruits
+    tags: [recruitment, survival, next_goal]
+    confidence: high
+
+  - fact_id: maps_reveal_places
+    claim: Shops such as Travel Gear sell maps. Using one marks towns and other locations on the world map.
+    source_ids:
+      - fandom_maps
+    tags: [next_goal, general, economy]
+    confidence: high
+
+  - fact_id: ruins_hold_loot
+    claim: Ruins across the world hold research artifacts and other loot, often guarded by spiders and security robots.
+    source_ids:
+      - fandom_ancient_ruins
+    tags: [next_goal, economy, general]
+    confidence: medium
+
+  - fact_id: police_pay_bounties
+    claim: Bringing in somebody with a bounty to a police station earns money, and only half as much when they are dead.
+    source_ids:
+      - fandom_police_station
+      - fandom_bounty
+    tags: [economy, next_goal]
+    confidence: medium
+
+  - fact_id: private_houses_object
+    claim: People in a private house ask visitors to leave, and staying can lead to a bounty for trespassing. Public buildings do not mind visitors.
+    source_ids:
+      - fandom_bounty
+    tags: [survival, general]
     confidence: medium

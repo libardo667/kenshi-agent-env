@@ -20,6 +20,7 @@ from ...core.operation import (
     AssignCharacterToPlatoonAction,
     ClearCharacterJobsAction,
     ExitCurrentBuildingAction,
+    GoToPlaceAction,
     MoveInDirectionAction,
     MoveToCharacterAction,
     PauseAction,
@@ -114,6 +115,10 @@ class MovementMechanicsPort(Protocol):
     ) -> Transition: ...
 
     async def travel_to_map_destination(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def go_to_place(
         self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
     ) -> Transition: ...
 
@@ -455,6 +460,9 @@ def movement_handlers(
         "movement.travel_to_map_destination": NativeMovementHandler(
             port.travel_to_map_destination, planning_config
         ),
+        "movement.go_to_place": NativeMovementHandler(
+            port.go_to_place, planning_config
+        ),
         "movement.regroup_with_squad_member": NativeMovementHandler(
             port.regroup_with_squad_member, planning_config
         ),
@@ -695,6 +703,13 @@ class KenshiMovementMechanics:
     ) -> Transition:
         return await self._surface.run_exact(
             action, command=command, token=token, receipt=self._execute_travel_operation
+        )
+
+    async def go_to_place(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action, command=command, token=token, receipt=self._execute_place_operation
         )
 
     async def regroup_with_squad_member(
@@ -952,6 +967,15 @@ class KenshiMovementMechanics:
             await self._surface.require_command(command),
         )
 
+    async def _execute_place_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_go_to_place(
+            cast(GoToPlaceAction, action),
+            started,
+            await self._surface.require_command(command),
+        )
+
     async def _execute_regroup_operation(
         self, action: Action, started: datetime, command: CommandDispatchContext | None
     ) -> ActionReceipt:
@@ -1059,6 +1083,38 @@ class KenshiMovementMechanics:
             semantic=semantic,
             continue_until_terminal=True,
             wire_command=native_commands.NATIVE_MAP_TRAVEL_WIRE_COMMAND,
+            require_dialogue_target=False,
+        )
+
+    async def _execute_go_to_place(
+        self,
+        action: GoToPlaceAction,
+        started: datetime,
+        command: CommandDispatchContext,
+    ) -> ActionReceipt:
+        """Issue one order to walk into an exact building."""
+
+        semantic = SemanticActionReceipt(
+            action_kind=action.kind,
+            contract_version=operations.GO_TO_PLACE_DEFINITION.version,
+            target_id=action.place_id,
+            source_revision=command.based_on_revision,
+            revalidation=(
+                "Found the exact building again; native code owns the door, the "
+                "route and when everybody is inside."
+            ),
+        )
+        return await self._surface.run_native_order(
+            action,
+            started,
+            command,
+            target_id=action.place_id,
+            pulse_seconds=self._surface.controls_config.native_movement_pulse_seconds,
+            require_vendor_role=False,
+            wire_fields=operations.wire_fields_for(action),
+            semantic=semantic,
+            continue_until_terminal=True,
+            wire_command=native_commands.NATIVE_GO_TO_PLACE_WIRE_COMMAND,
             require_dialogue_target=False,
         )
 

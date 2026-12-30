@@ -134,6 +134,7 @@ def _payload_target_ids(payload: dict[str, Any], observation: Observation) -> se
             "nearby_entities",
             "world_targets",
             "known_map_destinations",
+            "places",
         ):
             candidates.update(_string_ids(telemetry.get(field), "id"))
         active_platoon = telemetry.get("active_platoon_id")

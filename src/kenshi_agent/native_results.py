@@ -62,6 +62,9 @@ _MEANINGS: dict[str, str] = {
         "several people are sent to loot one thing, each who arrives takes the "
         "place of the one before. Read who is open now and give it to them."
     ),
+    "place_door_reached": (
+        "Everybody is outside the door. Every way in is locked, so nobody went in."
+    ),
     "survey_still_running": (
         "A survey of the ground is still under way and has to finish first, which "
         "takes less than half a minute while the game runs. Nothing was ordered."

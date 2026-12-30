@@ -174,7 +174,15 @@
             "category": "action"
         },
         {
+            "name": "control.go_to_place",
+            "category": "action"
+        },
+        {
             "name": "world.known_map_destinations",
+            "category": "representation"
+        },
+        {
+            "name": "world.places",
             "category": "representation"
         },
         {

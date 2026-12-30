@@ -1915,6 +1915,10 @@ class KenshiControlSurface:
                     "at issue time."
                 )
             return None
+        if wire_command == native_commands.NATIVE_GO_TO_PLACE_WIRE_COMMAND:
+            if sum(place.id == target_id for place in telemetry.places) != 1:
+                return "That building is no longer nearby at issue time."
+            return None
         if wire_command == native_commands.NATIVE_TRANSFER_WIRE_COMMAND:
             return _transfer_precondition_error(action, telemetry)
         if wire_command == native_commands.NATIVE_ASSIGN_PLATOON_WIRE_COMMAND:

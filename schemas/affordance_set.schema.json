@@ -312,7 +312,7 @@
       "items": {
         "$ref": "#/$defs/AffordanceSetOffer"
       },
-      "maxItems": 512,
+      "maxItems": 4096,
       "title": "Offers",
       "type": "array"
     },

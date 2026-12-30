@@ -24,6 +24,7 @@ _CONTROLLER_COMMAND_CAPABILITIES = (
     "control.regroup_with_squad_member",
     "control.move_in_direction",
     "control.travel_to_map_destination",
+    "control.go_to_place",
     "control.exit_current_building",
     "control.perform_context_action",
     "control.produce_resource_output",

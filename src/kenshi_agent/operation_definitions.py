@@ -44,6 +44,7 @@ from .core.operation import (
     ConsultAdvisorAction,
     ControlMode,
     ExitCurrentBuildingAction,
+    GoToPlaceAction,
     IdempotencyPolicy,
     MoveInDirectionAction,
     MoveToCharacterAction,
@@ -114,6 +115,7 @@ from .operation_binders import (
     bind_close_active_interface,
     bind_confirm_character_editor,
     bind_exit_current_building,
+    bind_go_to_place,
     bind_move_in_direction,
     bind_move_to_character,
     bind_open_trade_window,
@@ -139,6 +141,7 @@ from .operation_binders import (
     context_action_is_currently_authorable,
     dialogue_option_is_currently_authorable,
     exact_squad_member_selection_is_currently_authorable,
+    go_to_place_is_currently_authorable,
     map_travel_is_currently_authorable,
     perform_character_order_is_currently_authorable,
     perform_object_order_is_currently_authorable,
@@ -192,6 +195,8 @@ NATIVE_SQUAD_REGROUP_CAPABILITY = "control.regroup_with_squad_member"
 NATIVE_DIRECTION_CAPABILITY = "control.move_in_direction"
 NATIVE_MAP_TRAVEL_CAPABILITY = "control.travel_to_map_destination"
 NATIVE_MAP_DESTINATIONS_CAPABILITY = "world.known_map_destinations"
+NATIVE_GO_TO_PLACE_CAPABILITY = "control.go_to_place"
+NATIVE_PLACES_CAPABILITY = "world.places"
 NATIVE_EXIT_BUILDING_CAPABILITY = "control.exit_current_building"
 NATIVE_WALK_DESTINATION_REACHED_RESULT = "walk_destination_reached"
 NATIVE_RESOURCE_OUTPUT_READY_RESULT = "resource_output_ready"
@@ -2147,6 +2152,54 @@ TRAVEL_TO_MAP_DESTINATION_DEFINITION = OperationDefinition(
     authorable_when=map_travel_is_currently_authorable,
 )
 
+GO_TO_PLACE_DEFINITION = OperationDefinition(
+    kind="go_to_place",
+    wire_command="go_to_place",
+    project_wire_fields=_wire_target("place_id"),
+    version="1.0",
+    interaction=ordinary_order(
+        recipients=RecipientScope.CURRENT_SELECTION,
+        milestone=CompletionMilestone.WORLD_OUTCOME_OBSERVED,
+    ),
+    operation_type=GoToPlaceAction,
+    summary=(
+        "Walk everybody selected into one building nearby: a shop, a bar, "
+        "somebody's home, any building with an inside. Native code picks the "
+        "door and finishes once all of them are in. When every door is locked "
+        "it walks them up to the nearest one instead. Going in is how the "
+        "people and goods inside become visible."
+    ),
+    argument_source=(
+        "place_id must be copied exactly from a places entry that somebody "
+        "selected is not already inside."
+    ),
+    allowed_control_modes=frozenset({ControlMode.NATIVE_ASSISTED}),
+    required_capabilities=frozenset(
+        {
+            NATIVE_GO_TO_PLACE_CAPABILITY,
+            NATIVE_PLACES_CAPABILITY,
+            "game.pause",
+            "identity.stable_handles",
+        }
+    ),
+    capability_aliases=frozenset({NATIVE_GO_TO_PLACE_CAPABILITY}),
+    pointer_class=PointerActionClass.COORDINATE_INDEPENDENT,
+    native_assisted=True,
+    risk=OperationRisk(native_assisted_actions=1),
+    max_primitive_actions=5,
+    reference_fields=("place_id",),
+    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+    execution=OperationExecution.MONITORED_OPTION,
+    receipt_kind="semantic_move",
+    bind=bind_go_to_place,
+    handler_key="movement.go_to_place",
+    controller_verified=True,
+    native_terminal_success_reasons=frozenset(
+        {"place_entered", "place_door_reached"}
+    ),
+    authorable_when=go_to_place_is_currently_authorable,
+)
+
 SURVEY_LOCAL_RESOURCES_DEFINITION = OperationDefinition(
     kind="survey_local_resources",
     wire_command="survey_local_resources",
@@ -2395,6 +2448,7 @@ OPERATION_DEFINITION_LIST: tuple[OperationDefinition, ...] = (
     SHIFT_INTO_BODY_DEFINITION,
     MOVE_IN_DIRECTION_DEFINITION,
     TRAVEL_TO_MAP_DESTINATION_DEFINITION,
+    GO_TO_PLACE_DEFINITION,
     EXIT_CURRENT_BUILDING_DEFINITION,
     SURVEY_LOCAL_RESOURCES_DEFINITION,
 )

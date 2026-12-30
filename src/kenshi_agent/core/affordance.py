@@ -26,6 +26,7 @@ class AffordanceSource(StrEnum):
     SQUAD = "squad"
     NEARBY_CHARACTER = "nearby_character"
     MAP = "map"
+    PLACE = "place"
     NATIVE_OPERATION = "native_operation"
     COMPOSITE_OPERATION = "composite_operation"
 
@@ -228,7 +229,7 @@ class AffordanceSetEvent(StrictModel):
     context_id: str = Field(pattern=r"^pc-[1-9][0-9]{0,8}$")
     authored_revision: WorldStateRevision
     identity_session_id: str | None = Field(default=None, max_length=200)
-    offers: tuple[AffordanceSetOffer, ...] = Field(default=(), max_length=512)
+    offers: tuple[AffordanceSetOffer, ...] = Field(default=(), max_length=4096)
     source_completeness: tuple[AffordanceSourceCompleteness, ...] = Field(
         min_length=1,
         max_length=32,

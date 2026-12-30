@@ -38,6 +38,8 @@ from .affordance_sources import (
     _native_composite_source,
     _nearby_source,
     _operation_binding_error,
+    _place_offers,
+    _place_source,
     _runtime_offers,
     _SourceCompleteness,
     _trade_window_offers,
@@ -347,6 +349,17 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
         completeness_boundary="Only destinations with authoritative current travel applicability.",
         completeness=_complete_source,
         enumerate=_map_offers,
+    ),
+    AffordanceAdapter(
+        name="places",
+        sources=frozenset({AffordanceSource.PLACE}),
+        operation_kinds=frozenset({"go_to_place"}),
+        denominator="Every building nearby that has an inside.",
+        completeness_boundary=(
+            "Buildings that everybody selected is already in are left out."
+        ),
+        completeness=_place_source,
+        enumerate=_place_offers,
     ),
     AffordanceAdapter(
         name="native_and_composite",
