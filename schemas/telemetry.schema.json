@@ -3156,9 +3156,16 @@
       "type": "array"
     },
     "places_complete": {
-      "default": true,
-      "title": "Places Complete",
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Places Complete"
     },
     "warnings": {
       "items": {

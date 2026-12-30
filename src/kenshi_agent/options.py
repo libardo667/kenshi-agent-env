@@ -768,7 +768,7 @@ class StatefulNativeMovementOption:
             else:
                 self.status = OptionStatus.SUCCEEDED
                 self.reason = (
-                    f"Kenshi completed the exact native movement order: {acknowledgement.reason}."
+                    f"Kenshi finished this order: {acknowledgement.reason}."
                     + explain_native_result(acknowledgement.reason)
                 )
         elif awaiting_dispatch_transition:

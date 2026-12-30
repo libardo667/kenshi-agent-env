@@ -69,7 +69,9 @@ Kenshi is a whole continent, and it goes on without you. The room you stand in
 is one of many. `places` lists the buildings around you, what each is for and
 who runs it, and `known_map_destinations` the towns you know of. There is
 always more than telemetry shows: goods and people inside a building become
-visible once somebody goes in.
+visible once somebody goes in. `partly_known` names the kinds of choice that are
+not listed in full: `truncated` means there are more of them than you see, and
+`unknown` that nobody could tell, so an empty list there is not an empty world.
 
 - A town usually has several kinds of shop, and each stocks different things.
   General shops and travel shops commonly have first aid kits; a barman sells

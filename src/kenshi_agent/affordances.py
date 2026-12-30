@@ -636,6 +636,29 @@ def enumerate_affordance_set(
     )
 
 
+def partly_known_sources(observation: Observation) -> dict[str, str]:
+    """The kinds of choice this observation does not list in full, and how.
+
+    Without this, a list that is empty because the mod never reports it reads
+    exactly like one that is empty because there is nothing there.
+    """
+
+    unknown = observation.telemetry is None or observation.telemetry_stale
+    statuses = {
+        adapter.name: (
+            AffordanceSourceCompletenessStatus.UNKNOWN
+            if unknown
+            else adapter.completeness(observation).status
+        )
+        for adapter in sorted(AFFORDANCE_ADAPTERS, key=lambda item: item.name)
+    }
+    return {
+        name: status.value
+        for name, status in statuses.items()
+        if status is not AffordanceSourceCompletenessStatus.COMPLETE
+    }
+
+
 def offered_affordances(observation: Observation) -> tuple[AffordanceOffer, ...]:
     """Return the exact immutable offer set from the canonical enumeration."""
 

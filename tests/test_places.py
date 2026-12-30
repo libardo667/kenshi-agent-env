@@ -18,7 +18,7 @@ from kenshi_agent.affordances import (
 from kenshi_agent.core.affordance import AffordanceSourceCompletenessStatus
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import GoToPlaceAction
-from kenshi_agent.core.telemetry import CharacterState, Place
+from kenshi_agent.core.telemetry import CharacterState, Place, TelemetrySnapshot
 from kenshi_agent.core.transport import CommandDispatchContext
 from kenshi_agent.planner_context import render_planner_payload
 
@@ -76,6 +76,7 @@ def _town(
     )
     assert observation.telemetry is not None
     observation.telemetry.places = places
+    observation.telemetry.places_complete = True
     return observation
 
 
@@ -185,19 +186,34 @@ def test_a_mod_that_reports_nothing_is_not_an_empty_world(
         "world.known_map_destinations",
     ]
 
-    def status(capabilities: list[str]) -> AffordanceSourceCompletenessStatus:
+    def told(capabilities: list[str]) -> list[str | None]:
+        """What the evidence, the playing model and the adviser each say of it."""
+
         assert observation.telemetry is not None
         observation.telemetry.capabilities = capabilities
         evidence = enumerate_affordance_set(observation).as_evidence(context_id="pc-1")
-        return next(
-            source.status
-            for source in evidence.source_completeness
-            if source.source_adapter == source_name
-        )
+        return [
+            next(
+                source.status.value
+                for source in evidence.source_completeness
+                if source.source_adapter == source_name
+            ),
+            json.loads(render_planner_payload(observation))["partly_known"].get(source_name),
+            advisor_world_payload(observation)["partly_known"].get(source_name),
+        ]
 
-    assert status(needed) is AffordanceSourceCompletenessStatus.COMPLETE
+    assert told(needed) == ["complete", None, None]
     without = [name for name in needed if name != missing]
-    assert status(without) is AffordanceSourceCompletenessStatus.UNKNOWN
+    assert told(without) == ["unknown"] * 3
+
+
+def test_only_a_mod_that_looked_says_its_list_is_complete() -> None:
+    reported = _town([]).telemetry
+    assert reported is not None
+    snapshot = reported.model_dump(mode="json")
+    del snapshot["places"], snapshot["places_complete"]
+
+    assert TelemetrySnapshot.model_validate(snapshot).places_complete is None
 
 
 def test_the_planner_and_the_adviser_both_see_every_place() -> None:

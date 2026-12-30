@@ -2234,6 +2234,31 @@
                FindNearestDoorPoint(place, visitor, origin, true, doorway);
     }
 
+    // Sends whoever is selected into a building, or to its door when it is
+    // locked, and says where that is.
+    Ogre::Vector3 OrderSelectedToPlace(
+        PlayerInterface* player,
+        Building* place,
+        Character* visitor,
+        bool openToWalkIn)
+    {
+        const Ogre::Vector3 origin = visitor->getPosition();
+        const Ogre::Vector3 middle = place->getPosition();
+        Ogre::Vector3 destination = origin;
+        destination.x = middle.x;
+        destination.y = middle.y;
+        destination.z = middle.z;
+        FindNearestDoorPoint(
+            place, visitor, origin, openToWalkIn, destination, !openToWalkIn);
+        player->newPlayerTaskSelectedCharacters(
+            MOVE_CUS_ORDERED,
+            hand(),
+            openToWalkIn ? place : NULL,
+            destination,
+            false);
+        return destination;
+    }
+
     // What Kenshi itself calls a building's purpose. A building without one is
     // still somewhere to go, so it is reported as null and not left out.
     const char* PlaceUseName(BuildingDesignation designation)
@@ -2282,7 +2307,8 @@
         bool& complete)
     {
         places.clear();
-        complete = true;
+        // Nobody to look around from is not the same as nothing being there.
+        complete = false;
         if (ou == NULL || selected == NULL || !selected->isValid())
             return;
         const Ogre::Vector3 origin = selected->getPosition();

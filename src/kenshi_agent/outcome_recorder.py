@@ -370,7 +370,9 @@ class OutcomeRecorder:
             and assessment is ActionOutcomeAssessment.CHANGED
         )
         if operation_failed:
-            if semantic_status in {None, "accepted"}:
+            # "completed" is only the mod's word for its own part. A retreat can
+            # walk its whole distance with the attacker still there.
+            if semantic_status in {None, "accepted", "completed"}:
                 lower_msg = (receipt.message or "").lower()
                 if (
                     receipt.error_type == "OptionTimeout"
@@ -729,7 +731,9 @@ class OutcomeRecorder:
                 )
             changes.extend(
                 TelemetryChange(label)
-                for label in cls._building_changes(before, after, member_after)
+                for label in cls._building_changes(
+                    before, after, member_after, was_indoors=member_before.indoors
+                )
             )
             if member_id == selected_id:
                 continue
@@ -824,6 +828,8 @@ class OutcomeRecorder:
         before: TelemetrySnapshot,
         after: TelemetrySnapshot,
         member: CharacterState,
+        *,
+        was_indoors: bool | None,
     ) -> list[str]:
         """Which building somebody went into or came out of, by name.
 
@@ -842,7 +848,14 @@ class OutcomeRecorder:
 
         old, new = inside(before), inside(after)
         if new is not None and (old is None or old.id != new.id):
-            return [f"{member.name} is now inside {new.label()}"]
+            # The list covers what is around whoever is selected, so a building
+            # can come into it with somebody who was in there all along.
+            was_elsewhere = (
+                old is not None
+                or was_indoors is False
+                or any(place.id == new.id for place in before.places)
+            )
+            return [f"{member.name} is now inside {new.label()}"] if was_elsewhere else []
         # A building missing from the list is no proof that anybody left it.
         if old is not None and new is None and member.indoors is False:
             return [f"{member.name} came out of {old.label()}"]

@@ -827,21 +827,34 @@
                         member->isIndoors(), place->getHandle());
                     positions.push_back(position);
                 }
-                // Shops lock up at night, and somebody may still be on the way.
-                if (g_activeNativeCommand.placeOpenToWalkIn &&
-                    !IsPlaceOpenToWalkIn(place, walker))
+                // Shops lock up at night and open by day, and somebody may still
+                // be on the way when they do.
+                const bool openToWalkIn = IsPlaceOpenToWalkIn(place, walker);
+                if (openToWalkIn && !g_activeNativeCommand.placeOpenToWalkIn)
                 {
-                    g_activeNativeCommand.placeOpenToWalkIn = false;
+                    // They were only sent as far as the door.
+                    const Ogre::Vector3 inside =
+                        OrderSelectedToPlace(player, place, walker, true);
+                    g_activeNativeCommand.destinationX = inside.x;
+                    g_activeNativeCommand.destinationZ = inside.z;
+                    KenshiAgentTelemetry::ResetNativeMovementStallWindow(
+                        g_activeNativeCommand.stallWindow);
+                }
+                else if (!openToWalkIn &&
+                         g_activeNativeCommand.placeOpenToWalkIn)
+                {
+                    // Nobody is sent back out: either side of the door will do.
                     Ogre::Vector3 doorstep = here;
                     if (FindNearestDoorPoint(
                             place, walker, here, false, doorstep, true))
                     {
                         g_activeNativeCommand.destinationX = doorstep.x;
                         g_activeNativeCommand.destinationZ = doorstep.z;
-                        destinationX = doorstep.x;
-                        destinationZ = doorstep.z;
                     }
                 }
+                g_activeNativeCommand.placeOpenToWalkIn = openToWalkIn;
+                destinationX = g_activeNativeCommand.destinationX;
+                destinationZ = g_activeNativeCommand.destinationZ;
                 std::vector<KenshiAgentTelemetry::NativeMovementPosition>
                     atDoor = positions;
                 // Either side of a locked door is at the door.

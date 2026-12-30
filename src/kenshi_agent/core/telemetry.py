@@ -1878,8 +1878,9 @@ class TelemetrySnapshot(StrictModel):
     known_map_destinations: list[KnownMapDestination] = Field(default_factory=list)
     # Every building with an inside within 3,000 units, nearest first.
     places: list[Place] = Field(default_factory=list)
-    # False when the mod's search for buildings stopped early.
-    places_complete: bool = True
+    # False when the mod's search for buildings did not cover them all; null when
+    # the mod is too old to report buildings, so an empty list says nothing.
+    places_complete: bool | None = None
     warnings: list[str] = Field(default_factory=list)
 
     def orderable_objects(self) -> list[DiscoveredObject]:

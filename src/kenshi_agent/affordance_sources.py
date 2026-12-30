@@ -2045,9 +2045,9 @@ def _place_source(observation: Observation) -> _SourceCompleteness:
     if reported.status is not AffordanceSourceCompletenessStatus.COMPLETE:
         return reported
     assert observation.telemetry is not None
-    if not observation.telemetry.places_complete:
+    if observation.telemetry.places_complete is not True:
         return _truncated_source()
-    return _complete_source(observation)
+    return reported
 
 
 def _truncated_source(*, unprobed: bool = False) -> _SourceCompleteness:

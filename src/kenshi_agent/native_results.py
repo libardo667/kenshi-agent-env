@@ -63,21 +63,23 @@ _MEANINGS: dict[str, str] = {
         "place of the one before. Read who is open now and give it to them."
     ),
     "place_entered": (
-        "Everybody who was sent is inside now. The people to talk to and the goods "
-        "and machines to use in here are among the current choices."
+        "Everybody who was sent is inside now. Whatever there is in here, such as "
+        "people to talk to and goods or machines to use, is among the current "
+        "choices."
     ),
     "movement_stalled": (
-        "They got no further for ten seconds while the game was running, so the mod "
-        "stopped following the order. Something may be in the way, or they may be "
-        "busy with something else."
+        "The mod saw no progress for ten seconds while the game was running, so it "
+        "stopped following the order. Something may be in the way, or whoever it "
+        "was watching may be busy with something else. Read where everybody is now."
     ),
     "context_task_started": (
-        "Somebody has taken the order up. What comes of it, such as a window "
-        "opening or a wound closing, follows while the game runs."
+        "Kenshi has taken the order up. What comes of it, such as a window opening, "
+        "a wound closing or goods landing in a pack, follows while the game runs, so "
+        "read whether it did."
     ),
     "place_door_reached": (
-        "Everybody is at the door. Every way in is locked, so nobody could go in. "
-        "Shops lock up for the night and open again by day."
+        "Everybody is at the door, and every way in is locked for now. A shop locks "
+        "up for the night and opens again by day."
     ),
     "survey_still_running": (
         "A survey of the ground is still under way and has to finish first, which "

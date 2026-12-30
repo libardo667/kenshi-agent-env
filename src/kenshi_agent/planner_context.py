@@ -21,6 +21,7 @@ from typing import Any
 from .affordances import (
     AffordanceEnumeration,
     enumerate_affordance_set,
+    partly_known_sources,
 )
 from .config import PlanningConfig
 from .continuity import ContinuityLedger
@@ -292,6 +293,7 @@ def render_planner_payload(
         observation,
         affordance_set=affordance_set,
     )
+    payload["partly_known"] = partly_known_sources(observation)
     payload["roster_nutrition"] = planner_nutrition_digest(observation)
     payload["roster_wounds"] = planner_wound_digest(observation)
     payload = _project_planner_payload(payload)

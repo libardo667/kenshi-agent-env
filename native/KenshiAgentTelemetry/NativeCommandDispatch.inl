@@ -2251,25 +2251,9 @@
             }
 
             const Ogre::Vector3 origin = walker->getPosition();
-            const Ogre::Vector3 middle = place->getPosition();
-            Ogre::Vector3 destination = origin;
-            destination.x = middle.x;
-            destination.y = middle.y;
-            destination.z = middle.z;
             const bool openToWalkIn = IsPlaceOpenToWalkIn(place, walker);
-            FindNearestDoorPoint(
-                place,
-                walker,
-                origin,
-                openToWalkIn,
-                destination,
-                !openToWalkIn);
-            player->newPlayerTaskSelectedCharacters(
-                MOVE_CUS_ORDERED,
-                hand(),
-                openToWalkIn ? place : NULL,
-                destination,
-                false);
+            const Ogre::Vector3 destination =
+                OrderSelectedToPlace(player, place, walker, openToWalkIn);
             AddNativeAcknowledgement(request, "accepted", "issued", true, false);
             BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;

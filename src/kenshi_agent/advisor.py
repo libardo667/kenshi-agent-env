@@ -23,6 +23,7 @@ from uuid import uuid4
 import yaml
 from pydantic import Field, ValidationError, model_validator
 
+from .affordances import partly_known_sources
 from .config import AdvisorConfig
 from .core.advisor import (
     AdvisorAttribution,
@@ -921,6 +922,7 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
                 place.model_dump(mode="json") for place in observation.telemetry.places
             ]
         ),
+        "partly_known": partly_known_sources(observation),
         "recent_action_outcomes": [
             outcome.model_dump(mode="json") for outcome in observation.recent_action_outcomes[-12:]
         ],
