@@ -1704,7 +1704,7 @@ def test_continuous_reporter_narrates_plan_and_actions(tmp_path: Path) -> None:
             logger.close()
 
         spoken = " ".join(narrator.utterances)
-        assert "My plan is to resume and accelerate the mock world." in spoken
+        assert "Resume and accelerate the mock world." in spoken
         assert "Starting the game." in spoken
         assert "Setting the game speed to five times." in spoken
 

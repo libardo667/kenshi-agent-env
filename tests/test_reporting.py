@@ -64,7 +64,7 @@ def test_console_reporter_narrates_continuous_plan_and_each_action() -> None:
 
     spoken = [text for text, _ in narrator.utterances]
     assert spoken == [
-        "My plan is to reach Squin and look for supplies.",
+        "Reach Squin and look for supplies.",
         "Moving with this goal: Reach the road.",
     ]
 
@@ -91,9 +91,21 @@ def test_continuous_plan_narration_keeps_a_complete_model_authored_thought() -> 
         latency_seconds=3.5,
     )
 
-    assert narrator.utterances == [
-        ("My plan is to " + objective[0].lower() + objective[1:] + ".", "decision")
-    ]
+    assert narrator.utterances == [(objective + ".", "decision")]
+
+
+def test_a_plan_told_in_whole_sentences_is_read_out_as_it_was_written() -> None:
+    objective = "The squad is serving its sentence. I will let time pass until it is free."
+    narrator = RecordingNarrator()
+    ConsoleDecisionReporter(
+        run_id="sentences",
+        planner_name="openrouter",
+        model_name="playing-model",
+        narrator=narrator,
+        stream=StringIO(),
+    ).plan_accepted(step_index=0, objective=objective, latency_seconds=1.0)
+
+    assert narrator.utterances == [(objective, "decision")]
 
 
 def test_console_reporter_makes_plan_failures_immediate_and_summarizes_them() -> None:
