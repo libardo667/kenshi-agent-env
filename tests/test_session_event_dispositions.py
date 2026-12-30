@@ -109,6 +109,7 @@ EXPECTED_EVENTS = frozenset(
         "safety_supervisor_terminal",
         "strategic_planner_call",
         "strategic_planner_cancelled",
+        "topic_opened",
         "world_state_event",
         "world_state_finished",
         "world_state_update",
@@ -132,7 +133,7 @@ def test_source_inventory_and_review_authority_are_exact() -> None:
     inventory = discover_source_inventory()
     rows = validate_reviewed_dispositions(inventory, load_reviewed_dispositions())
 
-    assert len(inventory.event_types) == 90
+    assert len(inventory.event_types) == 91
     assert inventory.event_types == EXPECTED_EVENTS
     assert [row["source_event_type"] for row in rows] == sorted(EXPECTED_EVENTS)
 
@@ -443,6 +444,6 @@ def test_generated_json_contains_every_event_once() -> None:
     payload = json.loads(render_generated_dispositions())
     event_types = [row["source_event_type"] for row in payload["events"]]
 
-    assert len(event_types) == 90
+    assert len(event_types) == 91
     assert len(event_types) == len(set(event_types))
     assert set(event_types) == EXPECTED_EVENTS

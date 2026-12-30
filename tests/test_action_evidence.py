@@ -20,6 +20,7 @@ def mock_log(tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any]]:
     config["paths"].update(
         runs_dir=str(work / "runs"),
         prompt_file=str(root / "prompts/planner_system.md"),
+        topics_dir=str(root / "prompts/topics"),
         memory_db=str(work / "memory.sqlite3"),
     )
     # One pause and nothing else, so each variant below breaks a known pair.

@@ -10,7 +10,7 @@ of restating their reverse-engineering conclusions.
 | --- | --- | --- | --- | ---: | ---: | ---: |
 | [`body_shift`](../../game_sources/research/body_shift/conclusion.md) | `source_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 1 | 0 | 3 |
 | [`context_menu_orders`](../../game_sources/research/context_menu_orders/conclusion.md) | `source_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 2 | 2 | 4 |
-| [`crime_and_ownership`](../../game_sources/research/crime_and_ownership/conclusion.md) | `source_proven` | 1.0.65 `a596ab4e407c...` | `high` | 0 | 0 | 3 |
+| [`crime_and_ownership`](../../game_sources/research/crime_and_ownership/conclusion.md) | `source_proven` | 1.0.65 `a596ab4e407c...` | `high` | 1 | 0 | 3 |
 | [`dialogue_options`](../../game_sources/research/dialogue_options/conclusion.md) | `live_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 1 | 0 | 2 |
 | [`inventory_transfer`](../../game_sources/research/inventory_transfer/conclusion.md) | `live_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 2 | 1 | 5 |
 | [`player_topology`](../../game_sources/research/player_topology/conclusion.md) | `live_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 1 | 0 | 4 |

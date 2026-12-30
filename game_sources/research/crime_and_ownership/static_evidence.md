@@ -21,14 +21,16 @@ uniform theft 2,500; murder, freeing slaves, smuggling, terrorism and kidnapping
 
 The price is added by `assignBountyForCrimes`, which the dialogue of whoever
 enforces the law calls after a crime was noticed. A crime that nobody notices
-costs nothing.
+costs nothing. The chance that Kenshi rolls for a theft covers only the taking
+itself. The thief's running crime is a separate record, and somebody who sees it
+can still act on it: in run `20261230-law-02` the goods passed the roll and the
+bounty came one snapshot later.
 
 ## Bounties and jail
 
 Each `Bounty` belongs to one faction and has an amount, one bit for each crime,
 and the hour it was assigned. `getBountyExpirationTime` is 0.04 hours for each
-cat, and from 10,000 cats a number of hours that Kenshi shows as never. It does
-not run while its owner is in prison. `getPercievedBounty` can insert an entry
+cat, and from 10,000 cats a number of hours that Kenshi shows as never. `getPercievedBounty` can insert an entry
 into the map while looking, so the mod walks the map instead.
 
 `getPrisonSentenceInHours` gives 16 hours without a bounty, 999,999 above 25,000
