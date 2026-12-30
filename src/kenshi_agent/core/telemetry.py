@@ -161,8 +161,8 @@ class Owner(StrictModel):
 
     faction: str = Field(max_length=200)
     player_owned: bool
-    # Wronging them is a crime when the selected person does it. Nobody can
-    # wrong outlaws, their own side, or the side whose uniform they pass in.
+    # The law protects them from the selected person. Nobody can wrong outlaws,
+    # their own side, or the side whose uniform they pass in.
     protected_by_law: bool
 
 
@@ -445,8 +445,7 @@ class NearbyEntity(StrictModel):
     visible: bool | None = None
     conscious: bool | None = None
     law: LawStanding | None = None
-    # Whether their faction is one that the selected person can commit crimes
-    # against.
+    # Whether the law protects their faction from the selected person.
     protected_by_law: bool | None = None
     # What Kenshi says this person affords the current selection right now.
     # The roles above (`has_dialogue`, `has_vendor_list`, ...) are facts about

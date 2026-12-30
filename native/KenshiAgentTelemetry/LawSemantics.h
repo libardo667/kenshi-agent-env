@@ -88,8 +88,8 @@ namespace KenshiAgentTelemetry
         return faction != NULL && !faction->notARealFaction;
     }
 
-    // Whether wronging this owner is a crime when this person does it.
-    // `BountyManager::setCrime` asks the same before it records one: no law
+    // Whether the law protects this owner from this person.
+    // `BountyManager::setCrime` asks the same before it records a crime: no law
     // protects outlaws, and nobody wrongs their own side, or the side whose
     // uniform they pass in.
     template <class CharacterT, class FactionT>
@@ -98,13 +98,22 @@ namespace KenshiAgentTelemetry
         if (!IsSomebody(owner) ||
             static_cast<int>(owner->fundamentalNPCType) ==
                 OUTLAW_FACTION_TYPE ||
-            owner == doer.getFaction() || doer.isLawEnforcement() ||
-            static_cast<int>(doer.inSomething) == IN_A_CELL)
+            owner == doer.getFaction() || doer.isLawEnforcement())
         {
             return false;
         }
         return static_cast<int>(doer.isSlave()) != NEVER_ENSLAVED ||
             owner != doer.getStateBroadcast()->getApparentFaction();
+    }
+
+    // `setCrime` records nothing while the doer sits in a cell. That passes, so
+    // it is no reason to tell a prisoner that nobody there is protected: seen
+    // live, a squad jailed by the Shek Kingdom read that it had no law.
+    template <class CharacterT, class FactionT>
+    bool IsCrimeNow(FactionT* owner, CharacterT& doer)
+    {
+        return static_cast<int>(doer.inSomething) != IN_A_CELL &&
+            IsProtectedFrom(owner, doer);
     }
 
     // Whose a thing is, as somebody looking at it would need to know.
@@ -263,7 +272,7 @@ namespace KenshiAgentTelemetry
         CharacterT* victim = WhoIsRobbed<CharacterT>(source);
         if (victim != NULL && receiver != NULL)
         {
-            if (IsProtectedFrom(victim->getFaction(), *receiver))
+            if (IsCrimeNow(victim->getFaction(), *receiver))
                 crime = CrimeOfTaking(*receiver, *victim, source, item);
             CharacterT* whoNotices = NULL;
             unnoticed = receiver->getStealingSuccessChance(

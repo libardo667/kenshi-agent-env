@@ -1205,9 +1205,11 @@ namespace
             if ((bits & 32) != 0)
                 doer.standing.apparent = &owner;
             doer.slaveState = (bits & 64) != 0 ? 3 : 0;
-            const bool expected = (bits & 31) == 0 && (bits & 96) != 32;
+            const bool expected = (bits & 15) == 0 && (bits & 96) != 32;
+            const bool inACell = (bits & 16) != 0;
             const Ownership shown(&owner, doer);
             if (IsProtectedFrom(&owner, doer) != expected ||
+                IsCrimeNow(&owner, doer) != (expected && !inACell) ||
                 shown.isProtected != expected ||
                 shown.somebodys == owner.notARealFaction)
             {

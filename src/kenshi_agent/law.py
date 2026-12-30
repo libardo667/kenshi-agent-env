@@ -38,7 +38,8 @@ LAW_RULES = (
     "Against anybody the law protects it is also a crime to attack them, pick "
     "their locks, loot them while they are unconscious, eat from their farms, "
     "carry them off, free their slaves or prisoners, or break out of their jail. "
-    "Outlaws are not protected. A crime only costs something if it is noticed.",
+    "Outlaws are not protected. A crime only costs something if it is noticed. "
+    "Nothing counts as a crime while whoever does it still sits in a cell.",
     "Every faction keeps its own bounties. One is forgotten after an hour for "
     "every 25 cats, but not while in jail, and never from 10,000 cats up. The "
     "higher the bounty, the longer the jail sentence.",
