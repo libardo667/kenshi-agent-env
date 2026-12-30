@@ -543,6 +543,17 @@ class WorldStateStore:
         self._subscribers[subscription_id] = queue
         return WorldStateSubscription(self, subscription_id, queue)
 
+    async def until_squad_news(self) -> str:
+        """Wait until something has happened to the squad that the agent was not told."""
+
+        subscription = self.subscribe()
+        try:
+            while (news := self.squad.news) is None:
+                await subscription.get()
+            return news
+        finally:
+            subscription.close()
+
     async def wait_for(
         self,
         predicate: ObservationPredicate,

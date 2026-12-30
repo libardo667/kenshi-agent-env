@@ -113,7 +113,14 @@ class ContinuousPlanExecutor:
         observation: Observation,
         *,
         remaining_run_actions: int,
+        heed_squad_alarm: bool = True,
     ) -> PlanExecutionResult:
+        """Run a plan, or as much of it as still answers what the agent knew.
+
+        The runtime's own single steps do not heed the squad alarm: one of them
+        is the pause that the alarm calls for.
+        """
+
         self.state_store.activate_plan(
             plan.plan_id,
             plan.plan_version,
@@ -125,6 +132,7 @@ class ContinuousPlanExecutor:
                 plan,
                 observation,
                 remaining_run_actions=remaining_run_actions,
+                heed_squad_alarm=heed_squad_alarm,
             )
             return result
         finally:
@@ -138,6 +146,7 @@ class ContinuousPlanExecutor:
         observation: Observation,
         *,
         remaining_run_actions: int,
+        heed_squad_alarm: bool,
     ) -> PlanExecutionResult:
         plan_started_at = self.clock.monotonic()
         plan_started_observation = observation
@@ -214,6 +223,22 @@ class ContinuousPlanExecutor:
                     reason=aborted.reason,
                     reflex_decision=reflex,
                     completed_step_ids=self._completed_step_ids,
+                )
+
+            alarm = self.state_store.squad.news if heed_squad_alarm else None
+            if alarm is not None:
+                # The steps were chosen before this happened. Whether they are
+                # still what anybody wants is for the agent to say.
+                return replace(
+                    self._abort(
+                        plan,
+                        step,
+                        observation,
+                        actions_completed,
+                        f"Stopped before the step {step.step_id!r} because {alarm}. "
+                        "It was not started, and nothing after it was.",
+                    ),
+                    handed_back=True,
                 )
 
             assumptions = evaluate_conditions(plan.assumptions, observation)

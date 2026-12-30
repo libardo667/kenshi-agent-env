@@ -104,6 +104,30 @@ from .world_state import (
 )
 
 _WorkResult = TypeVar("_WorkResult")
+
+
+def _pause_to_ask(observation: Observation, squad_news: str | None) -> PlannerDecision | None:
+    """Stop the clock over bad news, so that thinking about it costs nothing.
+
+    The agent may set the world going again as its answer. Without this the
+    question is put while the fight goes on, and is out of date by the time it
+    has been read.
+    """
+
+    telemetry = observation.telemetry
+    if (
+        squad_news is None
+        or telemetry is None
+        or telemetry.game.paused is not False
+        or "game.pause" not in telemetry.capabilities
+    ):
+        return None
+    return PlannerDecision(
+        intent="Stop the clock while the agent decides what to do.",
+        rationale=f"The world was still running and {squad_news}.",
+        action=PauseAction(paused=True),
+        confidence=1.0,
+    )
 SafetyPauseValidator = Callable[[PauseAction, Observation], PauseAction]
 
 
@@ -394,6 +418,7 @@ class RunCoordinator:
         identical_noop_plans = 0
         safety_supervisor: SafetySupervisor | None = None
         state_store: WorldStateStore | None = None
+        news_paused_for: str | None = None
 
         def identical_failure_limit_reached(reason: str) -> bool:
             nonlocal last_replan_failure, identical_replan_failures
@@ -452,8 +477,15 @@ class RunCoordinator:
                         consecutive_replans = 0
                         reset_replan_failure()
                     continue
+                squad_news = state_store.squad.news
                 reflex = pending_reflex or self.reflexes.decide(observation)
                 pending_reflex = None
+                if reflex is None and squad_news != news_paused_for:
+                    reflex = _pause_to_ask(observation, squad_news)
+                if reflex is not None:
+                    # Asked for once: a pause that does not take must not keep
+                    # the agent from being asked at all.
+                    news_paused_for = squad_news
                 if reflex is not None:
                     (
                         observation,
@@ -489,41 +521,42 @@ class RunCoordinator:
                     planner_observation = planner_observation.model_copy(
                         update={"planner_feedback": effective_feedback}
                     )
+                squad_news = state_store.squad.news
+                if squad_news is not None and squad_news not in (effective_feedback or ""):
+                    # Whoever is deciding has to know what the clock stopped for.
+                    planner_observation = planner_observation.model_copy(
+                        update={
+                            "planner_feedback": " ".join(
+                                part
+                                for part in (
+                                    f"Since you last decided, {squad_news}.",
+                                    effective_feedback,
+                                )
+                                if part
+                            )
+                        }
+                    )
                 state_store.squad.told(planner_observation)
+                news_paused_for = None
                 if self.reporter is not None:
                     self.reporter.planning_started(observation.step_index)
                 planner_source = "planner"
                 try:
                     authored_output, preemption = await self._race_with_safety_supervisor(
-                        self.planner_service.decide(planner_observation),
+                        self._unless_squad_news(
+                            self.planner_service.decide(planner_observation),
+                            state_store,
+                        ),
                         safety_supervisor,
                     )
                     if preemption is not None:
-                        planner_latency_seconds = monotonic() - planning_started
-                        self.logger.write(
-                            "strategic_planner_call",
-                            step_index=observation.step_index,
-                            payload={
-                                "source": "safety_supervisor_cancelled",
-                                "planner_latency_seconds": planner_latency_seconds,
-                                "world_revision": (
-                                    observation.world_revision.model_dump(mode="json")
-                                ),
-                                "control_mode": observation.control_mode.value,
-                                "output_type": "cancelled",
-                            },
-                        )
-                        self.logger.write(
-                            "strategic_planner_cancelled",
-                            step_index=observation.step_index,
-                            payload={
-                                "cause": preemption.cause.value,
-                                "reason": preemption.reason,
-                                "world_revision": (
-                                    preemption.observation.world_revision.model_dump(mode="json")
-                                ),
-                                "control_mode": observation.control_mode.value,
-                            },
+                        self._log_planner_cancelled(
+                            observation,
+                            source="safety_supervisor_cancelled",
+                            planner_latency_seconds=monotonic() - planning_started,
+                            cause=preemption.cause.value,
+                            reason=preemption.reason,
+                            cancelled_at=preemption.observation,
                         )
                         (
                             observation,
@@ -545,7 +578,19 @@ class RunCoordinator:
                             consecutive_replans = 0
                             reset_replan_failure()
                         continue
-                    assert authored_output is not None
+                    if authored_output is None:
+                        # The answer would have been to a question from before
+                        # this happened. The next pass stops the clock and asks
+                        # again.
+                        self._log_planner_cancelled(
+                            observation,
+                            source="squad_alarm_cancelled",
+                            planner_latency_seconds=monotonic() - planning_started,
+                            cause="squad_alarm",
+                            reason=f"Asking again because {state_store.squad.news}.",
+                            cancelled_at=state_store.latest or observation,
+                        )
+                        continue
                     if auto_brief_notice is not None:
                         self.advisor_service.acknowledge_auto_brief_seen()
                     output = authored_output.output
@@ -1072,6 +1117,57 @@ class RunCoordinator:
                 "run_finished_safety",
                 payload=outcome,
             )
+
+    @staticmethod
+    async def _unless_squad_news(
+        work: Coroutine[Any, Any, _WorkResult],
+        state_store: WorldStateStore,
+    ) -> _WorkResult | None:
+        """Do the work, or give it up when the squad needs a new decision."""
+
+        working = asyncio.ensure_future(work)
+        alarm = asyncio.ensure_future(state_store.until_squad_news())
+        try:
+            await asyncio.wait({working, alarm}, return_when=asyncio.FIRST_COMPLETED)
+            if not working.done() and alarm.exception() is None:
+                return None
+            return await working
+        finally:
+            for task in (working, alarm):
+                task.cancel()
+            await asyncio.gather(working, alarm, return_exceptions=True)
+
+    def _log_planner_cancelled(
+        self,
+        observation: Observation,
+        *,
+        source: str,
+        planner_latency_seconds: float,
+        cause: str,
+        reason: str,
+        cancelled_at: Observation,
+    ) -> None:
+        self.logger.write(
+            "strategic_planner_call",
+            step_index=observation.step_index,
+            payload={
+                "source": source,
+                "planner_latency_seconds": planner_latency_seconds,
+                "world_revision": observation.world_revision.model_dump(mode="json"),
+                "control_mode": observation.control_mode.value,
+                "output_type": "cancelled",
+            },
+        )
+        self.logger.write(
+            "strategic_planner_cancelled",
+            step_index=observation.step_index,
+            payload={
+                "cause": cause,
+                "reason": reason,
+                "world_revision": cancelled_at.world_revision.model_dump(mode="json"),
+                "control_mode": observation.control_mode.value,
+            },
+        )
 
     async def _race_with_safety_supervisor(
         self,
@@ -1926,6 +2022,7 @@ class RunCoordinator:
             plan,
             observation,
             remaining_run_actions=1,
+            heed_squad_alarm=False,
         )
         latest = result.observation
         latest = self._apply_decision_sidecars(

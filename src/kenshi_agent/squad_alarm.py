@@ -4,6 +4,11 @@ An order can take minutes and a wait up to one, and nothing asks the agent
 anything meanwhile. On the first run a fight broke out on a walk, it kept walking
 for two minutes, all three were knocked out, and it never got to choose.
 
+Thinking takes seconds too. On a later run a fight began just as a walk ended;
+the question already showed it, the world ran on while the agent thought about
+the answer, and all three were down before it came. So the clock stops first, and
+an answer or a step from before the news is not acted on.
+
 This only decides when to ask. It forbids nothing: the order stays with Kenshi,
 and the agent may well decide to carry on.
 """

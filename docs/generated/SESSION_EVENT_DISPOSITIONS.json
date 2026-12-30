@@ -550,7 +550,7 @@
   "schema_version": 1,
   "source_inventory": {
     "event_type_count": 90,
-    "fingerprint": "d9ff9e82b0d6738c0ac2c3189133042c01018b59bf72c42d3d1b84ba171a12e8",
+    "fingerprint": "3cfde6134e9c4c83b1b4a9f5f3a99385180f881822a6c078084754447c3c0d98",
     "open_string_sinks": [
       {
         "expression": "event_type",
@@ -1353,6 +1353,18 @@
         "source_file": "kenshi_agent/run_coordinator.py"
       },
       {
+        "owner": "RunCoordinator._log_planner_cancelled",
+        "sink_kind": "session_logger.write",
+        "source_event_type": "strategic_planner_call",
+        "source_file": "kenshi_agent/run_coordinator.py"
+      },
+      {
+        "owner": "RunCoordinator._log_planner_cancelled",
+        "sink_kind": "session_logger.write",
+        "source_event_type": "strategic_planner_cancelled",
+        "source_file": "kenshi_agent/run_coordinator.py"
+      },
+      {
         "owner": "RunCoordinator._log_safety_terminal",
         "sink_kind": "session_logger.write",
         "source_event_type": "safety_supervisor_terminal",
@@ -1452,18 +1464,6 @@
         "owner": "RunCoordinator._run_scheduled",
         "sink_kind": "session_logger.write",
         "source_event_type": "strategic_planner_call",
-        "source_file": "kenshi_agent/run_coordinator.py"
-      },
-      {
-        "owner": "RunCoordinator._run_scheduled",
-        "sink_kind": "session_logger.write",
-        "source_event_type": "strategic_planner_call",
-        "source_file": "kenshi_agent/run_coordinator.py"
-      },
-      {
-        "owner": "RunCoordinator._run_scheduled",
-        "sink_kind": "session_logger.write",
-        "source_event_type": "strategic_planner_cancelled",
         "source_file": "kenshi_agent/run_coordinator.py"
       },
       {

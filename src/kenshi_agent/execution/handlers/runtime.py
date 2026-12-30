@@ -167,25 +167,18 @@ class WaitHandler:
             RuntimeControlHandler(self.operation).execute(bound, context)
         )
         started = datetime.now(UTC)
-        subscription = context.world.subscribe()
-        update = asyncio.ensure_future(subscription.get())
+        alarm = asyncio.ensure_future(context.world.until_squad_news())
         try:
-            while not waiting.done():
-                alarm = context.world.squad.news
-                if alarm is not None:
-                    return self._cut_short(bound, context, started, alarm)
-                await asyncio.wait({waiting, update}, return_when=asyncio.FIRST_COMPLETED)
-                if update.done():
-                    if update.exception() is not None:
-                        # The store closed; nothing further can be learned.
-                        break
-                    update = asyncio.ensure_future(subscription.get())
+            await asyncio.wait({waiting, alarm}, return_when=asyncio.FIRST_COMPLETED)
+            # A closed store ends the alarm with an error: nothing more can be
+            # learned, and the wait runs its course.
+            if not waiting.done() and alarm.exception() is None:
+                return self._cut_short(bound, context, started, alarm.result())
             return await waiting
         finally:
-            subscription.close()
-            for task in (waiting, update):
+            for task in (waiting, alarm):
                 task.cancel()
-            await asyncio.gather(waiting, update, return_exceptions=True)
+            await asyncio.gather(waiting, alarm, return_exceptions=True)
 
     @staticmethod
     def _cut_short(
