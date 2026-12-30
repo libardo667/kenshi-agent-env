@@ -84,7 +84,7 @@ def _console_safe(value: str) -> str:
 def _build_planner(config: AppConfig, args: argparse.Namespace) -> Planner:
     kind = config.planner.kind
     if kind == "heuristic":
-        return HeuristicPlanner()
+        return HeuristicPlanner(config.planning)
     if kind == "scripted":
         if not args.script:
             raise SystemExit("--script is required for the scripted planner.")

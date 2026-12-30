@@ -3,12 +3,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import random
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
-
-from PIL import Image, ImageDraw, ImageFont
 
 from ..affordances import OPERATION_BINDING_AUTHORITY
 from ..config import MockConfig
@@ -29,6 +28,8 @@ from ..core.telemetry import (
     Disposition,
     GameState,
     InventoryItem,
+    NativeCommandStatus,
+    NativeControlState,
     NearbyEntity,
     NormalizedPointerBounds,
     TelemetrySnapshot,
@@ -48,18 +49,38 @@ from ..operation_definitions import (
     definition_for,
 )
 from .base import AgentEnvironment
+from .mock_picture import draw_town
+from .mock_town import (
+    FIRST_AID_KIT,
+    MEAL,
+    WANDERER_ID,
+    MockTown,
+    Order,
+    what_happened,
+    what_is_happening,
+)
 
 if TYPE_CHECKING:
     from ..input_boundary import ExecutionToken
+
+MINUTES_PER_LOOK = 1.0
+
+# The orders the town can carry out. Everything else the mod can do is missing
+# from this list, so nobody is offered it here.
+TOWN_CONTROL_CAPABILITIES = (
+    "control.close_active_interface",
+    "control.exit_current_building",
+    "control.go_to_place",
+    "control.open_trade_window",
+    "control.produce_resource_output",
+    "control.transfer_item",
+)
 
 
 @dataclass(slots=True)
 class MockWorld:
     location: str
-    cats: int
     hunger: float
-    food_items: int
-    first_aid_kits: int
     health: float = 100.0
     bleeding_rate: float = 0.0
     elapsed_minutes: float = 0.0
@@ -69,8 +90,6 @@ class MockWorld:
     conscious: bool = True
     hostile_nearby: bool = False
     distance_to_hostile: float | None = None
-    treated_injuries: int = 0
-    travel_progress: float = 0.0
 
 
 class MockOperationPort:
@@ -183,6 +202,35 @@ class MockOperationPort:
             message=f"Recorded UI primitive {action.kind}; mock world state did not change.",
         )
 
+    async def _town_order(
+        self,
+        action: Action,
+        *,
+        command: CommandDispatchContext,
+        token: ExecutionToken | None,
+    ) -> Transition:
+        """Hand one order to the town, which answers as the game mod would."""
+
+        del token
+        environment = self._environment
+        order = environment.town.take_order(
+            action,
+            command_id=command.command_id,
+            based_on=command.based_on_revision.telemetry_sequence or 0,
+            sequence=environment._sequence + 1,
+        )
+        if order.ended_at is not None:
+            environment._note(order)
+        if order.status is NativeCommandStatus.ACCEPTED:
+            # Giving somebody an order sets a paused game going again.
+            environment.world.paused = False
+        return await self._finish(
+            action,
+            command,
+            message=f"The town answered {order.status.value}: {order.reason}.",
+            order=order,
+        )
+
     async def _finish(
         self,
         action: Action,
@@ -191,6 +239,7 @@ class MockOperationPort:
         message: str,
         primitive_actions: int = 1,
         semantic: SemanticActionReceipt | None = None,
+        order: Order | None = None,
     ) -> Transition:
         started = datetime.now(UTC)
         environment = self._environment
@@ -206,17 +255,19 @@ class MockOperationPort:
             success = True
             environment._events.append("The mock character survived one in-game day.")
         observation = await environment.observe()
+        taken = order is None or order.status is not NativeCommandStatus.REJECTED
         receipt = ActionReceipt(
             action=action,
             control_mode=environment.control_mode,
-            accepted=True,
-            executed=True,
+            accepted=taken,
+            executed=taken,
             dry_run=False,
             started_at=started,
             finished_at=datetime.now(UTC),
             primitive_actions=primitive_actions,
             message=message,
             semantic=semantic,
+            native_acknowledgement=order.acknowledgement() if order is not None else None,
             command_id=command.command_id,
             started_after_revision=command.based_on_revision,
             completed_at_revision=observation.world_revision,
@@ -232,19 +283,21 @@ class MockOperationPort:
             events=observation.events,
         )
 
-    exit_current_building = _record
-    go_to_place = _record
+    exit_current_building = _town_order
+    go_to_place = _town_order
+    produce_resource_output = _town_order
+    open_trade_window = _town_order
+    transfer_item = _town_order
+    close_active_interface = _town_order
+    # Nothing below changes the town, and it does not claim otherwise: none of
+    # these is among the capabilities it reports, so none is ever offered.
     move_in_direction = _record
     move_to_character = _record
     perform_context_action = _record
     perform_character_order = _record
     perform_object_order = _record
-    produce_resource_output = _record
     regroup_with_squad_member = _record
     respond_to_immediate_threat = _record
-    transfer_item = _record
-    open_trade_window = _record
-    close_active_interface = _record
     activate_ui_control = _record
     confirm_character_editor = _record
     select_dialogue_option = _record
@@ -282,6 +335,8 @@ class MockEnvironment(AgentEnvironment):
         self._events: list[str] = []
         self._last_observation: Observation | None = None
         self.world = self._new_world()
+        self.town = self._new_town()
+        self._diary: list[str] = []
         self._mechanics = MockOperationPort(self)
 
     @property
@@ -291,11 +346,23 @@ class MockEnvironment(AgentEnvironment):
     def _new_world(self) -> MockWorld:
         return MockWorld(
             location=self.config.start_location,
-            cats=self.config.start_cats,
             hunger=self.config.start_hunger,
-            food_items=self.config.start_food_items,
-            first_aid_kits=self.config.start_first_aid_kits,
         )
+
+    def _new_town(self) -> MockTown:
+        return MockTown(
+            carrying=Counter(
+                {
+                    MEAL: self.config.start_food_items,
+                    FIRST_AID_KIT: self.config.start_first_aid_kits,
+                }
+            ),
+            money=self.config.start_cats,
+        )
+
+    @property
+    def _minutes_into_the_day(self) -> int:
+        return int(self.config.start_minute_of_day + self.world.elapsed_minutes) % 1440
 
     async def reset(self, *, seed: int | None = None) -> Observation:
         if seed is not None:
@@ -307,6 +374,8 @@ class MockEnvironment(AgentEnvironment):
         self._frame_sequence = 0
         self._events = ["Episode reset in the mock world."]
         self.world = self._new_world()
+        self.town = self._new_town()
+        self._diary = []
         return await self.observe()
 
     async def observe(self) -> Observation:
@@ -317,6 +386,11 @@ class MockEnvironment(AgentEnvironment):
 
     async def _observe(self, *, capture: bool) -> Observation:
         self._sequence += 1
+        if self.town.current_order is not None and not self.world.paused:
+            # The clock runs while somebody is carrying out an order, by the same
+            # amount each time anybody looks, so a slow computer and a quick one
+            # play the same day.
+            self._advance_time(MINUTES_PER_LOOK)
         screenshot = None
         screenshot_hash = None
         if capture:
@@ -337,12 +411,14 @@ class MockEnvironment(AgentEnvironment):
                     conscious=True,
                 )
             )
-        day = int(self.world.elapsed_minutes // 1440) + 1
-        minute_of_day = int(self.world.elapsed_minutes % 1440)
+        nearby.extend(self.town.people())
+        minute_of_day = self._minutes_into_the_day
+        inventories = self.town.open_inventories()
         telemetry = TelemetrySnapshot(
             sequence=self._sequence,
             captured_at=datetime.now(UTC),
             source="mock",
+            identity_session_id=self.run_id,
             capabilities=[
                 "camera.position",
                 "camera.recovery",
@@ -356,25 +432,45 @@ class MockEnvironment(AgentEnvironment):
                 "roster.hunger",
                 "roster.health",
                 "nearby.visible_entities",
+                "nearby.characters",
+                "identity.stable_handles",
+                "roster.indoors",
+                "ui.inventory",
                 "ui.visible_controls",
+                "world.context_targets",
+                "world.places",
+                "world.resource_operators",
+                *(
+                    TOWN_CONTROL_CAPABILITIES
+                    if self.control_mode is ControlMode.NATIVE_ASSISTED
+                    else ()
+                ),
             ],
+            controller_commands=NativeControlState(
+                available=True, commands=self.town.acknowledgements()
+            )
+            if self.control_mode is ControlMode.NATIVE_ASSISTED
+            else NativeControlState(),
             game=GameState(
                 loaded=True,
                 paused=self.world.paused,
                 speed_multiplier=float(self.world.speed),
-                day=day,
+                day=self._day,
                 hour=minute_of_day // 60,
                 minute=minute_of_day % 60,
                 elapsed_minutes=self.world.elapsed_minutes,
-                money=self.world.cats,
+                money=self.town.money,
                 location_name=self.world.location,
             ),
             camera=CameraState(
                 position=Vec3(x=0.0, y=22.0, z=0.0),
-                center=Vec3(x=self.world.travel_progress, y=0.0, z=0.0),
+                center=self.town.position,
             ),
             ui=UIState(
-                active_screen="world",
+                active_screen="inventory" if inventories else "world",
+                open_inventory_windows=len(inventories),
+                open_inventories=inventories,
+                open_inventories_complete=True,
                 modal_open=False,
                 character_editor_open=False,
                 dialogue_open=False,
@@ -419,43 +515,40 @@ class MockEnvironment(AgentEnvironment):
                     ),
                 ],
             ),
-            primary_character_id="mock:wanderer",
-            selected_character_ids=["mock:wanderer"],
+            primary_character_id=WANDERER_ID,
+            selected_character_ids=[WANDERER_ID],
+            selected_character_ids_complete=True,
+            roster_complete=True,
             roster=[
                 CharacterState(
-                    id="mock:wanderer",
+                    id=WANDERER_ID,
                     name="Wanderer",
                     alive=self.world.alive,
                     conscious=self.world.conscious,
                     down=not self.world.conscious,
                     in_combat=self.world.hostile_nearby,
-                    position=Vec3(x=self.world.travel_progress, y=0.0, z=0.0),
+                    position=self.town.position,
+                    indoors=self.town.inside is not None,
                     movement_speed=18.0 if self.world.conscious else 0.0,
                     hunger=self.world.hunger,
                     bleeding_rate=self.world.bleeding_rate,
-                    food_items=self.world.food_items,
-                    first_aid_kits=self.world.first_aid_kits,
+                    food_items=self.town.carrying[MEAL],
+                    first_aid_kits=self.town.carrying[FIRST_AID_KIT],
                     current_goal="Survive one day",
                     inventory=[
-                        *(
-                            [InventoryItem(name="Dried Meat", quantity=self.world.food_items)]
-                            if self.world.food_items
-                            else []
-                        ),
-                        *(
-                            [
-                                InventoryItem(
-                                    name="Basic First Aid Kit",
-                                    quantity=self.world.first_aid_kits,
-                                )
-                            ]
-                            if self.world.first_aid_kits
-                            else []
-                        ),
+                        InventoryItem(name=name, quantity=count)
+                        for name, count in sorted(self.town.carrying.items())
+                        if count > 0
                     ],
+                    inventory_complete=True,
                 )
             ],
             nearby_entities=nearby,
+            nearby_entities_complete=True,
+            places=self.town.places(minute_of_day),
+            places_complete=True,
+            world_targets=self.town.world_targets(),
+            world_targets_complete=True,
         )
         events = list(self._events)
         self._events.clear()
@@ -530,12 +623,29 @@ class MockEnvironment(AgentEnvironment):
             semantic,
         )
 
+    @property
+    def _day(self) -> int:
+        started = self.config.start_minute_of_day + self.world.elapsed_minutes
+        return int(started // 1440) + 1
+
+    def _note(self, order: Order) -> None:
+        happened = what_happened(order)
+        if happened is not None:
+            clock = self._minutes_into_the_day
+            self._diary.append(f"{clock // 60:02d}:{clock % 60:02d}  {happened}")
+
     def _advance_time(self, minutes: float) -> None:
         if self.world.paused:
             self._events.append("Time did not advance because the mock game is paused.")
             return
         scaled = max(0.0, minutes * self.world.speed)
         self.world.elapsed_minutes += scaled
+        order = self.town.current_order
+        self.town.advance(
+            scaled, minute_of_day=self._minutes_into_the_day, sequence=self._sequence
+        )
+        if order is not None and order.ended_at is not None:
+            self._note(order)
         self.world.hunger = max(0.0, self.world.hunger - scaled * 0.00075)
         if self.world.bleeding_rate > 0:
             self.world.health -= self.world.bleeding_rate * scaled * 0.08
@@ -564,35 +674,19 @@ class MockEnvironment(AgentEnvironment):
 
     def _render_screenshot(self) -> Path:
         path = self.run_dir / f"mock_frame_{self._sequence:05d}.png"
-        image = Image.new("RGB", (1280, 720), (205, 190, 154))
-        draw = ImageDraw.Draw(image)
-        font = ImageFont.load_default()
-        draw.rectangle((0, 0, 1280, 78), fill=(44, 42, 36))
-        draw.text((24, 20), "KENSHI AGENT MOCK", fill=(235, 235, 225), font=font)
-        draw.text(
-            (24, 44),
-            f"{self.world.location} | cats {self.world.cats} | hunger {self.world.hunger:.1f}",
-            fill=(235, 235, 225),
-            font=font,
-        )
-        draw.rectangle((55, 110, 1225, 600), outline=(70, 65, 54), width=3)
-        draw.ellipse((600, 340, 622, 362), fill=(45, 68, 78))
-        draw.text((570, 370), "Wanderer", fill=(30, 30, 30), font=font)
-        if self.world.hostile_nearby:
-            draw.ellipse((820, 300, 845, 325), fill=(105, 35, 30))
-            draw.text((790, 330), "Hungry Bandit", fill=(90, 20, 20), font=font)
-        draw.rectangle((0, 625, 1280, 720), fill=(55, 53, 47))
-        draw.text(
-            (24, 645),
-            f"Day {int(self.world.elapsed_minutes // 1440) + 1}  "
-            f"{int(self.world.elapsed_minutes % 1440) // 60:02d}:"
-            f"{int(self.world.elapsed_minutes % 60):02d}  "
-            f"HP {self.world.health:.1f}  Food {self.world.food_items}  "
-            f"Aid {self.world.first_aid_kits}",
-            fill=(240, 240, 230),
-            font=font,
-        )
-        image.save(path)
+        order = self.town.current_order
+        draw_town(
+            self.town,
+            title=self.world.location,
+            minute_of_day=self._minutes_into_the_day,
+            day=self._day,
+            health=self.world.health,
+            doing=None if order is None else what_is_happening(order),
+            hostile_distance=(
+                self.world.distance_to_hostile if self.world.hostile_nearby else None
+            ),
+            diary=self._diary,
+        ).save(path)
         return path
 
     async def close(self) -> None:

@@ -789,7 +789,7 @@ class RunCoordinator:
                         "planner_latency_seconds": planner_latency_seconds,
                     },
                 )
-                if observation.mode == "live" and not plan.based_on_revision.same_snapshot_as(
+                if not plan.based_on_revision.same_snapshot_as(
                     observation.world_revision
                 ):
                     rebase_errors = live_plan_rebase_errors(
