@@ -26,6 +26,7 @@ from kenshi_agent.core.planning import PlannerDecision
 from kenshi_agent.core.telemetry import TelemetrySnapshot
 from kenshi_agent.core.topics import ClosedTopic, OpenTopic, TopicGuide
 from kenshi_agent.env.mock import MockEnvironment
+from kenshi_agent.observation_budget import PlannerPayloadContextError
 from kenshi_agent.outcome_recorder import OutcomeRecorder
 from kenshi_agent.planner_context import render_planner_payload
 from kenshi_agent.planners.base import Planner
@@ -345,26 +346,76 @@ def test_a_small_model_is_told_which_topics_it_had_no_room_for() -> None:
     }
 
 
-def test_the_guide_never_takes_the_place_of_what_is_there_now() -> None:
-    bandits = [
-        {"id": f"b{n}", "name": f"Dust Bandit {n}", "disposition": "hostile", "distance": n}
-        for n in range(40)
-    ]
-    telemetry = _telemetry(nearby_entities=bandits)
-    guide = TopicGuide(
-        open=[OpenTopic(name="fighting", because=ASKED_FOR, text="x" * 4_000, asked_for=True)]
+def _in_a_crowd(*, topic: int, asked_for: bool = False) -> Observation:
+    telemetry = _telemetry(
+        nearby_entities=[
+            {"id": f"b{n}", "name": f"Dust Bandit {n}", "disposition": "hostile", "distance": n}
+            for n in range(40)
+        ],
+        known_map_destinations=[
+            {"id": f"t{n}", "name": f"Town {n}", "distance": 900.0 - n} for n in range(30)
+        ],
+        warnings=["Something could not be read."],
     )
-    observation = _observation(guide).model_copy(update={"telemetry": telemetry})
+    because = ASKED_FOR if asked_for else "Hostile nearby."
+    guide = TopicGuide(
+        open=[
+            OpenTopic(name="fighting", because=because, text="x" * topic, asked_for=asked_for)
+        ]
+    )
+    return _observation(guide).model_copy(
+        update={"telemetry": telemetry, "events": ["Somebody shouted."]}
+    )
+
+
+@pytest.mark.parametrize("asked_for", [False, True])
+def test_the_guide_never_takes_the_place_of_the_people_nearby(asked_for: bool) -> None:
+    observation = _in_a_crowd(topic=4_000, asked_for=asked_for)
     whole = render_planner_payload(observation)
 
-    def kept(less: int) -> tuple[int, int]:
-        seen = json.loads(render_planner_payload(observation, max_chars=len(whole) - less))
-        return len(seen["telemetry"]["nearby_entities"]), len(seen["topics"]["open"])
+    def seen(less: int) -> tuple[int, int, int]:
+        payload = json.loads(render_planner_payload(observation, max_chars=len(whole) - less))
+        return (
+            len(payload["telemetry"]["nearby_entities"]),
+            len(payload["telemetry"]["known_map_destinations"]),
+            len(payload["topics"]["open"]),
+        )
 
-    assert kept(0) == (40, 1)
-    assert kept(1_000) == (40, 0)
-    people, topics = kept(8_000)
+    assert seen(0) == (40, 30, 1)
+    if asked_for:
+        # What the model wanted to read outlasts the distant towns.
+        people, towns, topics = seen(1_000)
+        assert (people, topics) == (40, 1) and 0 < towns < 30
+    else:
+        assert seen(1_000) == (40, 30, 0)
+    people, _, topics = seen(8_000)
     assert 0 < people < 40 and topics == 0
+
+
+def test_leaving_the_guide_out_is_enough_whenever_it_can_be() -> None:
+    observation = _in_a_crowd(topic=4_000)
+    whole = render_planner_payload(observation)
+    for less in (1, 1_500, 3_000):
+        budget = json.loads(render_planner_payload(observation, max_chars=len(whole) - less))[
+            "observation_budget"
+        ]
+        assert budget["omitted"] == {
+            "collections": {"topics.open": {"original": 1, "retained": 0}},
+            "fields": [],
+        }
+
+
+def test_naming_what_did_not_fit_never_stops_a_run() -> None:
+    def smallest(because: str) -> int:
+        guide = TopicGuide(
+            open=[OpenTopic(name=name, because=because, text="Run.") for name in BOOK.topics]
+        )
+        with pytest.raises(PlannerPayloadContextError) as refused:
+            render_planner_payload(_observation(guide), max_chars=1)
+        return refused.value.required_units
+
+    # The reasons are worth reading, but only where there is room for them.
+    assert smallest("In a fight: Beep. " * 15) == smallest("In a fight.")
 
 
 class _Silent(Planner):
@@ -393,21 +444,25 @@ def test_long_instructions_are_a_warning_once_and_never_a_stop(
     assert "50%" in caplog.messages[0]
 
 
-def test_the_operator_is_told_once_what_a_model_does_not_see(
+def test_the_operator_is_told_what_a_model_does_not_see(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    guide = TopicGuide(open=[OpenTopic(name="fighting", because=ASKED_FOR, text="x" * 30_000)])
-    whole = render_planner_payload(_observation(guide))
+    observation = _in_a_crowd(topic=30_000)
+    whole = render_planner_payload(observation)
     planner = _Silent()
+
+    def told(less: int) -> list[str]:
+        caplog.clear()
+        planner.warn_if_shortened(render_planner_payload(observation, max_chars=len(whole) - less))
+        return list(caplog.messages)
+
     with caplog.at_level(logging.WARNING):
-        planner.warn_if_shortened(whole)
-        assert caplog.messages == []
-        for _ in range(2):
-            planner.warn_if_shortened(
-                render_planner_payload(_observation(guide), max_chars=len(whole) - 100)
-            )
-    assert len(caplog.messages) == 1
-    assert "1 of 1 topics.open" in caplog.messages[0]
+        assert told(0) == []
+        assert len(first := told(100)) == 1 and "1 of 1 topics.open" in first[0]
+        assert told(200) == []
+        # Losing sight of people is news, though something was missing before.
+        assert len(later := told(35_000)) == 1 and "telemetry.nearby_entities" in later[0]
+        assert told(100) == []
 
 
 @pytest.mark.parametrize("config_name", ["default.yaml", "live.yaml"])

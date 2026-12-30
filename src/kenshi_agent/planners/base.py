@@ -626,7 +626,7 @@ def prepared_budgeted_input(
 
 class Planner(ABC):
     _told_it_is_crowded = False
-    _told_it_is_shortened = False
+    _told_left_out: frozenset[str] = frozenset()
 
     def warn_if_crowded(
         self,
@@ -652,22 +652,23 @@ class Planner(ABC):
             _LOG.warning(warning)
 
     def warn_if_shortened(self, payload: str) -> None:
-        """Warn once in a run that this model does not see everything, and go on."""
+        """Say when a kind of thing is first left out for this model, and go on."""
 
-        if self._told_it_is_shortened:
-            return
         budget = json.loads(payload).get("observation_budget")
         if budget is None:
             return
-        self._told_it_is_shortened = True
+        collections, fields = budget["omitted"]["collections"], budget["omitted"]["fields"]
+        kinds = self._told_left_out.union(collections, fields)
+        if kinds == self._told_left_out:
+            return
+        self._told_left_out = kinds
         missing = [
             f"{count['original'] - count['retained']} of {count['original']} {name}"
-            for name, count in budget["omitted"]["collections"].items()
+            for name, count in collections.items()
         ]
         _LOG.warning(
-            "This model can read too little for everything there is to know now. Left out: "
-            + ", ".join(missing + budget["omitted"]["fields"])
-            + "."
+            "To be sure that a request fits this model, it is shown less than there is "
+            "to know now. Left out: " + ", ".join(missing + fields) + "."
         )
 
     def prepare_input(

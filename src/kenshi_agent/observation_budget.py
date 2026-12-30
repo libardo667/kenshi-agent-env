@@ -126,6 +126,18 @@ def budget_observation_payload(
         else:
             undo()
 
+    open_topics = original["topics"]["open"]
+    if open_topics:
+        attempt(
+            _set_mutator(
+                f"topics.{_NO_ROOM}",
+                [
+                    {"name": topic["name"], "because": topic["because"]}
+                    for topic in open_topics
+                ],
+            )
+        )
+
     telemetry = original.get("telemetry")
     if isinstance(telemetry, dict):
         native = telemetry["controller_commands"]
@@ -311,6 +323,14 @@ def budget_observation_payload(
                     entity,
                 )
             )
+
+    # The model asked for these, so they come before what is further away. What
+    # opened by itself waits until everything that is true right now is in.
+    for topic in open_topics:
+        if topic["asked_for"]:
+            attempt(_open_topic_mutator(topic))
+
+    if isinstance(telemetry, dict):
         for place in telemetry["places"]:
             attempt(_append_mutator("telemetry.places", place))
         retained_world_target_ids = {
@@ -326,10 +346,15 @@ def budget_observation_payload(
                 )
             )
 
-    # The guide comes after all that is true right now. What the model asked for
-    # goes before what opened by itself.
-    for topic in sorted(original["topics"]["open"], key=lambda item: not item["asked_for"]):
-        attempt(_open_topic_mutator(topic))
+        for town in sorted(
+            telemetry["known_map_destinations"],
+            key=lambda item: (item["distance"], item["id"]),
+        ):
+            attempt(_append_mutator("telemetry.known_map_destinations", town))
+
+    for topic in open_topics:
+        if not topic["asked_for"]:
+            attempt(_open_topic_mutator(topic))
 
     return text
 
@@ -347,10 +372,6 @@ def irreducible_payload(
     retained["events"] = []
     if original["topics"]["open"]:
         retained["topics"]["open"] = []
-        retained["topics"][_NO_ROOM] = [
-            {"name": topic["name"], "because": topic["because"]}
-            for topic in original["topics"]["open"]
-        ]
     retained["recent_action_outcomes"] = (
         [deepcopy(original["recent_action_outcomes"][-1])]
         if original["recent_action_outcomes"]
@@ -704,10 +725,9 @@ def _open_topic_mutator(topic: JsonObject) -> Callable[[JsonObject], UndoMutatio
         guide = candidate["topics"]
         before = dict(guide)
         guide["open"] = [*guide["open"], topic]
-        if named := [item for item in guide[_NO_ROOM] if item["name"] != topic["name"]]:
+        named = [item for item in guide.pop(_NO_ROOM, []) if item["name"] != topic["name"]]
+        if named:
             guide[_NO_ROOM] = named
-        else:
-            del guide[_NO_ROOM]
 
         def undo() -> None:
             guide.clear()

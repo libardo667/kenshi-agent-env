@@ -314,6 +314,7 @@ class BorrowedDesktop(DeafKenshi):
         self.restore_cursor_after_input = True
         self.alt_tab_after_input = False
         self._lease_interrupted = False
+        self.their_last_input = 5
 
     def SetForegroundWindow(self, hwnd: int) -> bool:
         super().SetForegroundWindow(hwnd)
@@ -325,7 +326,7 @@ class BorrowedDesktop(DeafKenshi):
         return True
 
     def _last_input_tick(self) -> int:
-        return 5
+        return self.their_last_input
 
     def _cursor_position(self) -> tuple[int, int]:
         return (0, 0)
@@ -353,3 +354,19 @@ def test_waking_kenshi_is_not_taken_for_somebody_taking_over(
     assert desktop.heard == [False, True]
     assert desktop._lease_interrupted is they_switch
     assert desktop.front == left_in_front
+
+
+def test_a_window_they_chose_before_the_wake_is_the_one_they_get_back() -> None:
+    desktop = BorrowedDesktop(they_switch=False)
+
+    async def press() -> None:
+        async with desktop.safety_input_lease():
+            desktop.front = desktop.THEIR_NEXT
+            desktop.their_last_input += 1
+            await desktop.execute_safety(KeyAction(key="space"))
+
+    asyncio.run(press())
+
+    assert desktop.heard == [False, True]
+    assert desktop._lease_interrupted
+    assert desktop.front == desktop.THEIR_NEXT
