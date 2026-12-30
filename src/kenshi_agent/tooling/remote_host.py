@@ -299,6 +299,49 @@ class Host:
         record = self._record("dependencies")
         return not record or record == self._dependencies(revision)
 
+    def running_mods_commit(self) -> str:
+        """A commit that understands the mod Kenshi has open.
+
+        Usually the one checked out. After a deploy that got no further than the
+        checkout it is an earlier one.
+        """
+
+        head = self.git("rev-parse", "HEAD")
+        record = self._record("mod")
+        if not record or record["dll"] != self._installed_mod_hash() or self.mod_matches(head):
+            return head
+        for commit in self.git("log", "--format=%H", head, "--", "native").splitlines():
+            if self._native_tree(commit) == record["source"]:
+                return commit
+        return head
+
+    def quicksave_and_close(self) -> None:
+        """Close Kenshi with the code its open mod was built from.
+
+        The new commit may not be able to read what that mod reports, and code
+        that cannot read the game cannot save it either.
+        """
+
+        commit = self.running_mods_commit()
+        if not self.can_quicksave(commit):
+            raise HostError(
+                "The code Kenshi's mod was built from cannot quicksave before closing it. "
+                "Nothing was changed. Save and close Kenshi on the laptop, then deploy again."
+            )
+        head = self.git("rev-parse", "HEAD")
+        if commit != head:
+            self.git("checkout", "--quiet", "--force", "--detach", commit)
+        try:
+            self.step(
+                "Quicksave and close Kenshi", "./dev", "stop", "--save", "--timeout", "30"
+            )
+            self.windows(refresh=True)
+            if self.game_running():
+                raise HostError("Kenshi is still open, so nothing was replaced.")
+        finally:
+            if commit != head:
+                self.git("checkout", "--quiet", "--force", "--detach", head)
+
     def can_quicksave(self, revision: str) -> bool:
         """Ask that commit's own ``./dev`` parser, which is what will be run."""
 
@@ -447,11 +490,8 @@ def install(host: Host, request: dict[str, Any]) -> int:
             "This commit needs a new build of the mod, and Kenshi has the old one open. "
             "Nothing was changed. Add --close-game to quicksave and close it first."
         )
-    if build_mod and host.game_running() and not host.can_quicksave(target):
-        raise HostError(
-            "This older commit cannot quicksave before closing Kenshi. Nothing was "
-            "changed. Save and close Kenshi on the laptop, then deploy again."
-        )
+    if build_mod and host.game_running():
+        host.quicksave_and_close()
     dependencies = host._record("dependencies") or host._dependencies("HEAD")
     # Recorded before the checkout moves, so a failure later is still visible.
     host._write_record("dependencies", dependencies)
@@ -474,11 +514,6 @@ def install(host: Host, request: dict[str, Any]) -> int:
     if not build_mod:
         say("==> The installed mod already matches this code")
         return 0
-    if host.game_running():
-        host.step("Quicksave and close Kenshi", "./dev", "stop", "--save", "--timeout", "30")
-        host.windows(refresh=True)
-        if host.game_running():
-            raise HostError("Kenshi is still open, so the mod was not replaced.")
     built = host.local_app_data() / "KenshiAgent/build/native/bin/KenshiAgentTelemetry.dll"
     host.powershell_script("Build and test the mod", "build_native.ps1")
     host.powershell_script(

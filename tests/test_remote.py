@@ -97,6 +97,10 @@ command = sys.argv[1]
 with (fake / "steps.log").open("a") as log:
     log.write("dev " + " ".join(sys.argv[1:]) + "\\n")
 if command == "stop":
+    # Like the real thing, it cannot save a game whose mod it does not understand.
+    installed = fake.parent / "Kenshi/mods/KenshiAgentTelemetry/KenshiAgentTelemetry.dll"
+    if installed.exists() and installed.read_text() != pathlib.Path("native/mod.cpp").read_text():
+        sys.exit(4)
     (fake / "game-open").unlink()
 if command == "recover" and not (fake / "stuck-playing").exists():
     (fake / "playing").unlink(missing_ok=True)
@@ -576,18 +580,54 @@ def test_deploy_keeps_ignored_laptop_files_a_commit_would_replace(laptop: Laptop
     assert (laptop.there / "staging/notes.txt").read_text() == "mine\n"
 
 
-def test_an_old_commit_cannot_strand_an_open_game(laptop: Laptop) -> None:
+def _without_quicksave(laptop: Laptop) -> None:
     parser = "src/kenshi_agent/tooling/dev_cli.py"
     text = (laptop.here / parser).read_text()
     laptop.write(laptop.here, parser, text.replace('"--save"', '"--other"'))
-    laptop.write(laptop.here, "native/mod.cpp", "mod old")
+
+
+def test_a_game_that_the_laptops_code_cannot_save_is_left_open(laptop: Laptop) -> None:
+    _without_quicksave(laptop)
     laptop.commit("before stop --save")
+    assert laptop.remote("deploy").returncode == 0
     before = laptop.head()
-    laptop.flag("game-open")
+    laptop.write(laptop.here, "native/mod.cpp", "mod two")
+    laptop.commit("mod two")
+    game = laptop.flag("game-open")
+
     refused = laptop.remote("deploy", "--close-game")
+
     assert refused.returncode != 0
     assert "cannot quicksave" in refused.stderr
     assert laptop.head() == before
+    assert game.exists()
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("older", [False, True])
+def test_an_open_game_is_saved_by_code_that_understands_its_mod(
+    laptop: Laptop, interrupted: bool, older: bool
+) -> None:
+    assert laptop.remote("deploy").returncode == 0
+    laptop.write(laptop.here, "native/mod.cpp", "mod two")
+    if older:
+        _without_quicksave(laptop)
+    target = laptop.commit("mod two")
+    if interrupted:
+        # The code arrived, the mod did not, and Kenshi was opened again.
+        broken = laptop.flag("build-broken")
+        assert laptop.remote("deploy").returncode != 0
+        assert laptop.head() == target
+        broken.unlink()
+    game = laptop.flag("game-open")
+
+    result = laptop.remote("deploy", "--close-game")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not game.exists()
+    assert laptop.head() == target
+    installed = laptop.kenshi / "mods/KenshiAgentTelemetry/KenshiAgentTelemetry.dll"
+    assert installed.read_text() == "mod two"
 
 
 def test_start_carries_this_computers_run_settings(laptop: Laptop, tmp_path: Path) -> None:
