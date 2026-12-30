@@ -31,6 +31,11 @@ from ..types import OperationHandler
 from .kenshi_surface import KenshiControlSurface
 from .movement import AtomicMovementHandler, NativeMovementHandler
 
+# The mod gives up on a window, a reply or a confirmation after ten seconds and
+# says which it was. This has to outlast that, or the wait ends first and the
+# reason is never read.
+UI_TERMINAL_TIMEOUT_SECONDS = 12.0
+
 
 def _selected_resource_operator_is_active(
     telemetry: TelemetrySnapshot,
@@ -390,7 +395,7 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_TRADE_WINDOW_WIRE_COMMAND,
             require_dialogue_target=False,
             await_terminal_without_playback=True,
-            deferred_terminal_timeout_seconds=10.0,
+            deferred_terminal_timeout_seconds=UI_TERMINAL_TIMEOUT_SECONDS,
         )
 
     async def _execute_close_active_interface(
@@ -452,7 +457,7 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_CONFIRM_CHARACTER_EDITOR_WIRE_COMMAND,
             require_dialogue_target=False,
             await_terminal_without_playback=True,
-            deferred_terminal_timeout_seconds=10.0,
+            deferred_terminal_timeout_seconds=UI_TERMINAL_TIMEOUT_SECONDS,
         )
 
     async def _execute_select_dialogue_option(
@@ -485,7 +490,7 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_DIALOGUE_OPTION_WIRE_COMMAND,
             require_dialogue_target=False,
             await_terminal_without_playback=True,
-            deferred_terminal_timeout_seconds=10.0,
+            deferred_terminal_timeout_seconds=UI_TERMINAL_TIMEOUT_SECONDS,
         )
 
     async def _execute_activate_ui_control(

@@ -141,7 +141,7 @@ def test_native_plugin_requires_causal_exact_target_command_requests() -> None:
     )
 
 
-def test_native_plugin_publishes_plural_records_and_keeps_clock_control_independent() -> None:
+def test_native_plugin_publishes_plural_records() -> None:
     source = _plugin_source()
 
     assert "PublishedNativeCommandRecord" not in source
@@ -153,15 +153,6 @@ def test_native_plugin_publishes_plural_records_and_keeps_clock_control_independ
     ]
     assert "g_nativeAcknowledgementCount" in publisher
     assert "SerializeNativeCommandAcknowledgement" in publisher
-
-    dispatch = source[source.index("void ProcessNativeCommandRequest") :]
-    concurrency_gate = dispatch[
-        dispatch.index("if (g_activeNativeCommand.active") : dispatch.index(
-            "if (request.controlMode != \"native_assisted\")"
-        )
-    ]
-    assert "NativeCommandControlsTime(request.command)" in concurrency_gate
-    assert "g_activeNativeCommand.isSquadRegroup = false" not in concurrency_gate
 
 
 def test_native_character_editor_confirmation_uses_exact_game_owned_control() -> None:

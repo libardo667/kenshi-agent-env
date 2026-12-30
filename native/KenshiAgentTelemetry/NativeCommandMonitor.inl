@@ -142,7 +142,18 @@
                           gui, g_activeNativeCommand.destinationId)
                     : NULL;
             if (firstWindow == NULL || secondWindow == NULL)
+            {
+                // Kenshi may never open the pair, and says nothing when it
+                // does not.
+                if (GetTickCount() -
+                        g_activeNativeCommand.tradeWindowStartedTick >=
+                    10000)
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled", "trade_window_timeout");
+                }
                 return;
+            }
 
             // Open is not the same as reachable, and `showTradeWindow` does not
             // care: it draws whichever two hands it is given, from any distance.

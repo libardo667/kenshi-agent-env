@@ -772,7 +772,9 @@ def test_a_world_somebody_loaded_by_hand_is_paused_too(
         """Not ready for the launcher when somebody clicks Continue."""
 
         async def answer(self) -> None:
-            for _ in range(20):
+            # Clicked well before the launch gives up, even on a busy machine:
+            # a launch that ends first is right to say it loaded no world.
+            for _ in range(3):
                 self.publish()
                 await asyncio.sleep(0.01)
             await asyncio.sleep(loading_seconds)

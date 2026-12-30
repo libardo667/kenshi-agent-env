@@ -126,6 +126,10 @@ namespace KenshiAgentTelemetry
     bool NativeCommandControlsTime(const std::string& command);
     bool NativeCommandDrivesTitleScreen(const std::string& command);
     bool NativeCommandClosesWindows(const std::string& command);
+    // Whether a new command has to be refused until the tracked one is over.
+    bool NativeCommandMustWaitFor(
+        const std::string& trackedCommand,
+        const std::string& newCommand);
 
     bool IsValidCommandId(const std::string& value);
 

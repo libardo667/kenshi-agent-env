@@ -73,10 +73,18 @@
         // a pathing or productive-work command is active; otherwise advancing
         // that command requires the keyboard even though `GameWorld` already
         // exposes the exact native clock operations.
+        //
+        // Nor does any other command wait for the one being tracked. Tracking
+        // is how the mod reports what became of an order; Kenshi itself takes a
+        // new one at any moment, and the agent can stop watching an order it
+        // no longer wants. `BeginActiveNativeCommand` hands tracking over once
+        // the new command has been accepted, so a refused one changes nothing.
         if (g_activeNativeCommand.active &&
-            !KenshiAgentTelemetry::NativeCommandControlsTime(request.command))
+            KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                g_activeNativeCommand.command,
+                request.command))
         {
-            RejectNativeCommand(request, "command_already_active");
+            RejectNativeCommand(request, "survey_still_running");
             return;
         }
         const bool isApproach = request.command == "approach_confirmed_vendor";
@@ -240,8 +248,7 @@
                 "dialogue_option_selected",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId.clear();
@@ -320,8 +327,7 @@
                 "character_editor_confirmation_requested",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId.clear();
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId.clear();
@@ -1256,8 +1262,7 @@
                 "resource_survey_captured",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId.clear();
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId = selectedId;
@@ -1420,8 +1425,7 @@
                     : "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId = selectedId;
             g_activeNativeCommand.selectedCharacterIds =
@@ -1540,8 +1544,7 @@
                     : "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId = selectedId;
@@ -1635,8 +1638,7 @@
                     : "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId =
                 selectedId;
@@ -1741,8 +1743,7 @@
             gui->showTradeWindow(firstHandle, secondHandle, windowType);
             AddNativeAcknowledgement(
                 request, "accepted", "trade_window_requested", true, false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.destinationId = request.destinationId;
             g_activeNativeCommand.selectedCharacterId = selectedId;
@@ -1755,6 +1756,7 @@
             g_activeNativeCommand.isContextAction = false;
             g_activeNativeCommand.isResourceProduction = false;
             g_activeNativeCommand.isTradeWindowPending = true;
+            g_activeNativeCommand.tradeWindowStartedTick = GetTickCount();
             g_activeNativeCommand.targetKind = NATIVE_TARGET_NONE;
             g_activeNativeCommand.expectedTask = NULL_TASK;
             g_lastNativeCommandResult = "trade_window_requested";
@@ -1981,10 +1983,26 @@
             g_lastNativeCommandTarget = target->getName();
             g_lastNativeCommandTargetId = request.targetId;
 
+            // The order being tracked may be mining this same deposit. If it is
+            // already letting go of the job, there is nothing left to take over.
+            // If not, whoever started the job still has to end it, and from here
+            // on that is this command.
+            const bool trackedMinesHere =
+                g_activeNativeCommand.active &&
+                g_activeNativeCommand.isResourceProduction &&
+                g_activeNativeCommand.targetId == request.targetId;
+            const bool trackedIsLettingGo =
+                trackedMinesHere &&
+                g_activeNativeCommand.resourceTaskReleaseRequested;
             const bool acceptedOperatorAlreadyActive =
+                !trackedIsLettingGo &&
                 HasSelectedResourceOperator(
                     target,
                     request.selectedCharacterIds);
+            const bool jobWasStartedByTracked =
+                trackedMinesHere &&
+                acceptedOperatorAlreadyActive &&
+                g_activeNativeCommand.resourceTaskIssuedByCommand;
             if (isResourceProduction)
             {
                 int outputQuantity = 0;
@@ -2031,8 +2049,7 @@
                     : "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             // The whole authorized party, not just its primary. Submit accepts a
             // multi-character basis, but this path recorded only the primary and
@@ -2060,7 +2077,8 @@
             g_activeNativeCommand.resourceTaskObserved =
                 acceptedOperatorAlreadyActive;
             g_activeNativeCommand.resourceTaskIssuedByCommand =
-                isResourceProduction && !acceptedOperatorAlreadyActive;
+                isResourceProduction &&
+                (!acceptedOperatorAlreadyActive || jobWasStartedByTracked);
             g_activeNativeCommand.resourceTaskReleaseRequested = false;
             KenshiAgentTelemetry::ResetResourceTaskReleaseConfirmationWindow(
                 g_activeNativeCommand.resourceTaskReleaseWindow);
@@ -2156,8 +2174,7 @@
                 "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId =
                 selectedId;
@@ -2226,8 +2243,7 @@
                 destination,
                 false);
             AddNativeAcknowledgement(request, "accepted", "issued", true, false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId = selectedId;
             g_activeNativeCommand.selectedCharacterIds =
@@ -2294,8 +2310,7 @@
                 destination,
                 false);
             AddNativeAcknowledgement(request, "accepted", "issued", true, false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId.clear();
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId = selectedId;
@@ -2376,8 +2391,7 @@
             "issued",
             true,
             false);
-        g_activeNativeCommand.active = true;
-        g_activeNativeCommand.commandId = request.commandId;
+        BeginActiveNativeCommand(request);
         g_activeNativeCommand.targetId = request.targetId;
         g_activeNativeCommand.selectedCharacterId =
             selectedId;

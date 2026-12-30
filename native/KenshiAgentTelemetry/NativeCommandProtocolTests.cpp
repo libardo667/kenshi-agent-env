@@ -3267,6 +3267,53 @@ int main(int argc, char** argv)
             "perform_object_order without context_action was accepted");
     }
 
+    // A new command never waits for an order that is being carried out. Only a
+    // survey holds others back, and never the clock it is waiting for.
+    const char* const everyTrackedCommand[] = {
+        "approach_confirmed_vendor",
+        "move_to_character",
+        "regroup_with_squad_member",
+        "move_in_direction",
+        "travel_to_map_destination",
+        "exit_current_building",
+        "perform_context_action",
+        "perform_character_order",
+        "perform_object_order",
+        "produce_resource_output",
+        "open_trade_window",
+        "select_dialogue_option",
+        "confirm_character_editor",
+        "survey_local_resources"
+    };
+    const unsigned int trackedCount =
+        sizeof(everyTrackedCommand) / sizeof(everyTrackedCommand[0]);
+    for (unsigned int tracked = 0; tracked < trackedCount; ++tracked)
+    {
+        const std::string trackedCommand = everyTrackedCommand[tracked];
+        if (!KenshiAgentTelemetry::IsKnownNativeCommand(trackedCommand))
+            return Fail("not a native command: " + trackedCommand);
+        for (unsigned int next = 0; next < trackedCount; ++next)
+        {
+            const bool waits = KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                trackedCommand,
+                everyTrackedCommand[next]);
+            if (waits != (trackedCommand == "survey_local_resources"))
+            {
+                return Fail(
+                    std::string(everyTrackedCommand[next]) +
+                    (waits ? " waits for " : " does not wait for ") +
+                    trackedCommand);
+            }
+        }
+        if (KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                trackedCommand, "pause") ||
+            KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                trackedCommand, "set_speed"))
+        {
+            return Fail("the clock waits for " + trackedCommand);
+        }
+    }
+
     std::cout
         << "Native protocol fixtures and semantics passed."
         << std::endl;

@@ -174,6 +174,20 @@ namespace KenshiAgentTelemetry
         return command == "pause" || command == "set_speed";
     }
 
+    // A survey borrows the clock and has a window of its own on the way, which
+    // the mod reads and closes. Dropping it halfway would leave that window to
+    // open over whatever came next. It is over within thirty seconds.
+    //
+    // Nothing else needs the next command to wait. An order replaces the one
+    // before it, exactly as a second right-click does.
+    bool NativeCommandMustWaitFor(
+        const std::string& trackedCommand,
+        const std::string& newCommand)
+    {
+        return trackedCommand == "survey_local_resources" &&
+               !NativeCommandControlsTime(newCommand);
+    }
+
     bool NativeCommandCarriesDirection(const std::string& command)
     {
         return command == "move_in_direction";

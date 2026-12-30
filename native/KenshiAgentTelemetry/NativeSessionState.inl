@@ -42,6 +42,7 @@
     {
         bool active;
         std::string commandId;
+        std::string command;
         std::string targetId;
         // The other side of a two-sided command. A trade window is only open
         // when *both* requested owners are, so the pair has to be remembered to
@@ -67,6 +68,7 @@
         // A trade window is asked for, not opened on the spot: `showTradeWindow`
         // records the request and the GUI pairs the windows on a later update.
         bool isTradeWindowPending;
+        DWORD tradeWindowStartedTick;
         // One exact reply from the current ordered conversation. Completion
         // belongs to a later UI update that proves the conversation advanced.
         bool isDialogueOptionPending;
@@ -214,6 +216,7 @@
             "");
         g_activeNativeCommand.active = false;
         g_activeNativeCommand.commandId.clear();
+        g_activeNativeCommand.command.clear();
         g_activeNativeCommand.targetId.clear();
         g_activeNativeCommand.destinationId.clear();
         g_activeNativeCommand.selectedCharacterId.clear();
@@ -228,6 +231,7 @@
         g_activeNativeCommand.isBuildingExit = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;
+        g_activeNativeCommand.tradeWindowStartedTick = 0;
         g_activeNativeCommand.isDialogueOptionPending = false;
         g_activeNativeCommand.dialogueOptionText.clear();
         g_activeNativeCommand.dialogueOptionsBefore.clear();
@@ -733,6 +737,7 @@
         g_lastNativeCommandResult = reason;
         g_activeNativeCommand.active = false;
         g_activeNativeCommand.commandId.clear();
+        g_activeNativeCommand.command.clear();
         g_activeNativeCommand.selectedCharacterId.clear();
         g_activeNativeCommand.selectedCharacterIds.clear();
         g_activeNativeCommand.isWalk = false;
@@ -743,6 +748,7 @@
         g_activeNativeCommand.isBuildingExit = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;
+        g_activeNativeCommand.tradeWindowStartedTick = 0;
         g_activeNativeCommand.isDialogueOptionPending = false;
         g_activeNativeCommand.dialogueOptionText.clear();
         g_activeNativeCommand.dialogueOptionsBefore.clear();
@@ -771,6 +777,19 @@
             g_activeNativeCommand.stallWindow);
         KenshiAgentTelemetry::ResetNativeOutdoorConfirmationWindow(
             g_activeNativeCommand.outdoorWindow);
+    }
+
+    // Every tracked command starts here, after it has been accepted. Whatever
+    // was tracked before gets its own ending first: a command that is quietly
+    // overwritten would read as still going for as long as it is remembered,
+    // and the fields it set would leak into the next one.
+    void BeginActiveNativeCommand(const NativeCommandRequest& request)
+    {
+        if (g_activeNativeCommand.active)
+            FinishActiveNativeCommand("cancelled", "replaced_by_newer_order");
+        g_activeNativeCommand.active = true;
+        g_activeNativeCommand.commandId = request.commandId;
+        g_activeNativeCommand.command = request.command;
     }
 
     void CompletePendingTitleTransitionAcknowledgement()
