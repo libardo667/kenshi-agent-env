@@ -406,12 +406,17 @@ def test_leaving_the_guide_out_is_enough_whenever_it_can_be() -> None:
 
 
 def test_naming_what_did_not_fit_never_stops_a_run() -> None:
+    # One observation for both: the time in it is not always written equally long.
+    observation = _observation(TopicGuide())
+
     def smallest(because: str) -> int:
         guide = TopicGuide(
             open=[OpenTopic(name=name, because=because, text="Run.") for name in BOOK.topics]
         )
         with pytest.raises(PlannerPayloadContextError) as refused:
-            render_planner_payload(_observation(guide), max_chars=1)
+            render_planner_payload(
+                observation.model_copy(update={"topics": guide}), max_chars=1
+            )
         return refused.value.required_units
 
     # The reasons are worth reading, but only where there is room for them.
