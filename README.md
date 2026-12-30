@@ -75,8 +75,9 @@ flowchart TD
 6. The runtime logs the observation, decision, order and result. A live run finishes by
    confirming that the game is paused.
 
-The model never writes key presses, screen coordinates or retry loops. The demo, replayed
-runs and live runs all go through steps 2 to 6; only what answers the orders differs.
+The model never writes key presses, screen coordinates or retry loops. The demo and live
+runs go through the same steps; only what answers the orders differs. The town also holds
+still while the agent thinks between orders, and Kenshi does not.
 
 ## What the agent can do in Kenshi
 

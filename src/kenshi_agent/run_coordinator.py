@@ -259,6 +259,7 @@ class RunCoordinator:
         control_mode: ControlMode,
         reporter: ConsoleDecisionReporter | None,
         objective: str | None,
+        objective_was_asked_for: bool,
         objective_inbox: ObjectiveInbox | None,
         planning_config: PlanningConfig,
         planning_clock: PlanningClock,
@@ -286,6 +287,7 @@ class RunCoordinator:
         self.control_mode = control_mode
         self.reporter = reporter
         self.objective = objective
+        self.objective_was_asked_for = objective_was_asked_for
         self.objective_inbox = objective_inbox
         self.planning_config = planning_config
         self.planning_clock = planning_clock
@@ -338,9 +340,10 @@ class RunCoordinator:
         self.advisor_service.reset()
         self.continuity.reset()
         first = await self.environment.reset(seed=seed)
-        if first.objective is None:
+        if first.objective is None or self.objective_was_asked_for:
             # The run owns what it is for, so no environment has to remember to
-            # pass it on. A recording keeps the objective it was made with.
+            # pass it on. A recording keeps the objective it was made with,
+            # unless whoever started this run asked for another.
             first = first.model_copy(update={"objective": self.objective})
         observation = self.planner_context.decorate(first)
         self.logger.write(

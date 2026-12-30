@@ -191,7 +191,9 @@ families.
   mod's own terminal words; every other operation is only recorded. It tests
   shared coordination and operation contracts, and it is the demo a visitor plays.
 - `ReplayEnvironment` advances recorded observations and returns explicit
-  non-executing receipts. It is an evidence adapter, not a second scheduler.
+  non-executing receipts. It is an evidence adapter, not a second scheduler. It
+  does not move on while an order is being watched, so a replay ends at the first
+  order that takes time.
 
 The native C++ plug-in and its protocol remain stable behind the live adapter.
 Native setup, build, installation, hash, and protocol details live in

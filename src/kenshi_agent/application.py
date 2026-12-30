@@ -668,6 +668,7 @@ async def _run_command(
             scenario_attestation=config.runtime.scenario_attestation,
             reporter=reporter,
             objective=config.runtime.objective,
+            objective_was_asked_for=args.objective is not None,
             objective_inbox=ObjectiveInbox(run_dir),
         )
         summary = await runtime.run(

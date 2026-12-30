@@ -355,6 +355,9 @@ class MockTown:
             self._end(order, NativeCommandStatus.COMPLETED, "left_current_building", sequence)
         elif isinstance(action, ProduceResourceOutputAction):
             self._dig(order, action.minimum_output_quantity, minutes, sequence)
+        if self.trading_with is not None and not self._within_reach(self.trading_with):
+            # A window opened on the way does not follow them.
+            self.trading_with = None
 
     def _dig(self, order: Order, wanted: int, minutes: float, sequence: int) -> None:
         deposit = self.deposit

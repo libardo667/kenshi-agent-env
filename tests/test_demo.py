@@ -26,8 +26,10 @@ from kenshi_agent.core.operation import (
     OpenTradeWindowAction,
     PauseAction,
     ProduceResourceOutputAction,
+    StopAction,
     TransferItemAction,
 )
+from kenshi_agent.core.planning import PlannerDecision
 from kenshi_agent.core.telemetry import NativeCommandStatus
 from kenshi_agent.env.mock import (
     TOWN_CONTROL_CAPABILITIES,
@@ -153,6 +155,29 @@ def test_whoever_plays_the_demo_is_told_what_it_is_for(
     assert set(told) == {asked or configured}
 
 
+@pytest.mark.parametrize("asked", [None, "Buy a drink."])
+def test_a_replay_keeps_its_own_objective_unless_asked_for_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asked: str | None
+) -> None:
+    play(tmp_path, arguments=("--objective", "Find a hat."))
+    told: list[str | None] = []
+
+    async def listen(self: HeuristicPlanner, observation: Observation) -> PlannerOutput:
+        told.append(observation.objective)
+        return PlannerDecision(
+            intent="Stop.", rationale="Heard.", action=StopAction(reason="Heard.")
+        )
+
+    monkeypatch.setattr(HeuristicPlanner, "decide", listen)
+    log = tmp_path / "runs/demo/events.jsonl"
+    arguments = ["--mode", "replay", "--log", str(log), "--run-id", "again"]
+    if asked is not None:
+        arguments += ["--objective", asked]
+    main(["run", "--config", str(tmp_path / "config.yaml"), *arguments])
+
+    assert told and set(told) == {asked or "Find a hat."}
+
+
 def test_a_store_that_is_already_locked_is_passed_over(tmp_path: Path) -> None:
     _, events = play(tmp_path, start_cats=500, start_minute_of_day=0)
 
@@ -259,6 +284,16 @@ def test_no_order_makes_or_loses_money_or_goods() -> None:
             )
             if isinstance(order.action, TransferItemAction):
                 moves[order.reason] += 1
+            if order.reason == "item_transferred":
+                action = order.action
+                assert isinstance(action, TransferItemAction)
+                beside = {
+                    town.inside.keeper.id if town.inside is not None else town.deposit.id
+                }
+                assert {action.source_owner_id, action.destination_owner_id} == {
+                    WANDERER_ID,
+                    *beside,
+                }, "goods changed hands with somebody who is not there"
             # Every answer has to be one the mod could have given.
             order.acknowledgement()
             after = town.deposit.stock + town.carrying[ORE]

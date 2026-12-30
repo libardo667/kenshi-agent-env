@@ -25,7 +25,8 @@ planning:
   max_purchase_actions_per_plan: 0
   max_native_assisted_actions_per_plan: 1
   max_consecutive_replans: 3
-  # The town's clock runs on between orders, as Kenshi's does.
+  # An order keeps running between looks. The town's clock moves only while one
+  # does, so it waits for a slow thinker; Kenshi's does not.
   require_paused_between_actions: false
 
 paths:
