@@ -54,14 +54,14 @@ money, or in the morning.
 ## How a turn works
 
 ```mermaid
-flowchart LR
-    game["Kenshi<br>and the mod"] -- "what is there now<br>and a picture" --> menu["List what can<br>be done"]
-    menu --> model["The model<br>picks one"]
+flowchart TD
+    game["Kenshi and the mod"] -- "what is there now, and a picture" --> menu["List what can be done"]
+    menu --> model["The model picks one"]
     model --> check{"Still true?"}
-    check -- "yes" --> order["Give the order"]
     check -- "no" --> menu
+    check -- "yes" --> order["Give the order"]
     order --> game
-    order --> log["Write down what<br>was asked, accepted<br>and changed"]
+    order --> log["Write down what was asked,<br>accepted and changed"]
 ```
 
 1. The native mod publishes the current state: the squad and who is selected, nearby
