@@ -20,6 +20,8 @@ class OpenTopic(StrictModel):
     name: str = Field(min_length=1, max_length=60)
     because: str = Field(min_length=1, max_length=300)
     text: str = Field(min_length=1)
+    # The model opened it, so it stays open for the rest of the run.
+    asked_for: bool = False
 
 
 class TopicGuide(StrictModel):

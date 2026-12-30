@@ -5581,6 +5581,11 @@
           "minLength": 1,
           "title": "Text",
           "type": "string"
+        },
+        "asked_for": {
+          "default": false,
+          "title": "Asked For",
+          "type": "boolean"
         }
       },
       "required": [

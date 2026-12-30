@@ -297,3 +297,59 @@ def test_a_safety_key_is_still_sent_where_there_is_no_taskbar() -> None:
     asyncio.run(kenshi.execute_safety(KeyAction(key="f5")))
 
     assert kenshi.heard == [False, True]
+
+
+class BorrowedDesktop(DeafKenshi):
+    """Somebody works in another window while the agent borrows the keyboard."""
+
+    THEIRS, THEIR_NEXT = 30, 40
+
+    def __init__(self, *, they_switch: bool) -> None:
+        super().__init__(deaf=True)
+        self.front = self.THEIRS
+        self.they_switch = they_switch
+        self.polite_input_enabled = True
+        self.pointer_mode = "relative"
+        self.restore_foreground_after_input = True
+        self.restore_cursor_after_input = True
+        self.alt_tab_after_input = False
+        self._lease_interrupted = False
+
+    def SetForegroundWindow(self, hwnd: int) -> bool:
+        super().SetForegroundWindow(hwnd)
+        if hwnd == self.TASKBAR and self.they_switch:
+            asyncio.get_running_loop().call_soon(setattr, self, "front", self.THEIR_NEXT)
+        return True
+
+    def IsWindow(self, _hwnd: int) -> bool:
+        return True
+
+    def _last_input_tick(self) -> int:
+        return 5
+
+    def _cursor_position(self) -> tuple[int, int]:
+        return (0, 0)
+
+    def _send(self, inputs: list[object]) -> None:
+        super()._send(inputs)
+        self._mark_agent_input()
+
+
+@pytest.mark.parametrize(
+    ("they_switch", "left_in_front"),
+    [(False, BorrowedDesktop.THEIRS), (True, BorrowedDesktop.THEIR_NEXT)],
+)
+def test_waking_kenshi_is_not_taken_for_somebody_taking_over(
+    they_switch: bool, left_in_front: int
+) -> None:
+    desktop = BorrowedDesktop(they_switch=they_switch)
+
+    async def press() -> None:
+        async with desktop.safety_input_lease():
+            await desktop.execute_safety(KeyAction(key="space"))
+
+    asyncio.run(press())
+
+    assert desktop.heard == [False, True]
+    assert desktop._lease_interrupted is they_switch
+    assert desktop.front == left_in_front

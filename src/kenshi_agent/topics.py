@@ -11,7 +11,7 @@ other for the rest of the run. Everything else is one line saying what it is abo
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -233,6 +233,31 @@ class TopicBook:
             raise ValueError(f"the guide to the game is not at {directory}")
         return cls(read_topic(path) for path in sorted(directory.glob("*.md")))
 
+    def guide(
+        self,
+        telemetry: TelemetrySnapshot | None,
+        *,
+        asked_for: Collection[str] = (),
+    ) -> TopicGuide:
+        """The guide as it lies open in this situation."""
+
+        guide = TopicGuide()
+        for topic in self.topics.values():
+            matters = OPENS_BY_ITSELF.get(topic.name)
+            because = matters(telemetry) if matters and telemetry is not None else None
+            asked = topic.name in asked_for
+            if because is None and asked:
+                because = ASKED_FOR
+            if because is None:
+                guide.closed.append(ClosedTopic(name=topic.name, about=topic.about))
+            else:
+                guide.open.append(
+                    OpenTopic(
+                        name=topic.name, because=because, text=topic.text, asked_for=asked
+                    )
+                )
+        return guide
+
 
 class TopicShelf:
     """Which topics lie open during one run."""
@@ -250,21 +275,9 @@ class TopicShelf:
         self._asked_for: set[str] = set()
 
     def guide(self, telemetry: TelemetrySnapshot | None) -> TopicGuide:
-        """The guide as it lies open in this situation."""
+        """The guide now, with everything the model asked for still open."""
 
-        guide = TopicGuide()
-        for topic in self._book.topics.values():
-            matters = OPENS_BY_ITSELF.get(topic.name)
-            because = matters(telemetry) if matters and telemetry is not None else None
-            if because is None and topic.name in self._asked_for:
-                because = ASKED_FOR
-            if because is None:
-                guide.closed.append(ClosedTopic(name=topic.name, about=topic.about))
-            else:
-                guide.open.append(
-                    OpenTopic(name=topic.name, because=because, text=topic.text)
-                )
-        return guide
+        return self._book.guide(telemetry, asked_for=self._asked_for)
 
     def open_topic(
         self,

@@ -15,10 +15,7 @@ from pathlib import Path
 
 from kenshi_agent.config import AppConfig, load_config
 from kenshi_agent.core.observation import Observation
-from kenshi_agent.core.operation import (
-    ControlMode,
-    PlanningMode,
-)
+from kenshi_agent.core.operation import ControlMode
 from kenshi_agent.core.world import WorldStateRevision
 from kenshi_agent.planner_context import (
     planner_affordance_digest,
@@ -26,6 +23,7 @@ from kenshi_agent.planner_context import (
 )
 from kenshi_agent.planners.openrouter_planner import OpenRouterPlanner
 from kenshi_agent.tooling.live_dev import _telemetry_read
+from kenshi_agent.topics import TopicBook
 
 
 def live_observation(config: AppConfig) -> Observation:
@@ -33,9 +31,9 @@ def live_observation(config: AppConfig) -> Observation:
     return Observation(
         run_id="bench", step_index=0, mode="live",
         control_mode=ControlMode.NATIVE_ASSISTED,
-        planning_mode=PlanningMode.CONTINUOUS,
         world_revision=WorldStateRevision(telemetry_sequence=snapshot.sequence),
         telemetry=snapshot, telemetry_stale=False,
+        topics=TopicBook.load(config.paths.topics_dir).guide(snapshot),
         objective="You're playing Kenshi. Decide a goal for yourself and work toward it.",
     )
 

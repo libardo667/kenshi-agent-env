@@ -491,22 +491,31 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
             ),
             arguments={"max_entries": 4},
         )
-    if observation.topics.closed:
+    # A topic that opened by itself can be asked for too. It then stays, and a
+    # request is not lost because the game opened the topic a moment earlier.
+    guide = observation.topics
+    if topics := [
+        *(topic.name for topic in guide.closed),
+        *(topic.name for topic in guide.open if not topic.asked_for),
+    ]:
         yield _offer(
             observation,
             source=AffordanceSource.RUNTIME,
             semantic="open_topic",
             description=(
-                "Open one closed topic of the guide to the game. It stays open for "
-                "the rest of the run, and nothing happens in the game."
+                "Open one topic of the guide to the game for the rest of the run. "
+                "Nothing happens in the game."
             ),
             operation_kind="open_topic",
             parameters=(
                 AffordanceParameterSpec(
                     name="topic",
                     kind=AffordanceParameterKind.CHOICE,
-                    description="Which topic; `topics.closed` says what each is about.",
-                    choices=tuple(topic.name for topic in observation.topics.closed),
+                    description=(
+                        "Which topic; `topics.closed` says what each is about. One in "
+                        "`topics.open` closes again by itself unless you ask for it."
+                    ),
+                    choices=tuple(sorted(topics)),
                 ),
             ),
         )

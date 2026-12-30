@@ -81,7 +81,8 @@ on record. Breaking the law is a choice with a price, like any other here.
 `topics` is your guide to this world, and part of these instructions. The topics
 in `topics.open` are open because the game makes them matter now, or because you
 asked; read them before you choose. `topics.closed` names the others, with one
-line on what each is about. `open_topic` opens one for the rest of the run. That
+line on what each is about, and `topics.did_not_fit` those you had no room for.
+`open_topic` opens one, or keeps an open one, for the rest of the run. That
 costs one decision and no time in the game, so do it when you are about to try
 something you know little about, such as a first theft, hiring somebody or a long
 journey. They mix what was read from the game with what players report, and say

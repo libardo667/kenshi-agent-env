@@ -123,9 +123,10 @@ def observation_from_snapshot(
 ) -> Observation:
     """Build the minimum observation affordance enumeration actually reads.
 
-    Enumerators consult telemetry, staleness, and capabilities. The planner and
-    continuity fields an ordinary run would carry do not participate, so a
-    synthesized observation produces the same menu a real one would.
+    Everything that the game offers comes from telemetry, staleness and
+    capabilities, so that part of the menu is the one a real run would have. What
+    a run offers from its own state, such as the field book, the adviser and the
+    guide to the game, is not on it.
     """
 
     return Observation(

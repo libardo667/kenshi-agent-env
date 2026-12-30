@@ -16,6 +16,7 @@ from ..core.planner_context import (
     PlannerContextManifest,
 )
 from ..core.planning import PlannerOutput
+from .context_capacity import conservative_text_token_estimate
 from .plan_proposal import PlanProposal
 
 _LOG = logging.getLogger(__name__)
@@ -26,8 +27,6 @@ HostedPlannerFailureCategory = Literal[
     "empty_response",
     "malformed_structured_output",
 ]
-CHARACTERS_PER_TOKEN = 4
-"""The usual rough measure for English."""
 CROWDED_SHARE = 0.25
 PLANNER_OUTPUT_POLICY_MARKER = "{{PLANNER_OUTPUT_POLICY}}"
 
@@ -81,7 +80,7 @@ def hosted_proposal_model(observation: Observation) -> HostedProposalModel:
 
 def crowding_warning(
     *,
-    instruction_characters: int,
+    instruction_tokens: int,
     context_window_tokens: int | None,
 ) -> str | None:
     """Say when the fixed instructions leave a model little room for the game.
@@ -92,11 +91,11 @@ def crowding_warning(
 
     if context_window_tokens is None:
         return None
-    share = instruction_characters / CHARACTERS_PER_TOKEN / context_window_tokens
+    share = instruction_tokens / context_window_tokens
     if share <= CROWDED_SHARE:
         return None
     return (
-        f"The fixed instructions take about {share:.0%} of what this model can read "
+        f"The instructions may take up to {share:.0%} of what this model can read "
         f"({context_window_tokens} tokens). Less of the game will fit beside them."
     )
 
@@ -627,6 +626,7 @@ def prepared_budgeted_input(
 
 class Planner(ABC):
     _told_it_is_crowded = False
+    _told_it_is_shortened = False
 
     def warn_if_crowded(
         self,
@@ -640,13 +640,35 @@ class Planner(ABC):
         if self._told_it_is_crowded:
             return
         warning = crowding_warning(
-            instruction_characters=len(static_text)
-            + sum(len(topic.text) for topic in observation.topics.open),
+            # Counted as the envelope counts, so that this comes before it leaves
+            # anything out.
+            instruction_tokens=conservative_text_token_estimate(
+                static_text + "".join(topic.text for topic in observation.topics.open)
+            ),
             context_window_tokens=context_window_tokens,
         )
         if warning is not None:
             self._told_it_is_crowded = True
             _LOG.warning(warning)
+
+    def warn_if_shortened(self, payload: str) -> None:
+        """Warn once in a run that this model does not see everything, and go on."""
+
+        if self._told_it_is_shortened:
+            return
+        budget = json.loads(payload).get("observation_budget")
+        if budget is None:
+            return
+        self._told_it_is_shortened = True
+        missing = [
+            f"{count['original'] - count['retained']} of {count['original']} {name}"
+            for name, count in budget["omitted"]["collections"].items()
+        ]
+        _LOG.warning(
+            "This model can read too little for everything there is to know now. Left out: "
+            + ", ".join(missing + budget["omitted"]["fields"])
+            + "."
+        )
 
     def prepare_input(
         self,

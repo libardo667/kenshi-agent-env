@@ -13,7 +13,12 @@ import pytest
 from operation_test_support import one_step_plan, operation_port
 
 from kenshi_agent.advisor import advisor_world_payload
-from kenshi_agent.affordances import enumerate_affordance_set
+from kenshi_agent.affordances import (
+    OPERATION_BINDING_AUTHORITY,
+    AffordanceSelection,
+    bind_affordance,
+    enumerate_affordance_set,
+)
 from kenshi_agent.config import MockConfig, PlanningConfig, SafetyConfig, load_config
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import NoopAction, OpenTopicAction, StopAction
@@ -217,7 +222,45 @@ def test_every_topic_is_either_open_or_named_as_closed() -> None:
     assert len(_shelf().guide(None).closed) == len(BOOK.topics)
 
 
-def test_a_topic_is_offered_by_name_until_it_is_open() -> None:
+def test_what_the_model_asked_for_outlasts_the_game_s_own_reason() -> None:
+    shelf = _shelf(_Quiet())  # type: ignore[arg-type]
+    attacked = _telemetry(_person(in_combat=True))
+
+    def fighting(telemetry: TelemetrySnapshot) -> str | None:
+        reasons = {topic.name: topic.because for topic in shelf.guide(telemetry).open}
+        return reasons.get("fighting")
+
+    assert fighting(attacked) not in (None, ASKED_FOR)
+    assert fighting(_telemetry()) is None
+    shelf.open_topic(
+        OpenTopicAction(topic="fighting"),
+        _observation(TopicGuide()),
+        plan_id="p",
+        plan_version=1,
+        step_id="s",
+    )
+    assert fighting(attacked) not in (None, ASKED_FOR)
+    assert fighting(_telemetry()) == ASKED_FOR
+
+
+def test_a_request_still_holds_when_the_game_opens_the_topic_first() -> None:
+    before, after = _telemetry(), _telemetry(_person(in_combat=True))
+    asked = bind_affordance(
+        AffordanceSelection.model_validate(
+            {"semantic": "open_topic", "parameters": [{"name": "topic", "value": "fighting"}]}
+        ),
+        _observation(_shelf().guide(before)),
+    )
+    again = OPERATION_BINDING_AUTHORITY.rebind(asked, _observation(_shelf().guide(after)))
+    assert again.operation == OpenTopicAction(topic="fighting")
+
+
+class _Quiet:
+    def write(self, *_: Any, **__: Any) -> None:
+        pass
+
+
+def test_a_topic_is_offered_until_it_is_open_for_good() -> None:
     def offered(guide: TopicGuide) -> list[tuple[str, ...]]:
         return [
             offer.parameters[0].choices
@@ -226,9 +269,11 @@ def test_a_topic_is_offered_by_name_until_it_is_open() -> None:
         ]
 
     closed = ClosedTopic(name="fighting", about="Fights.")
-    opened = OpenTopic(name="fighting", because=ASKED_FOR, text="Run.")
+    passing = OpenTopic(name="fighting", because="In a fight: Beep.", text="Run.")
+    kept = OpenTopic(name="fighting", because=ASKED_FOR, text="Run.", asked_for=True)
     assert offered(TopicGuide(closed=[closed])) == [("fighting",)]
-    assert offered(TopicGuide(open=[opened])) == []
+    assert offered(TopicGuide(open=[passing])) == [("fighting",)]
+    assert offered(TopicGuide(open=[kept])) == []
     assert offered(TopicGuide()) == []
 
 
@@ -244,24 +289,59 @@ def test_both_models_read_the_open_topics() -> None:
     assert observation.log_digest()["open_topics"] == {"fighting": "In a fight: Beep."}
 
 
-def test_a_small_model_loses_a_topic_and_is_told_so_before_a_run_fails() -> None:
+def test_a_small_model_is_told_which_topics_it_had_no_room_for() -> None:
     guide = TopicGuide(
         open=[
-            OpenTopic(name="fighting", because="In a fight: Beep.", text="Run."),
-            OpenTopic(name="law_and_jail", because=ASKED_FOR, text="x" * 50_000),
+            OpenTopic(name="law_and_jail", because="Wanted: Beep.", text="x" * 50_000),
+            OpenTopic(name="fighting", because="In a fight: Beep.", text="y" * 15_000),
+            OpenTopic(name="trade_and_money", because=ASKED_FOR, text="z" * 15_000, asked_for=True),
         ]
     )
     observation = _observation(guide)
-    whole = len(render_planner_payload(observation))
-    payload = render_planner_payload(observation, max_chars=whole - 20_000)
+    whole = render_planner_payload(observation)
+    assert "did_not_fit" not in json.loads(whole)["topics"]
 
-    seen = json.loads(payload)
-    assert len(payload) <= whole - 20_000
-    assert [topic["name"] for topic in seen["topics"]["open"]] == ["fighting"]
-    assert seen["observation_budget"]["omitted"]["collections"]["topics.open"] == {
-        "original": 2,
+    def seen(less: int) -> dict[str, Any]:
+        payload = render_planner_payload(observation, max_chars=len(whole) - less)
+        assert len(payload) <= len(whole) - less
+        return dict(json.loads(payload))
+
+    small = seen(40_000)["topics"]
+    assert [topic["name"] for topic in small["open"]] == ["trade_and_money", "fighting"]
+    assert small["did_not_fit"] == [{"name": "law_and_jail", "because": "Wanted: Beep."}]
+    # The model asked for one of them, so that one goes last.
+    smaller = seen(60_000)
+    assert [topic["name"] for topic in smaller["topics"]["open"]] == ["trade_and_money"]
+    assert {topic["name"] for topic in smaller["topics"]["did_not_fit"]} == {
+        "law_and_jail",
+        "fighting",
+    }
+    assert smaller["observation_budget"]["omitted"]["collections"]["topics.open"] == {
+        "original": 3,
         "retained": 1,
     }
+
+
+def test_the_guide_never_takes_the_place_of_what_is_there_now() -> None:
+    bandits = [
+        {"id": f"b{n}", "name": f"Dust Bandit {n}", "disposition": "hostile", "distance": n}
+        for n in range(40)
+    ]
+    telemetry = _telemetry(nearby_entities=bandits)
+    guide = TopicGuide(
+        open=[OpenTopic(name="fighting", because=ASKED_FOR, text="x" * 4_000, asked_for=True)]
+    )
+    observation = _observation(guide).model_copy(update={"telemetry": telemetry})
+    whole = render_planner_payload(observation)
+
+    def kept(less: int) -> tuple[int, int]:
+        seen = json.loads(render_planner_payload(observation, max_chars=len(whole) - less))
+        return len(seen["telemetry"]["nearby_entities"]), len(seen["topics"]["open"])
+
+    assert kept(0) == (40, 1)
+    assert kept(1_000) == (40, 0)
+    people, topics = kept(8_000)
+    assert 0 < people < 40 and topics == 0
 
 
 class _Silent(Planner):
@@ -284,10 +364,27 @@ def test_long_instructions_are_a_warning_once_and_never_a_stop(
         assert caplog.messages == []
         for _ in range(3):
             planner.warn_if_crowded(
-                _observation(guide), static_text="x" * 10_000, context_window_tokens=20_000
+                _observation(guide), static_text="x" * 10_000, context_window_tokens=80_000
             )
     assert len(caplog.messages) == 1
     assert "50%" in caplog.messages[0]
+
+
+def test_the_operator_is_told_once_what_a_model_does_not_see(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    guide = TopicGuide(open=[OpenTopic(name="fighting", because=ASKED_FOR, text="x" * 30_000)])
+    whole = render_planner_payload(_observation(guide))
+    planner = _Silent()
+    with caplog.at_level(logging.WARNING):
+        planner.warn_if_shortened(whole)
+        assert caplog.messages == []
+        for _ in range(2):
+            planner.warn_if_shortened(
+                render_planner_payload(_observation(guide), max_chars=len(whole) - 100)
+            )
+    assert len(caplog.messages) == 1
+    assert "1 of 1 topics.open" in caplog.messages[0]
 
 
 @pytest.mark.parametrize("config_name", ["default.yaml", "live.yaml"])

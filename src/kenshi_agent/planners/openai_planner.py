@@ -121,6 +121,7 @@ class OpenAIPlanner(Planner):
                 measure=conservative_text_token_estimate,
                 measurement=envelope.estimator,
             )
+            self.warn_if_shortened(payload)
         return prepared_budgeted_input(
             observation,
             context_id=context_id,

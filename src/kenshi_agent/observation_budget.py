@@ -19,6 +19,8 @@ _ROOT_COLLECTION_PATHS = (
     "fieldbook_projects",
 )
 _OPEN_TOPICS_PATH = "topics.open"
+# Open topics that the model has no room for are still named here.
+_NO_ROOM = "did_not_fit"
 _TELEMETRY_COLLECTION_PATHS = (
     "telemetry.capabilities",
     "telemetry.ui.dialogue_options",
@@ -208,10 +210,6 @@ def budget_observation_payload(
                 )
             )
 
-    # What the situation is comes first, then what is known about it.
-    for topic in original["topics"]["open"]:
-        attempt(_append_mutator(_OPEN_TOPICS_PATH, topic))
-
     for event in sorted(original["events"]):
         attempt(
             _append_mutator(
@@ -328,6 +326,11 @@ def budget_observation_payload(
                 )
             )
 
+    # The guide comes after all that is true right now. What the model asked for
+    # goes before what opened by itself.
+    for topic in sorted(original["topics"]["open"], key=lambda item: not item["asked_for"]):
+        attempt(_open_topic_mutator(topic))
+
     return text
 
 
@@ -342,7 +345,12 @@ def irreducible_payload(
         if key not in _ROOT_COLLECTION_PATHS
     }
     retained["events"] = []
-    retained["topics"]["open"] = []
+    if original["topics"]["open"]:
+        retained["topics"]["open"] = []
+        retained["topics"][_NO_ROOM] = [
+            {"name": topic["name"], "because": topic["because"]}
+            for topic in original["topics"]["open"]
+        ]
     retained["recent_action_outcomes"] = (
         [deepcopy(original["recent_action_outcomes"][-1])]
         if original["recent_action_outcomes"]
@@ -685,6 +693,27 @@ def _set_mutator(path: str, value: Any) -> Callable[[JsonObject], UndoMutation]:
 def _append_mutator(path: str, value: Any) -> Callable[[JsonObject], UndoMutation]:
     def mutate(candidate: JsonObject) -> UndoMutation:
         return _append_path(candidate, path, value)
+
+    return mutate
+
+
+def _open_topic_mutator(topic: JsonObject) -> Callable[[JsonObject], UndoMutation]:
+    """Put a topic in full where only its name was."""
+
+    def mutate(candidate: JsonObject) -> UndoMutation:
+        guide = candidate["topics"]
+        before = dict(guide)
+        guide["open"] = [*guide["open"], topic]
+        if named := [item for item in guide[_NO_ROOM] if item["name"] != topic["name"]]:
+            guide[_NO_ROOM] = named
+        else:
+            del guide[_NO_ROOM]
+
+        def undo() -> None:
+            guide.clear()
+            guide.update(before)
+
+        return undo
 
     return mutate
 

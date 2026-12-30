@@ -13,10 +13,11 @@ Read from the game itself:
   roll fails the owner calls the guards, that item stays, and every open
   inventory closes. Taking less at a time risks less.
 - Passing that roll covers only the taking itself. For some seconds afterwards the
-  thief still counts as stealing, and guards who see them act on it. Seen in the
-  game: Zill's roll passed, the cotton was in the pack, and a second later a shop
-  guard had put 2,500 cats on Zill and attacked. So look who else is in the room,
-  not only at the chance, and be out of sight at once.
+  thief still counts as stealing, and somebody who sees them can act on it. Seen in
+  the game: Zill's roll passed and the cotton was in the pack, yet within a second
+  there was a bounty of 2,500 cats on Zill, who was soon in a fight and out cold
+  within the minute. So look who else is in the room, not only at the chance, and
+  be out of sight at once.
 - A thief has to stand nearer to the goods than a customer. `within_reach` says
   whether they do.
 - Taken goods stay marked as stolen even if nobody noticed, until they are handed
