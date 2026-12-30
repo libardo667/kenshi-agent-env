@@ -1,8 +1,8 @@
 # Kenshi Agent Environment Architecture
 
 This document describes the architecture that is implemented now. The staged
-reconstruction plan remains the authority for unfinished reconstruction work;
-this file is the compact operating map for the surviving system.
+reconstruction that produced it is finished; its plan is kept for history in
+`docs/ARCHITECTURE_RECONSTRUCTION.md`.
 
 ## Purpose and boundaries
 
@@ -92,8 +92,14 @@ not separate runtimes. In the ordinary cycle it:
 
 The coordinator also joins cross-cutting events that must affect sequencing:
 human handoff, supervisor preemption, reflex requests, planning failures,
-budget exhaustion, cancellation, and final safe state. It does not branch on
+budget exhaustion, cancellation, a new objective from the operator, and final
+safe state. It does not branch on
 operation families or implement their mechanics.
+
+The world usually moves on while a plan is being written. In every mode the
+coordinator carries such a plan over to the newest observation when its
+assumptions still hold there, and rejects it with the reasons when they do not.
+The operation authority then checks each action against fresh state as usual.
 
 The coordinator is intentionally larger than a typical service because it is
 the explicit state machine that replaced two duplicated run loops and their
@@ -116,8 +122,9 @@ affordance language to exact runtime behavior. Each definition declares its:
 
 `affordances.py` enumerates what the current observation can honestly offer and
 binds a selection through the single binding authority. Hosted planners receive
-the generated affordance schema plus declared cognitive side operations. There
-is no generic skill or configured macro escape hatch.
+the generated affordance schema plus declared cognitive side operations. The
+built-in `HeuristicPlanner` picks from the same menu with a few fixed rules, so
+the demo needs no model. There is no generic skill or configured macro escape hatch.
 
 `OperationExecutionService` binds a plan step and prepares monitoring.
 `ExecutionKernel` owns the operation lifecycle:
@@ -130,8 +137,12 @@ is no generic skill or configured macro escape hatch.
 6. validate the declared completion contract; and
 7. commit or release reservations and publish one result.
 
-Handler modules are grouped by cohesive operation family: runtime control,
-screens, movement, dialogue, trade, inventory, resources, camera, and cognition.
+Handler modules under `execution/handlers/` are grouped by operation family:
+`runtime` (pause, speed, wait, stop), `movement` (including selection, platoons,
+character orders and body shift), `dialogue`, `resources` (including trade, item
+transfer, conversation choices and closing screens) and `cognition`. Beside them,
+`kenshi.py` joins the families' live mechanics into one adapter and
+`kenshi_surface.py` is the control surface they share.
 Composite operations remain one operation. Their deterministic private phases
 do not re-enter the planner or scheduler.
 
@@ -174,8 +185,11 @@ families.
   native command transport, acknowledgements, and receipt envelopes. The
   surface contains no operation registry lookup or semantic routing.
 - `MockEnvironment` implements the same exact mechanics port over a
-  deterministic in-memory world. It tests shared coordination and operation
-  contracts without pretending Windows gestures occurred.
+  deterministic in-memory world. In `native_assisted` mode, `mock_town.py`
+  carries out six orders over game time (going to a place, leaving it, digging,
+  opening a trade window, moving items and closing the window) and answers in the
+  mod's own terminal words; every other operation is only recorded. It tests
+  shared coordination and operation contracts, and it is the demo a visitor plays.
 - `ReplayEnvironment` advances recorded observations and returns explicit
   non-executing receipts. It is an evidence adapter, not a second scheduler.
 
@@ -216,7 +230,9 @@ documentation/schema exporters. Scripts at the repository root are thin
 tooling entrypoints.
 
 The supported operator workflow is through `./dev doctor`, `./dev launch`,
-`./dev run`, `./dev recover`, and `./dev stop`. The generated complete command
+`./dev run`, `./dev recover`, and `./dev stop`. `./dev objective` changes what a
+running agent is after, and `./dev remote` does all of this for Kenshi on another
+computer. The generated complete command
 reference is `docs/generated/DEV_CLI.md`.
 
 ## Change rules

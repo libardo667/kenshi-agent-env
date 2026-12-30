@@ -12,10 +12,10 @@ a real live run, so a gap closes here only when the evidence genuinely
 appears in captured telemetry.
 
 ```text
-bundle                live_reporting_surface
-events                    45
-observation share       6.7%
-questions answered      5 of 8
+bundle                copper_sale
+events                    24
+observation share       8.3%
+questions answered      8 of 8
 
 COMMAND OUTCOME EVIDENCE
 command receipts       1
@@ -30,31 +30,23 @@ inconsistent pairs     0
 uncorrelated receipts  0
 uncorrelated outcomes  0
 recorded assessments   {'changed': 1}
-controller verified    0 (as logged)
+controller verified    1 (as logged)
 
 POST-MORTEM COVERAGE
   What outcomes were recorded for the issued commands?
     answered               via action_outcome (1 events)
   Why did a chosen operation fail?
     answered               via affordance_receipt (1 events)
->>What else could it have chosen at that moment?
-    no evidence            via affordance_set (0 events)
->>Why was an expected affordance not offered?
-    no evidence            via affordance_set (0 events)
->>What retained work and current activity did Kenshi report?
-    recorded but silent    via observation (1 events)
-  What did the native layer actually say?
-    answered               via observation (1 events)
-  What was the economic state over time?
-    answered               via observation (1 events)
-  What was on screen when a UI choice was made?
-    answered               via observation (1 events)
-
-WHY THE GAPS MATTER
   What else could it have chosen at that moment?
-    Separates 'the model ignored a good option' from 'the option was never on the menu'. These have completely different fixes, and guessing between them was wrong more than once in one session.
+    answered               via affordance_set (1 events)
   Why was an expected affordance not offered?
-    The most common question after a disappointing run, and the one that currently costs an hour of reading enumeration code.
+    answered               via affordance_set (1 events)
   What retained work and current activity did Kenshi report?
-    A retained order pulled a character out of a trade conversation and made a move order look stalled. Neither was diagnosable from the bundle, because the digest kept no separate work channels.
+    answered               via observation (2 events)
+  What did the native layer actually say?
+    answered               via observation (2 events)
+  What was the economic state over time?
+    answered               via observation (2 events)
+  What was on screen when a UI choice was made?
+    answered               via observation (2 events)
 ```

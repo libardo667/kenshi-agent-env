@@ -210,7 +210,7 @@ def _reporting_surface() -> str:
     # The fixture is real captured evidence trimmed to the smallest subset that
     # still exercises every probe, so the report stays an honest measurement
     # rather than a restatement.
-    bundle = root / "tests" / "fixtures" / "run_bundles" / "live_reporting_surface" / "events.jsonl"
+    bundle = root / "tests" / "fixtures" / "run_bundles" / "copper_sale" / "events.jsonl"
     lines = [
         GENERATED_MARKER,
         "",

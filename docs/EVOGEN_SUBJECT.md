@@ -1,5 +1,17 @@
 # EvoGen subject boundary
 
+Install the optional adapter on Python 3.11 through 3.13 and check it with EvoGen's own
+doctor:
+
+```bash
+uv sync --extra evogen
+uv run evogen subject doctor kenshi
+```
+
+The portable gate installs this extra on Python 3.11 through 3.13, so the G15 tests and
+host conformance checks run there. On Python 3.14 the dependency marker excludes EvoGen;
+ordinary KAE tests still run and only EvoGen-dependent tests are skipped.
+
 G15 registers KAE as the optional `kenshi` entry point in
 `evogen.subjects`. The integration package is separate from ordinary
 `kenshi_agent` imports and imports EvoGen lazily only after the host loads the
@@ -35,16 +47,13 @@ that authority, its typed digest, and CAS linkage before returning a complete
 empty diagnostic collection. Missing or corrupt authority raises and is
 reported as a diagnostic failure.
 
-## G15 completion boundary
+## Status
 
-Parent KAE authority: `548658cbcef35037252e63be40248fa6a94b5ec1`.
-
-G15 implementation is complete in scope in this checkout: optional packaging,
-metadata discovery, API 1.1 factories, synthetic runner, adversarial candidate
-path, doctor, and host conformance proof are implemented and tested. The
-candidate is independently reviewed and locally accepted; commit, publication,
-and hosted CI remain pending. G16 is next and remains locked pending separate
-authorization.
+G15 is finished and was published on 15 August 2026 in commit `2c2eb36`: optional
+packaging, metadata discovery, API 1.1 factories, synthetic runner, adversarial
+candidate path, doctor, and host conformance proof are implemented and tested. The
+[milestone record](archive/EVOGEN_G15_CHECKPOINT.md) keeps the evidence from that time.
+G16, which would read real run bundles, has not been started.
 
 Withheld claims are explicit: this does not prove live Kenshi control, replay
 consumption, native/DLL compatibility, save mutation, observer behavior, or
