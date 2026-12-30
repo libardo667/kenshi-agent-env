@@ -10,7 +10,7 @@ run evidence, not in a second current protocol narrative.
 ```text
 telemetry protocol       2.0.0
 native request schema    1.6
-loaded-world capabilities 50
+loaded-world capabilities GameplayCapabilities.json
 controller command records emitted by native bounded plural registry (max 16)
 ```
 
@@ -125,8 +125,8 @@ acknowledgement.
 
 The loaded-world protocol currently covers:
 
-- exact selection, regrouping, nearby movement, directional movement, building
-  exit, and map travel;
+- exact selection, platoon membership, clearing jobs, regrouping, nearby movement,
+  directional movement, going to a place and into it, building exit, and map travel;
 - exact dialogue approach, resource context actions, generic character orders,
   resource production, and local resource survey;
 - paired trade/loot/resource windows and item transfer;
@@ -221,8 +221,8 @@ exact title-request/ack/loaded handoff capture, not a second protocol producer.
 - The hook, protocol, command, inventory-model, simplified-pricing, and body
   shift paths above are present in the current source and in the configured
   KenshiLib declarations they call.
-- Protocol 2.0.0 and the 52-entry loaded-world capability manifest are embedded
-  into the native build inputs.
+- Protocol 2.0.0 and the loaded-world capability manifest are embedded into the
+  native build inputs.
 - Atomic request replacement is the sole dispatch signal; neither plug-in nor
   supported Python path contains a trigger hotkey.
 
@@ -236,8 +236,7 @@ exact title-request/ack/loaded handoff capture, not a second protocol producer.
   work-channel telemetry fixture, and checks the 2.0 specification fixtures
   keep their breaking plural-command topology.
 - `scripts/check_native_provenance.py` compares protocol and capability strings
-  in the installed binary and records built/installed hashes. See the current
-  [checkpoint](../../docs/CHECKPOINT.md) for the measured result.
+  in the installed binary and records built/installed hashes.
 
 ### Live-proven
 
@@ -311,5 +310,4 @@ request delivery or an acknowledgement.
   evidence; an installed hash match does not prove live behavior.
 
 Exact current source, test, live, and withheld classifications are maintained in
-the [checkpoint](../../docs/CHECKPOINT.md) and
-[proof ledger](../../docs/reconstruction/interaction_proof_status.json).
+the [proof ledger](../../docs/reconstruction/interaction_proof_status.json).

@@ -1,9 +1,11 @@
+# Plays the built-in demo: a wanderer with twenty cats and an empty pack, in a
+# small made-up town. It needs no game, no Windows and no API key.
 version: 1
 mode: mock
 
 control:
-  mode: interface_only
-  native_assisted_actions_enabled: false
+  mode: native_assisted
+  native_assisted_actions_enabled: true
 
 planning:
   observation_pump_enabled: true
@@ -17,12 +19,15 @@ planning:
   max_delta_paths: 128
   max_runtime_plan_steps: 4
   max_actions_per_plan: 8
-  max_plan_wall_seconds: 30
+  max_plan_wall_seconds: 120
   max_plan_game_seconds: 12
   max_pointer_actions_per_plan: 0
   max_purchase_actions_per_plan: 0
-  max_native_assisted_actions_per_plan: 0
+  max_native_assisted_actions_per_plan: 1
   max_consecutive_replans: 3
+  # An order keeps running between looks. The town's clock moves only while one
+  # does, so it waits for a slow thinker; Kenshi's does not.
+  require_paused_between_actions: false
 
 paths:
   runs_dir: ../runs
@@ -33,9 +38,15 @@ runtime:
   max_steps: 32
   settle_seconds: 0.15
   observation_memory_limit: 12
+  decision_stream: true
+  objective: >-
+    You have twenty cats, which is what money is called here, and nothing to eat.
+    Get three meals into your pack.
 
 planner:
-  kind: heuristic
+  # The built-in rules, which need no key. `openrouter` or `openai` puts a model
+  # in the same town.
+  kind: ${KENSHI_AGENT_PLANNER:-heuristic}
   model: ${KENSHI_AGENT_MODEL:-gpt-5.6-luna}
   reasoning_effort: ${KENSHI_AGENT_REASONING_EFFORT:-low}
   openrouter_model: ${KENSHI_AGENT_OPENROUTER_MODEL:-openai/gpt-5.6-luna}
@@ -53,12 +64,14 @@ planner:
 mock:
   seed: 7
   start_location: The Hub
-  start_cats: 180
-  start_hunger: 2.5
-  start_food_items: 1
+  start_cats: 20
+  start_hunger: 2.9
+  start_food_items: 0
   start_first_aid_kits: 1
+  # Ten to seven in the evening. The general store locks up at eight.
+  start_minute_of_day: 1130
   minutes_per_wait_second: 1.0
-  random_events: true
+  random_events: false
 
 telemetry:
   file: ${KENSHI_AGENT_TELEMETRY_DIR:-../examples}/telemetry.latest.json
@@ -89,6 +102,7 @@ controls:
   alt_tab_after_input: true
 safety:
   live_actions_enabled: false
+  require_paused_between_actions: false
   emergency_stop_key: f12
   supervisor_enabled: true
   supervisor_max_sequence_stalls: 3
@@ -99,17 +113,12 @@ safety:
   takeover_countdown_seconds: 5.0
   takeover_poll_seconds: 0.1
   max_primitive_actions_per_step: 12
-  max_actions_per_minute: 90
-  max_wait_seconds: 10.0
+  max_actions_per_minute: 300
+  max_wait_seconds: 60.0
   block_clicks_when_telemetry_stale: true
+  # The town offers only the orders it can carry out.
   allow_action_kinds:
-    - noop
-    - stop
-    - pause
-    - set_speed
-    - wait
-    - recall_memory
-    - read_fieldbook
+    - "*"
 memory:
   enabled: true
   retrieval_policy: deterministic

@@ -220,7 +220,8 @@ def test_fieldbook_prose_cannot_change_current_telemetry_inventory(
         runtime, logger = runtime_for(tmp_path, UnusedPlanner(), store)
         try:
             current = await runtime.environment.reset(seed=1)
-            telemetry_before = current.telemetry
+            assert current.telemetry is not None
+            telemetry_before = current.telemetry.model_copy(deep=True)
             decorated = runtime.planner_context.decorate(current)
         finally:
             logger.close()
@@ -228,7 +229,8 @@ def test_fieldbook_prose_cannot_change_current_telemetry_inventory(
 
         assert decorated.telemetry == telemetry_before
         assert decorated.telemetry is not None
-        assert decorated.telemetry.roster[0].inventory_complete is None
+        carried = {stack.name for stack in decorated.telemetry.roster[0].inventory}
+        assert carried == {"Dried Meat", "Basic First Aid Kit"}
         assert decorated.fieldbook_projects[0].project_id == project.project_id
         assert "999 canisters" not in decorated.model_dump_json(include={"telemetry"})
 

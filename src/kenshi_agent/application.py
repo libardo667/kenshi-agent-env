@@ -84,7 +84,7 @@ def _console_safe(value: str) -> str:
 def _build_planner(config: AppConfig, args: argparse.Namespace) -> Planner:
     kind = config.planner.kind
     if kind == "heuristic":
-        return HeuristicPlanner()
+        return HeuristicPlanner(config.planning)
     if kind == "scripted":
         if not args.script:
             raise SystemExit("--script is required for the scripted planner.")
@@ -667,6 +667,8 @@ async def _run_command(
             scenario=config.runtime.scenario,
             scenario_attestation=config.runtime.scenario_attestation,
             reporter=reporter,
+            objective=config.runtime.objective,
+            objective_was_asked_for=args.objective is not None,
             objective_inbox=ObjectiveInbox(run_dir),
         )
         summary = await runtime.run(

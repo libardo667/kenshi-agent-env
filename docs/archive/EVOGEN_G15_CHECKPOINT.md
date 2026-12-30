@@ -1,4 +1,9 @@
-# Checkpoint: G15 optional EvoGen subject adapter candidate
+# The G15 EvoGen subject adapter milestone
+
+Historical record, closed. The adapter described here was published on 15 August 2026 in
+commit `2c2eb36`. The text below was written just before that and is kept as it was, so its
+"candidate", "pending" and "next goal" lines describe that day. How the adapter works now is
+in `docs/EVOGEN_SUBJECT.md`.
 
 This checkpoint records the KAE-owned G15 candidate only. It registers KAE as
 an optional EvoGen subject and supplies a bounded synthetic conformance

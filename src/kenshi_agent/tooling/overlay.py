@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..core.planning import PlannerDecision
-from ..reporting import format_action
+from ..reporting import format_action, receipt_status
 
 OverlayFeedOperation = Literal["append", "replace", "skip"]
 OverlayLayout = Literal["companion", "overlay"]
@@ -434,6 +434,12 @@ def _step_action_label(step_payload: dict[str, Any]) -> str:
     return str(kind)
 
 
+def _payload_status(payload: dict[str, Any]) -> str:
+    return receipt_status(
+        accepted=bool(payload.get("accepted")), error_type=payload.get("error_type")
+    )
+
+
 def format_event(record: dict[str, Any]) -> str | None:
     event_type = record.get("event_type")
     step_index = record.get("step_index")
@@ -471,7 +477,7 @@ def format_event(record: dict[str, Any]) -> str | None:
             f"CONF    {decision.confidence:.0%}\n"
         )
     if event_type == "action_receipt":
-        status = "DONE" if payload.get("accepted") and not payload.get("error_type") else "FAILED"
+        status = _payload_status(payload)
         return f"{step} | {status} | {payload.get('message') or 'Action completed.'}\n"
     if event_type == "control_ownership_changed":
         return (
@@ -654,8 +660,7 @@ def event_category(record: dict[str, Any]) -> str:
     category = _EVENT_CATEGORIES.get(event_type, "plain")
     # A failed action reads as an error even though receipts are usually progress.
     if event_type == "action_receipt":
-        payload = record.get("payload") or {}
-        if payload.get("error_type") or not payload.get("accepted"):
+        if _payload_status(record.get("payload") or {}) == "FAILED":
             return "error"
     if event_type == "run_finished_safety":
         payload = record.get("payload") or {}

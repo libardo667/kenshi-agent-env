@@ -3377,9 +3377,8 @@ def test_stale_plan_output_is_rejected_without_executing_an_action(
         events = read_events(tmp_path / "events.jsonl")
         rejected = [event for event in events if event["event_type"] == "plan_rejected"]
         assert len(rejected) == 1
-        assert "stale" in str(rejected[0]["payload"])
+        assert "does not match its immutable planner snapshot" in str(rejected[0]["payload"])
         assert "!!! PLAN REJECTED !!!" in stream.getvalue()
-        assert "stale" in stream.getvalue()
 
     asyncio.run(scenario())
 
@@ -3425,7 +3424,7 @@ def test_hostility_does_not_preempt_a_normal_future_plan_step(tmp_path: Path) ->
     asyncio.run(scenario())
 
 
-def test_planner_output_that_becomes_stale_during_call_is_rejected(
+def test_a_plan_survives_the_world_moving_on_while_it_was_written(
     tmp_path: Path,
 ) -> None:
     class AdvancingObserveEnvironment(RevisionEnvironment):
@@ -3469,14 +3468,14 @@ def test_planner_output_that_becomes_stale_during_call_is_rejected(
         finally:
             logger.close()
 
-        # The plan that went stale during the planner call is rejected, and the
-        # session continues rather than ending — for an agent meant to run
-        # continuously, one unusable plan is not a reason to stop. The sibling
-        # test covers that a rejected plan itself executes nothing.
+        # A model takes seconds to answer, in the mock town as in Kenshi. What it
+        # chose is checked again against the newer snapshot when it is carried
+        # out, so the time that passed is no reason to throw the choice away.
         events = read_events(tmp_path / "events.jsonl")
-        rejected = [event for event in events if event["event_type"] == "plan_rejected"]
-        assert len(rejected) == 1
-        assert "stale" in str(rejected[0]["payload"])
+        kinds = [event["event_type"] for event in events]
+        assert "plan_rebased" in kinds
+        assert "plan_rejected" not in kinds
+        assert [action.kind for action in environment.actions] == ["pause", "set_speed"]
         assert summary.stop_reason
 
     asyncio.run(scenario())

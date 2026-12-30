@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from kenshi_agent import application as cli
-from kenshi_agent.config import load_config
+from kenshi_agent.config import ControlConfig, load_config
 from kenshi_agent.core.operation import (
     ControlMode,
 )
@@ -390,7 +390,10 @@ def test_interface_only_execution_never_requires_native_acknowledgement() -> Non
     root = Path(__file__).resolve().parents[1]
     config = load_config(root / "config" / "default.yaml")
     config = config.model_copy(
-        update={"safety": config.safety.model_copy(update={"live_actions_enabled": True})}
+        update={
+            "control": ControlConfig(mode=ControlMode.INTERFACE_ONLY),
+            "safety": config.safety.model_copy(update={"live_actions_enabled": True}),
+        }
     )
     args = SimpleNamespace(
         execute_live_actions=True,
@@ -398,7 +401,6 @@ def test_interface_only_execution_never_requires_native_acknowledgement() -> Non
         acknowledge_continuous_live=True,
     )
 
-    assert config.control.mode == ControlMode.INTERFACE_ONLY
     assert cli._live_actions_enabled(config, args)
 
 

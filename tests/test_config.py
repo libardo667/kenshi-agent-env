@@ -20,11 +20,11 @@ def test_default_config_loads_and_resolves_paths(monkeypatch: pytest.MonkeyPatch
     monkeypatch.delenv("KENSHI_AGENT_MODEL", raising=False)
     config = load_config(root / "config" / "default.yaml")
     assert config.mode == "mock"
-    assert config.control.mode == ControlMode.INTERFACE_ONLY
-    assert not config.control.native_assisted_actions_enabled
+    assert config.control.mode == ControlMode.NATIVE_ASSISTED
+    assert not config.safety.live_actions_enabled
     assert config.planning.max_runtime_plan_steps == 4
     assert config.planning.max_actions_per_plan == 8
-    assert config.planning.max_native_assisted_actions_per_plan == 0
+    assert config.planning.max_native_assisted_actions_per_plan == 1
     assert not config.planning.concurrent_option_planning_enabled
     assert config.planning.concurrent_option_planning_delay_seconds == 20.0
     assert config.memory.retrieval_policy is MemoryRetrievalPolicy.DETERMINISTIC

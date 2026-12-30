@@ -22,6 +22,9 @@ def mock_log(tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any]]:
         prompt_file=str(root / "prompts/planner_system.md"),
         memory_db=str(work / "memory.sqlite3"),
     )
+    # One pause and nothing else, so each variant below breaks a known pair.
+    config["control"] = {"mode": "interface_only", "native_assisted_actions_enabled": False}
+    config["planning"]["max_native_assisted_actions_per_plan"] = 0
     config["planning"]["observation_pump_enabled"] = False
     config["mock"]["random_events"] = False
     config["memory"]["enabled"] = False

@@ -176,10 +176,25 @@ def describe_action(action: Action) -> str:
     return _spoken_sentence(kind.replace("_", " "))
 
 
+def receipt_status(*, accepted: bool, error_type: str | None) -> str:
+    """One word for how an action went, for whoever is watching the run.
+
+    ``LEFT`` is an order nobody watches any more because something came up. It
+    did not fail, and Kenshi may still be carrying it out.
+    """
+
+    if accepted and error_type == "OperationInterrupted":
+        return "LEFT"
+    return "DONE" if accepted and not error_type else "FAILED"
+
+
 def describe_receipt(receipt: ActionReceipt) -> str:
     """Reduce a technical receipt to the result a human player would care about."""
 
-    if not receipt.accepted or receipt.error_type:
+    status = receipt_status(accepted=receipt.accepted, error_type=receipt.error_type)
+    if status == "LEFT":
+        return "Something came up. I'm thinking again."
+    if status == "FAILED":
         return "That didn't work. I'm reconsidering."
     if not receipt.executed and receipt.dry_run:
         return "I didn't take that action."
@@ -329,7 +344,9 @@ class ConsoleDecisionReporter:
 
     def action_receipt(self, *, step_index: int, receipt: ActionReceipt) -> None:
         duration = (receipt.finished_at - receipt.started_at).total_seconds()
-        status = "DONE" if receipt.accepted and not receipt.error_type else "FAILED"
+        status = receipt_status(
+            accepted=receipt.accepted, error_type=receipt.error_type
+        )
         detail = receipt.message or "Action completed."
         self._write(
             f"[{self._clock()}] step {step_index:02d}  {status:<6}  "

@@ -217,6 +217,8 @@ class MockConfig(ConfigModel):
     start_hunger: float = Field(default=2.5, ge=0.0, le=3.0)
     start_food_items: int = Field(default=1, ge=0)
     start_first_aid_kits: int = Field(default=1, ge=0)
+    # Minutes after midnight when the first day begins. Shops keep hours.
+    start_minute_of_day: int = Field(default=0, ge=0, lt=1440)
     minutes_per_wait_second: float = Field(default=1.0, gt=0.0, le=120.0)
     random_events: bool = True
 
