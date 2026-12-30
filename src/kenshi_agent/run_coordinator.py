@@ -327,13 +327,12 @@ class RunCoordinator:
         *,
         max_steps: int,
         seed: int | None,
-        supervised: bool,
     ) -> _RunSession:
         """Open one run's session: campaign state, world store, and observers.
 
-        Both scheduling policies open a run identically. Whether an independent
-        supervisor and observation pump are attached is the only difference, and
-        that is a policy of the schedule, not a different runtime.
+        A world that moves by itself is watched while the agent thinks and acts.
+        A recording holds still until the agent has chosen, so there is nothing to
+        look out for, and its standing still is not a game that hangs.
         """
 
         self._ledger.reset()
@@ -371,7 +370,7 @@ class RunCoordinator:
         self._log_world_state_update(initial_update)
         safety_supervisor: SafetySupervisor | None = None
         observation_pump: ObservationPump | None = None
-        if supervised:
+        if self.environment.recording is None:
             if self.safety_config.supervisor_enabled:
                 safety_supervisor = self._new_safety_supervisor(state_store)
                 await safety_supervisor.start()
@@ -451,6 +450,7 @@ class RunCoordinator:
         safety_supervisor: SafetySupervisor | None = None
         state_store: WorldStateStore | None = None
         news_paused_for: str | None = None
+        last_asked_at: int | None = None
 
         def identical_failure_limit_reached(reason: str) -> bool:
             nonlocal last_replan_failure, identical_replan_failures
@@ -480,7 +480,7 @@ class RunCoordinator:
 
         session: _RunSession | None = None
         try:
-            session = await self._begin_run(max_steps=max_steps, seed=seed, supervised=True)
+            session = await self._begin_run(max_steps=max_steps, seed=seed)
             state_store = session.state_store
             observation = session.observation
             safety_supervisor = session.safety_supervisor
@@ -513,7 +513,11 @@ class RunCoordinator:
                 reflex = pending_reflex or self.reflexes.decide(observation)
                 pending_reflex = None
                 pausing_to_ask = False
-                if reflex is None and squad_news != news_paused_for:
+                if (
+                    reflex is None
+                    and squad_news != news_paused_for
+                    and self.environment.recording is None
+                ):
                     reflex = _pause_to_ask(observation, squad_news)
                     pausing_to_ask = reflex is not None
                 if reflex is not None:
@@ -537,6 +541,20 @@ class RunCoordinator:
                     # one of the turns the agent was given.
                     steps_completed += 0 if pausing_to_ask else completed
                     continue
+
+                recording = self.environment.recording
+                if recording is not None:
+                    if recording.choices_passed == last_asked_at:
+                        # Nothing came of the last answer. A game would have run
+                        # on in the meantime, and so does the recording.
+                        for passed in recording.to_next_choice(later=False):
+                            self.outcomes.observe_passing(passed)
+                        observation = state_store.latest or observation
+                        if recording.at_end:
+                            stop_reason = "The recording ends here."
+                            terminated = True
+                            continue
+                    last_asked_at = recording.choices_passed
 
                 planning_started = monotonic()
                 # Redecorated here rather than relying on whichever publish
@@ -1107,6 +1125,17 @@ class RunCoordinator:
                     # Nothing was wrong with the plan. Something happened that the
                     # agent should weigh, and carrying on is one of its choices.
                     planner_feedback = bounded_text(result.reason, 900)
+                    continue
+
+                if recording is not None:
+                    # Nor is the agent failing here. The recorded world went its
+                    # own way, and there is only so much of it.
+                    planner_feedback = bounded_text(
+                        "This is a recording, which does not follow your orders, so "
+                        "your plan could not go on. Choose again from what is there "
+                        f"now. {result.reason}",
+                        900,
+                    )
                     continue
 
                 consecutive_replans += 1
@@ -2066,6 +2095,8 @@ class RunCoordinator:
             observation,
             remaining_run_actions=1,
             heed_news=False,
+            # A reflex would otherwise be stopped by the emergency it is for.
+            heed_reflexes=source != "reflex",
         )
         latest = result.observation
         latest = self._apply_decision_sidecars(

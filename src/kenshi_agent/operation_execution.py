@@ -23,6 +23,7 @@ from .execution.handlers.cognition import (
 )
 from .execution.handlers.dialogue import dialogue_handlers
 from .execution.handlers.movement import movement_handlers
+from .execution.handlers.recorded import ObservePassing, recorded_handlers
 from .execution.handlers.resources import resource_handlers
 from .execution.handlers.runtime import runtime_handlers
 from .execution.kernel import (
@@ -191,6 +192,7 @@ class OperationExecutionFactory:
         logger: SessionLogger,
         clock: PlanningClock,
         observe_transition: TransitionObserver,
+        observe_passing: ObservePassing,
         concurrent_planner: ConcurrentPlanner | None = None,
         consult_advisor: AdvisorConsultant | None = None,
         apply_patch_continuity: PatchContinuityApplier | None = None,
@@ -205,6 +207,7 @@ class OperationExecutionFactory:
         self.logger = logger
         self.clock = clock
         self.observe_transition = observe_transition
+        self.observe_passing = observe_passing
         self.concurrent_planner = concurrent_planner
         self.consult_advisor = consult_advisor
         self.apply_patch_continuity = apply_patch_continuity
@@ -236,6 +239,9 @@ class OperationExecutionFactory:
                 )
             ),
         }
+        recording = self.environment.recording
+        if recording is not None:
+            handlers = recorded_handlers(handlers, recording, self.observe_passing)
         kernel = ExecutionKernel(
             handlers=HandlerRegistry(handlers),
             action_budget=self.action_budget,

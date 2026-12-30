@@ -114,6 +114,7 @@ class ContinuousPlanExecutor:
         *,
         remaining_run_actions: int,
         heed_news: bool = True,
+        heed_reflexes: bool = True,
     ) -> PlanExecutionResult:
         """Run a plan, or as much of it as still answers what the agent knew.
 
@@ -133,6 +134,7 @@ class ContinuousPlanExecutor:
                 observation,
                 remaining_run_actions=remaining_run_actions,
                 heed_news=heed_news,
+                heed_reflexes=heed_reflexes,
             )
             return result
         finally:
@@ -147,6 +149,7 @@ class ContinuousPlanExecutor:
         *,
         remaining_run_actions: int,
         heed_news: bool,
+        heed_reflexes: bool,
     ) -> PlanExecutionResult:
         plan_started_at = self.clock.monotonic()
         plan_started_observation = observation
@@ -186,7 +189,7 @@ class ContinuousPlanExecutor:
                     budget_reason,
                 )
 
-            reflex = self.reflexes.decide(observation)
+            reflex = self.reflexes.decide(observation) if heed_reflexes else None
             if reflex is not None:
                 reason = (
                     f"Deterministic safety reflex preempted the active plan: {reflex.rationale}"

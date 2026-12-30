@@ -32,7 +32,7 @@ from .planner_service import (
 )
 from .planners import Planner
 from .planning import PlanningClock, SystemPlanningClock
-from .reflexes import ReflexEngine
+from .reflexes import NoReflexes, ReflexEngine
 from .reporting import ConsoleDecisionReporter
 from .run_coordinator import RunCoordinator, RunSummary
 from .safety import OperationPolicy
@@ -97,7 +97,9 @@ class AgentRuntime:
         # One cross-cutting authority, asked before scheduling and again
         # inside the input lease, so both moments share one policy.
         self.authority = OperationAuthority(policy, OPERATION_BINDING_AUTHORITY)
-        self.reflexes = reflexes
+        # Nobody in a recording can be saved, and an order to save them would
+        # only use up a choice the agent should have had.
+        self.reflexes = reflexes if environment.recording is None else NoReflexes()
         self.logger = logger
         self.memory = memory
         self.memory_limit = memory_limit
@@ -180,6 +182,7 @@ class AgentRuntime:
             logger=logger,
             clock=self.planning_clock,
             observe_transition=self.outcomes.observe_plan_transition,
+            observe_passing=self.outcomes.observe_passing,
             concurrent_planner=self.planner_service.decide,
             consult_advisor=self.advisor_service.consult,
             apply_patch_continuity=self.continuity.apply_patch,
@@ -198,7 +201,7 @@ class AgentRuntime:
             execute_control_pause=self.operation_port.control_pause,
             safety_config=policy.config,
             validate_safety_pause=policy.validate_safety_pause,
-            reflexes=reflexes,
+            reflexes=self.reflexes,
             logger=logger,
             control_mode=control_mode,
             reporter=reporter,
