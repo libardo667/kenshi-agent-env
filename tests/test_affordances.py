@@ -122,6 +122,8 @@ def _observation(
             ui=effective_ui,
             roster=roster or [],
             platoons=platoons or [],
+            roster_complete=True,
+            selected_character_ids_complete=True,
             platoons_complete=platoons_complete,
             active_platoon_id=active_platoon_id,
             primary_character_id=primary_character_id,

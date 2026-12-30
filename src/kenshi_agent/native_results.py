@@ -63,9 +63,8 @@ _MEANINGS: dict[str, str] = {
         "place of the one before. Read who is open now and give it to them."
     ),
     "place_entered": (
-        "Everybody who was sent is inside now. Whatever there is in here, such as "
-        "people to talk to and goods or machines to use, is among the current "
-        "choices."
+        "Everybody who was sent is inside now, so the people, goods and machines "
+        "in here can be seen."
     ),
     "movement_stalled": (
         "The mod saw no progress for ten seconds while the game was running, so it "

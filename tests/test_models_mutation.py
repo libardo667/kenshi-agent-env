@@ -153,6 +153,7 @@ def _rich_observation(*, item_control_count: int = 61) -> Observation:
                 visible_controls_complete=False,
                 context_inventory_target_id="entity-machine",
                     open_inventory_windows=2,
+                    open_inventories_complete=True,
                     management_screen_open=True,
                     management_tab=3,
                 ),

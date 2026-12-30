@@ -19,7 +19,8 @@ from kenshi_agent.core.telemetry import (
     NativeControlState,
 )
 from kenshi_agent.core.transport import ActionReceipt, Transition
-from kenshi_agent.execution.kernel import _latest_acknowledgement
+from kenshi_agent.execution.kernel import _latest_acknowledgement, _unfinished
+from kenshi_agent.execution.types import OperationResult, OperationStatus
 from kenshi_agent.operation_definitions import NATIVE_WALK_DESTINATION_REACHED_RESULT
 from kenshi_agent.outcome_recorder import OutcomeRecorder, _OutcomeIntent
 
@@ -179,6 +180,39 @@ def test_a_failed_operation_never_reads_as_completed(ended: NativeCommandStatus)
     [outcome] = ledger.record_action_outcome.call_args.args
     assert outcome.semantic_status not in {"completed", "accepted"}
     assert outcome.controller_verified is False
+
+
+@pytest.mark.parametrize("ended", [None, *NativeCommandStatus])
+def test_an_order_left_for_the_agent_to_decide_is_not_called_a_failure(
+    ended: NativeCommandStatus | None,
+) -> None:
+    receipt = ActionReceipt(
+        action=WALK,
+        accepted=True,
+        executed=True,
+        dry_run=False,
+        message="issued",
+        native_acknowledgement=None if ended is None else _acknowledgement(ended),
+    )
+    observation = _town([])
+
+    def told(handed_back: bool) -> dict[str, str]:
+        return _unfinished(
+            OperationResult(
+                status=OperationStatus.FAILED,
+                observation=observation,
+                reason="Stopped watching.",
+                handed_back=handed_back,
+            ),
+            receipt,
+        )
+
+    assert told(False) == {"error_type": "OperationFailed", "message": "Stopped watching."}
+    assert told(True)["error_type"] == "OperationInterrupted"
+    # Only an order that did finish is said to have finished.
+    assert ("has finished this order" in told(True)["message"]) is (
+        ended is NativeCommandStatus.COMPLETED
+    )
 
 
 def _said(before: Observation, after: Observation) -> list[str]:

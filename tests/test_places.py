@@ -18,7 +18,12 @@ from kenshi_agent.affordances import (
 from kenshi_agent.core.affordance import AffordanceSourceCompletenessStatus
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import GoToPlaceAction
-from kenshi_agent.core.telemetry import CharacterState, Place, TelemetrySnapshot
+from kenshi_agent.core.telemetry import (
+    CharacterState,
+    Place,
+    TelemetrySnapshot,
+    UIState,
+)
 from kenshi_agent.core.transport import CommandDispatchContext
 from kenshi_agent.planner_context import render_planner_payload
 
@@ -149,21 +154,81 @@ def test_the_planner_can_tell_places_apart() -> None:
     assert "locked" in description
 
 
-def test_a_search_that_stopped_early_is_not_called_complete() -> None:
-    observation = _town([_place("bar")])
+MAP_AND_PLACE_CAPABILITIES = [
+    *PLACE_CAPABILITIES,
+    "control.travel_to_map_destination",
+    "world.known_map_destinations",
+]
+# Every flag that says whether a list the choices are made from is whole. Taken
+# from the models, so a list added later is held to the same rule.
+LIST_FLAGS = sorted(
+    [("telemetry", name) for name in TelemetrySnapshot.model_fields if name.endswith("_complete")]
+    + [("ui", name) for name in UIState.model_fields if name.endswith("_complete")]
+)
+
+
+def _listed(changed: dict[tuple[str, str], bool | None]) -> Observation:
+    """A town whose mod says every list is whole, except where it is changed."""
+
+    observation = _town([])
     assert observation.telemetry is not None
+    snapshot = observation.telemetry.model_dump(mode="json")
+    snapshot["capabilities"] = [
+        *MAP_AND_PLACE_CAPABILITIES,
+        "platoons.membership",
+        "ui.visible_controls",
+    ]
+    snapshot["platoons"] = [
+        {"id": "squad", "name": "Squad", "member_ids": list(SQUAD)},
+    ]
+    for member in snapshot["roster"]:
+        member["platoon_id"] = "squad"
+    for owner, name in LIST_FLAGS:
+        fields = snapshot if owner == "telemetry" else snapshot["ui"]
+        fields[name] = True
+        if (owner, name) in changed:
+            fields[name] = changed[owner, name]
+            if fields[name] is None:
+                del fields[name]
+    return observation.model_copy(
+        update={"telemetry": TelemetrySnapshot.model_validate(snapshot)}
+    )
 
-    def status() -> AffordanceSourceCompletenessStatus:
-        evidence = enumerate_affordance_set(observation).as_evidence(context_id="pc-1")
-        return next(
-            source.status
-            for source in evidence.source_completeness
-            if source.source_adapter == "places"
-        )
 
-    assert status() is AffordanceSourceCompletenessStatus.COMPLETE
-    observation.telemetry.places_complete = False
-    assert status() is AffordanceSourceCompletenessStatus.TRUNCATED
+def _told(observation: Observation) -> dict[str, str]:
+    """What is not listed in full, as the evidence and both models read it."""
+
+    evidence = enumerate_affordance_set(observation).as_evidence(context_id="pc-1")
+    recorded = {
+        source.source_adapter: source.status.value
+        for source in evidence.source_completeness
+        if source.status is not AffordanceSourceCompletenessStatus.COMPLETE
+    }
+    assert json.loads(render_planner_payload(observation))["partly_known"] == recorded
+    assert advisor_world_payload(observation)["partly_known"] == recorded
+    return recorded
+
+
+def test_nothing_is_said_when_every_list_is_whole() -> None:
+    assert _told(_listed({})) == {}
+
+
+@pytest.mark.parametrize("flag", LIST_FLAGS, ids=lambda flag: flag[1])
+def test_a_list_nobody_vouched_for_is_never_taken_for_the_whole_world(
+    flag: tuple[str, str],
+) -> None:
+    cut_short = _told(_listed({flag: False}))
+    not_said = _told(_listed({flag: None}))
+
+    assert set(cut_short.values()) == {"truncated"}
+    # Squads have always been reported as not whole when the mod is silent.
+    expected = "truncated" if flag[1] == "platoons_complete" else "unknown"
+    assert not_said == dict.fromkeys(cut_short, expected)
+    # Not knowing is the weaker claim, so it wins when both are true of one kind.
+    others = {other: False for other in LIST_FLAGS if other != flag}
+    if expected == "unknown":
+        both = _told(_listed({**others, flag: None}))
+        assert {name for name, status in both.items() if status == "unknown"} == set(cut_short)
 
 
 @pytest.mark.parametrize(
@@ -178,42 +243,11 @@ def test_a_search_that_stopped_early_is_not_called_complete() -> None:
 def test_a_mod_that_reports_nothing_is_not_an_empty_world(
     source_name: str, missing: str
 ) -> None:
-    observation = _town([])
+    observation = _listed({})
     assert observation.telemetry is not None
-    needed = [
-        *PLACE_CAPABILITIES,
-        "control.travel_to_map_destination",
-        "world.known_map_destinations",
-    ]
+    observation.telemetry.capabilities.remove(missing)
 
-    def told(capabilities: list[str]) -> list[str | None]:
-        """What the evidence, the playing model and the adviser each say of it."""
-
-        assert observation.telemetry is not None
-        observation.telemetry.capabilities = capabilities
-        evidence = enumerate_affordance_set(observation).as_evidence(context_id="pc-1")
-        return [
-            next(
-                source.status.value
-                for source in evidence.source_completeness
-                if source.source_adapter == source_name
-            ),
-            json.loads(render_planner_payload(observation))["partly_known"].get(source_name),
-            advisor_world_payload(observation)["partly_known"].get(source_name),
-        ]
-
-    assert told(needed) == ["complete", None, None]
-    without = [name for name in needed if name != missing]
-    assert told(without) == ["unknown"] * 3
-
-
-def test_only_a_mod_that_looked_says_its_list_is_complete() -> None:
-    reported = _town([]).telemetry
-    assert reported is not None
-    snapshot = reported.model_dump(mode="json")
-    del snapshot["places"], snapshot["places_complete"]
-
-    assert TelemetrySnapshot.model_validate(snapshot).places_complete is None
+    assert _told(observation) == {source_name: "unknown"}
 
 
 def test_the_planner_and_the_adviser_both_see_every_place() -> None:

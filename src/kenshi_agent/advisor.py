@@ -892,6 +892,11 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
         "roster_nutrition": planner_nutrition_digest(observation),
         "roster_wounds": planner_wound_digest(observation),
         "telemetry_semantics": {
+            "partly_known": (
+                "The kinds of choice that are not listed in full. `truncated` means "
+                "there may be more of them than are shown, and `unknown` that nobody "
+                "could tell, so an empty list there is not an empty world."
+            ),
             "selected.nutrition_reserve": (
                 "The current reserve on the roster_nutrition scale. Use that "
                 "digest's status and thresholds to decide urgency."

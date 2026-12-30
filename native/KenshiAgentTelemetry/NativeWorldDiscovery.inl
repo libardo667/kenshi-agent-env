@@ -1433,10 +1433,12 @@
         const Ogre::Vector3& selectedPosition,
         bool& complete)
     {
-        complete = true;
         unsigned int categoryCount = 0;
         const KenshiAgentTelemetry::ItemTypeVocabularyEntry* categories =
             KenshiAgentTelemetry::ItemTypeVocabulary(categoryCount);
+        // The kinds take turns, so one snapshot has not looked for all of them.
+        complete = categoryCount > 0 &&
+            categoryCount <= DISCOVERY_CATEGORIES_PER_SNAPSHOT;
         if (categoryCount == 0)
             return;
 
@@ -2307,7 +2309,6 @@
         bool& complete)
     {
         places.clear();
-        // Nobody to look around from is not the same as nothing being there.
         complete = false;
         if (ou == NULL || selected == NULL || !selected->isValid())
             return;

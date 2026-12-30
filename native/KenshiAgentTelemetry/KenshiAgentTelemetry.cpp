@@ -235,6 +235,9 @@ namespace
         json << std::setprecision(7);
 
         Character* selected = player != NULL ? player->selectedCharacter.getCharacter() : NULL;
+        // Everything around the squad is searched for from whoever is selected.
+        const bool lookedAround = ou != NULL && player != NULL &&
+            selected != NULL && selected->isValid();
         const lektor<Character*>* characters = NULL;
         if (player != NULL)
             characters = &player->getAllPlayerCharacters();
@@ -1154,7 +1157,9 @@ namespace
         // (`open_inventories_complete`) are the pattern; these were the ones
         // that stayed quiet.
         json << "\"nearby_entities_complete\":"
-             << JsonBool(nearbyCharacterCount < MAX_NEARBY_CHARACTERS)
+             << JsonListedInFull(
+                    lookedAround,
+                    nearbyCharacterCount < MAX_NEARBY_CHARACTERS)
              << ",";
         // `selection_orderable_tasks` was published here and has been removed.
         //
@@ -1172,7 +1177,7 @@ namespace
         json << ",";
         bool discoveredObjectsComplete = true;
         json << "\"discovered_objects\":[";
-        if (ou != NULL && player != NULL && selected != NULL && selected->isValid())
+        if (lookedAround)
         {
             AppendDiscoveredObjects(
                 json,
@@ -1182,8 +1187,9 @@ namespace
                 selected->getPosition(),
                 discoveredObjectsComplete);
         }
-        json << "],";
-        bool worldTargetScanAtCapacity = false;
+        json << "],\"discovered_objects_complete\":"
+             << JsonListedInFull(lookedAround, discoveredObjectsComplete) << ",";
+        bool worldTargetsComplete = true;
         json << "\"world_targets\":[";
         bool firstWorldTarget = true;
         if (player != NULL &&
@@ -1270,15 +1276,6 @@ namespace
                 BUILDING,
                 MAX_SCANNED_BUILDINGS,
                 selected);
-            worldTargetScanAtCapacity =
-                IsWorldTargetScanAtCapacity(
-                    static_cast<unsigned int>(nearBuildings.size()),
-                    static_cast<unsigned int>(
-                        MAX_NEAR_WORLD_CONTEXT_BUILDINGS)) ||
-                IsWorldTargetScanAtCapacity(
-                    static_cast<unsigned int>(outerBuildings.size()),
-                    static_cast<unsigned int>(
-                        MAX_SCANNED_BUILDINGS));
             std::vector<NaturalResourceTargetSnapshot> candidates;
             std::map<std::string, RootObject*> candidateObjects;
             AppendNaturalResourceCandidates(
@@ -1293,6 +1290,13 @@ namespace
                 selectedPosition,
                 candidates,
                 candidateObjects);
+            // The wide search covers the near one, so only its limit matters.
+            worldTargetsComplete =
+                !IsWorldTargetScanAtCapacity(
+                    static_cast<unsigned int>(outerBuildings.size()),
+                    static_cast<unsigned int>(
+                        MAX_SCANNED_BUILDINGS)) &&
+                candidateObjects.size() <= MAX_WORLD_CONTEXT_TARGETS;
             std::vector<NaturalResourceTargetSnapshot> targets =
                 SelectNearestNaturalResourceTargets(
                     candidates,
@@ -1330,11 +1334,13 @@ namespace
                 json << SerializeNaturalResourceTarget(*it);
             }
         }
-        json << "],";
+        json << "],\"world_targets_complete\":"
+             << JsonListedInFull(lookedAround, worldTargetsComplete) << ",";
         bool placesComplete = true;
         json << "\"places\":[";
         AppendPlaces(json, selected, characters, placesComplete);
-        json << "],\"places_complete\":" << JsonBool(placesComplete) << ",";
+        json << "],\"places_complete\":"
+             << JsonListedInFull(lookedAround, placesComplete) << ",";
         bool knownMapDestinationsTruncated = false;
         json << "\"known_map_destinations\":[";
         if (selected != NULL && selected->isValid())
@@ -1398,7 +1404,11 @@ namespace
                 json << "}";
             }
         }
-        json << "],";
+        json << "],\"known_map_destinations_complete\":"
+             << JsonListedInFull(
+                    lookedAround && shou != NULL && shou->townList != NULL,
+                    !knownMapDestinationsTruncated)
+             << ",";
         json << "\"warnings\":["
              << "\"Partial telemetry only: body-part wounds, "
              << "getting-eaten state, imprisonment/enslavement, "
@@ -1411,17 +1421,6 @@ namespace
         {
             json << ",\"The live ShopTrader registry exceeded its bounded capacity; "
                  << "shop_inventory_owner is incomplete.\"";
-        }
-        if (worldTargetScanAtCapacity)
-        {
-            json << ",\"The nearby building scan reached its bounded capacity; "
-                 << "world_targets may be incomplete.\"";
-        }
-        if (knownMapDestinationsTruncated)
-        {
-            json << ",\"The discovered settlement list exceeded its bounded "
-                 << "capacity; known_map_destinations contains the nearest "
-                 << "markers only.\"";
         }
         json
              << "]";

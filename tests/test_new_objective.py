@@ -130,6 +130,8 @@ def test_a_new_objective_ends_a_walk_or_a_wait(tmp_path: Path, action: Action) -
     assert not environment.finished.is_set()
     assert_asked_about_the_new_one(environment, planner.shown)
     assert [item.disposition for item in planner.shown[1].recent_plan_outcomes] == ["handed_back"]
+    # The agent was asked again. Nothing about the order itself failed.
+    assert planner.shown[1].recent_action_outcomes[-1].semantic_status == "interrupted"
     if action.kind == "move_in_direction":
         dispositions = [
             event["payload"]["evidence"]["monitor_disposition"]

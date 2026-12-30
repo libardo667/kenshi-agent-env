@@ -31,6 +31,7 @@ from ..core.transport import (
 )
 from ..core.world import WorldStateRevision
 from ..input_boundary import ExecutionToken
+from ..native_results import explain_native_result
 from ..operation_authority import AuthorizationDecision
 from ..operation_definitions import BoundOperation, OperationTerminal, TerminalOwner
 from ..planning import (
@@ -116,6 +117,28 @@ def _latest_acknowledgement(
         # whether it worked.
         return held
     return latest
+
+
+def _unfinished(handled: OperationResult, receipt: ActionReceipt) -> dict[str, str]:
+    """How the receipt of an operation that did not succeed says so.
+
+    Being cut short to ask the agent is not a failure. The order goes on without
+    anybody watching, and may turn out to have finished in the meantime.
+    """
+
+    message = handled.reason or receipt.message
+    if not handled.handed_back:
+        return {
+            "error_type": f"Operation{handled.status.value.capitalize()}",
+            "message": message,
+        }
+    answer = receipt.native_acknowledgement
+    if answer is not None and answer.status is NativeCommandStatus.COMPLETED:
+        message += (
+            f" Kenshi has finished this order since: {answer.reason}."
+            f"{explain_native_result(answer.reason)}"
+        )
+    return {"error_type": "OperationInterrupted", "message": message}
 
 
 def _no_causal_transition_reason(
@@ -680,10 +703,7 @@ class ExecutionKernel:
                 and transition.receipt.error_type is None
             ):
                 receipt = transition.receipt.model_copy(
-                    update={
-                        "error_type": f"Operation{handled.status.value.capitalize()}",
-                        "message": handled.reason or transition.receipt.message,
-                    }
+                    update=_unfinished(handled, transition.receipt)
                 )
                 transition = transition.model_copy(update={"receipt": receipt})
             try:
@@ -716,12 +736,7 @@ class ExecutionKernel:
                 transition = transition.model_copy(
                     update={
                         "receipt": transition.receipt.model_copy(
-                            update={
-                                "error_type": (
-                                    f"Operation{handled.status.value.capitalize()}"
-                                ),
-                                "message": handled.reason or transition.receipt.message,
-                            }
+                            update=_unfinished(handled, transition.receipt)
                         )
                     }
                 )

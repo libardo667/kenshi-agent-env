@@ -790,6 +790,8 @@ class NativePulseTelemetry(PulseTelemetry):
                     visible_controls_complete=True,
                 ),
                 platoons=self.platoons,
+                roster_complete=True,
+                selected_character_ids_complete=True,
                 platoons_complete=self.platoons_complete,
                 active_platoon_id=self.active_platoon_id,
                 primary_character_id=self.selected_character_id,

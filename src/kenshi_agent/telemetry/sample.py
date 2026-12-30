@@ -42,7 +42,11 @@ def sample_snapshot() -> TelemetrySnapshot:
             location_name="The Hub",
         ),
         camera=CameraState(position=Vec3(x=0, y=12, z=0), center=Vec3(x=0, y=0, z=0)),
-        ui=UIState(client_width=1920, client_height=1080),
+        ui=UIState(
+            client_width=1920,
+            client_height=1080,
+            open_inventories_complete=True,
+        ),
         primary_character_id="character:0",
         selected_character_ids=["character:0"],
         roster=[
@@ -66,6 +70,11 @@ def sample_snapshot() -> TelemetrySnapshot:
                 member_ids=["character:0"],
             )
         ],
+        roster_complete=True,
         platoons_complete=True,
+        selected_character_ids_complete=True,
+        nearby_entities_complete=True,
+        discovered_objects_complete=True,
+        world_targets_complete=True,
         active_platoon_id="platoon:0",
     )

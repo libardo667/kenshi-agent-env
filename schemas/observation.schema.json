@@ -7008,9 +7008,16 @@
           "type": "array"
         },
         "roster_complete": {
-          "default": true,
-          "title": "Roster Complete",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Roster Complete"
         },
         "platoons": {
           "items": {
@@ -7056,9 +7063,16 @@
           "type": "array"
         },
         "selected_character_ids_complete": {
-          "default": true,
-          "title": "Selected Character Ids Complete",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selected Character Ids Complete"
         },
         "active_shop_trader_count": {
           "anyOf": [
@@ -7081,9 +7095,16 @@
           "type": "array"
         },
         "nearby_entities_complete": {
-          "default": true,
-          "title": "Nearby Entities Complete",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nearby Entities Complete"
         },
         "world_targets": {
           "items": {
@@ -7091,6 +7112,18 @@
           },
           "title": "World Targets",
           "type": "array"
+        },
+        "world_targets_complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "World Targets Complete"
         },
         "discovered_objects": {
           "items": {
@@ -7101,9 +7134,16 @@
           "type": "array"
         },
         "discovered_objects_complete": {
-          "default": true,
-          "title": "Discovered Objects Complete",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Discovered Objects Complete"
         },
         "prospect_survey": {
           "anyOf": [
@@ -7122,6 +7162,18 @@
           },
           "title": "Known Map Destinations",
           "type": "array"
+        },
+        "known_map_destinations_complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Known Map Destinations Complete"
         },
         "places": {
           "items": {
@@ -7480,9 +7532,16 @@
           "type": "array"
         },
         "open_inventories_complete": {
-          "default": true,
-          "title": "Open Inventories Complete",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Open Inventories Complete"
         },
         "context_menu_open": {
           "anyOf": [

@@ -300,6 +300,13 @@
         return output.str();
     }
 
+    // Whether a list holds everything there is. Null when nobody looked, so that
+    // an empty list is not taken for an empty world.
+    const char* JsonListedInFull(bool looked, bool complete)
+    {
+        return !looked ? "null" : complete ? "true" : "false";
+    }
+
     const char* JsonBool(bool value)
     {
         return value ? "true" : "false";

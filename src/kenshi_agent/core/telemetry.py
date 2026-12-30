@@ -1309,8 +1309,9 @@ class UIState(StrictModel):
     # serves and this is what anything general asks.
     open_inventories: list[OpenInventory] = Field(default_factory=list, max_length=8)
     # A bounded export is not an empty world. False means the count stopped, not
-    # that nothing else was open.
-    open_inventories_complete: bool = True
+    # that nothing else was open. Null, here and for every list below, means
+    # nobody said: the mod had nobody to look around from, or is too old to tell.
+    open_inventories_complete: bool | None = None
     context_menu_open: bool | None = None
     # A visible menu can outlive its target or briefly overlap a delayed old
     # menu. Keep that distinction instead of flattening every failed read to
@@ -1834,7 +1835,7 @@ class TelemetrySnapshot(StrictModel):
     ui: UIState = Field(default_factory=UIState)
     controller_commands: NativeControlState = Field(default_factory=NativeControlState)
     roster: list[CharacterState] = Field(default_factory=list)
-    roster_complete: bool = True
+    roster_complete: bool | None = None
     platoons: list[PlatoonState] = Field(default_factory=list)
     # Absence is not proof that no platoons exist. Producers must opt into the
     # complete topology claim after exporting membership and the active tab.
@@ -1842,7 +1843,7 @@ class TelemetrySnapshot(StrictModel):
     active_platoon_id: str | None = None
     primary_character_id: str | None = None
     selected_character_ids: list[str] = Field(default_factory=list)
-    selected_character_ids_complete: bool = True
+    selected_character_ids_complete: bool | None = None
     # Despite the historical wire name, this is the number of lifecycle-tracked
     # ShopTrader character objects loaded in the session. It is not the number
     # of open trades and must never confer current UI authority.
@@ -1852,7 +1853,7 @@ class TelemetrySnapshot(StrictModel):
     # sphere is genuinely unbounded, so a cap is honest; reporting a capped
     # result as the whole world is not. An agent cannot act on "nobody else is
     # near" and "we stopped counting" the same way.
-    nearby_entities_complete: bool = True
+    nearby_entities_complete: bool | None = None
     # `selection_orderable_tasks` was published here and has been removed. It
     # split the order question into "may this selection issue this order at
     # all" and "does the order apply to that target", because a wrong combined
@@ -1860,6 +1861,8 @@ class TelemetrySnapshot(StrictModel):
     # `isOrderValidForSelection` returned true for all 291 vocabulary entries,
     # so the selection half discriminates nothing and nothing consults it now.
     world_targets: list[WorldTarget] = Field(default_factory=list)
+    # False when there were more ore deposits or buildings than the mod counts.
+    world_targets_complete: bool | None = None
     # Every nearby object the discovery scan reached this snapshot, with what
     # Kenshi says it affords. Bounded and rotating, so this is a moving window
     # over the world rather than a complete inventory of it.
@@ -1869,17 +1872,19 @@ class TelemetrySnapshot(StrictModel):
     )
     # Whether discovery saw the categories out, or filled its budget. Each
     # category scan is bounded, and one that hit its limit has stopped looking
-    # rather than finished looking.
-    discovered_objects_complete: bool = True
+    # rather than finished looking. The categories also take turns, so one
+    # snapshot rarely covers them all.
+    discovered_objects_complete: bool | None = None
     # The most recent survey, or none if this run has not run one. It persists
     # until another replaces it, so a later observation can still read what the
     # last survey found.
     prospect_survey: ProspectSurvey | None = None
     known_map_destinations: list[KnownMapDestination] = Field(default_factory=list)
+    # False when there were more known towns than the mod reports, nearest first.
+    known_map_destinations_complete: bool | None = None
     # Every building with an inside within 3,000 units, nearest first.
     places: list[Place] = Field(default_factory=list)
-    # False when the mod's search for buildings did not cover them all; null when
-    # the mod is too old to report buildings, so an empty list says nothing.
+    # False when the mod's search for buildings did not cover them all.
     places_complete: bool | None = None
     warnings: list[str] = Field(default_factory=list)
 

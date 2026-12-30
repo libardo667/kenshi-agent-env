@@ -2022,41 +2022,49 @@ def _complete_source(observation: Observation) -> _SourceCompleteness:
     return _SourceCompleteness(AffordanceSourceCompletenessStatus.COMPLETE)
 
 
+def _listed_source(*complete: bool | None, unprobed: bool = False) -> _SourceCompleteness:
+    """What the mod says of the lists a kind of choice is made from.
+
+    Null means nobody looked, or the mod is too old to say. That is weaker than
+    knowing a list was cut short, so it decides when both are true of one kind.
+    """
+
+    if None in complete:
+        categories = {AffordanceWithheldCategory.SOURCE_UNKNOWN}
+        status = AffordanceSourceCompletenessStatus.UNKNOWN
+    elif unprobed or not all(complete):
+        categories = {AffordanceWithheldCategory.SOURCE_TRUNCATED}
+        status = AffordanceSourceCompletenessStatus.TRUNCATED
+    else:
+        return _SourceCompleteness(AffordanceSourceCompletenessStatus.COMPLETE)
+    if unprobed:
+        categories.add(AffordanceWithheldCategory.UNPROBED_TARGETS)
+    return _SourceCompleteness(status, frozenset(categories))
+
+
 def _reported_source(
-    observation: Observation, capabilities: frozenset[str]
+    observation: Observation, capabilities: frozenset[str], complete: bool | None
 ) -> _SourceCompleteness:
     """A mod that never reports something has not said there is none of it."""
 
-    telemetry = observation.telemetry
-    if telemetry is None or not capabilities <= set(telemetry.capabilities):
-        return _SourceCompleteness(
-            AffordanceSourceCompletenessStatus.UNKNOWN,
-            frozenset({AffordanceWithheldCategory.SOURCE_UNKNOWN}),
-        )
-    return _complete_source(observation)
+    assert observation.telemetry is not None
+    reported = capabilities <= set(observation.telemetry.capabilities)
+    return _listed_source(complete if reported else None)
 
 
 def _map_source(observation: Observation) -> _SourceCompleteness:
-    return _reported_source(observation, MAP_CAPABILITIES)
+    assert observation.telemetry is not None
+    return _reported_source(
+        observation,
+        MAP_CAPABILITIES,
+        observation.telemetry.known_map_destinations_complete,
+    )
 
 
 def _place_source(observation: Observation) -> _SourceCompleteness:
-    reported = _reported_source(observation, PLACE_CAPABILITIES)
-    if reported.status is not AffordanceSourceCompletenessStatus.COMPLETE:
-        return reported
     assert observation.telemetry is not None
-    if observation.telemetry.places_complete is not True:
-        return _truncated_source()
-    return reported
-
-
-def _truncated_source(*, unprobed: bool = False) -> _SourceCompleteness:
-    categories = {AffordanceWithheldCategory.SOURCE_TRUNCATED}
-    if unprobed:
-        categories.add(AffordanceWithheldCategory.UNPROBED_TARGETS)
-    return _SourceCompleteness(
-        AffordanceSourceCompletenessStatus.TRUNCATED,
-        frozenset(categories),
+    return _reported_source(
+        observation, PLACE_CAPABILITIES, observation.telemetry.places_complete
     )
 
 
@@ -2084,32 +2092,24 @@ def _dialogue_options_source(observation: Observation) -> _SourceCompleteness:
 
 def _nearby_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
-    return (
-        _complete_source(observation)
-        if observation.telemetry.nearby_entities_complete
-        else _truncated_source()
-    )
+    return _listed_source(observation.telemetry.nearby_entities_complete)
 
 
 def _character_order_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    unprobed = any(
-        entity.kind == "character" and not entity.advertised_tasks_probed
-        for entity in telemetry.nearby_entities
+    return _listed_source(
+        telemetry.nearby_entities_complete,
+        unprobed=any(
+            entity.kind == "character" and not entity.advertised_tasks_probed
+            for entity in telemetry.nearby_entities
+        ),
     )
-    if not telemetry.nearby_entities_complete or unprobed:
-        return _truncated_source(unprobed=unprobed)
-    return _complete_source(observation)
 
 
 def _inventory_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
-    return (
-        _complete_source(observation)
-        if observation.telemetry.ui.open_inventories_complete
-        else _truncated_source()
-    )
+    return _listed_source(observation.telemetry.ui.open_inventories_complete)
 
 
 def _trade_window_source(observation: Observation) -> _SourceCompleteness:
@@ -2121,61 +2121,50 @@ def _trade_window_source(observation: Observation) -> _SourceCompleteness:
         + len(telemetry.discovered_objects)
         + len(telemetry.nearby_entities)
     )
-    if (
-        not telemetry.roster_complete
-        or not telemetry.nearby_entities_complete
-        or (
-            MAX_TRADE_WINDOWS_OFFERED is not None
-            and possible_owners > MAX_TRADE_WINDOWS_OFFERED
-        )
-    ):
-        return _truncated_source()
-    return _complete_source(observation)
+    return _listed_source(
+        telemetry.roster_complete,
+        telemetry.nearby_entities_complete,
+        telemetry.discovered_objects_complete,
+        telemetry.world_targets_complete,
+        MAX_TRADE_WINDOWS_OFFERED is None
+        or possible_owners <= MAX_TRADE_WINDOWS_OFFERED,
+    )
 
 
 def _context_order_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    unprobed = any(
-        is_non_character_discovered_object(telemetry, found)
-        and not found.advertised_tasks_probed
-        for found in telemetry.orderable_objects()
+    return _listed_source(
+        telemetry.nearby_entities_complete,
+        telemetry.discovered_objects_complete,
+        telemetry.world_targets_complete,
+        unprobed=any(
+            is_non_character_discovered_object(telemetry, found)
+            and not found.advertised_tasks_probed
+            for found in telemetry.orderable_objects()
+        ),
     )
-    if (
-        not telemetry.nearby_entities_complete
-        or not telemetry.discovered_objects_complete
-        or unprobed
-    ):
-        return _truncated_source(unprobed=unprobed)
-    return _complete_source(observation)
 
 
 def _character_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    if (
-        not telemetry.roster_complete
-        or not telemetry.selected_character_ids_complete
-        or not telemetry.nearby_entities_complete
-        or (
-            "platoons.membership" in telemetry.capabilities
-            and not telemetry.platoons_complete
-        )
-    ):
-        return _truncated_source()
-    return _complete_source(observation)
+    return _listed_source(
+        telemetry.roster_complete,
+        telemetry.selected_character_ids_complete,
+        telemetry.nearby_entities_complete,
+        "platoons.membership" not in telemetry.capabilities
+        or telemetry.platoons_complete,
+    )
 
 
 def _native_composite_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    if (
-        not telemetry.roster_complete
-        or not telemetry.selected_character_ids_complete
-        or not telemetry.nearby_entities_complete
-        or not telemetry.discovered_objects_complete
-    ):
-        return _truncated_source()
-    return _complete_source(observation)
-
-
+    return _listed_source(
+        telemetry.roster_complete,
+        telemetry.selected_character_ids_complete,
+        telemetry.world_targets_complete,
+        "ui.visible_controls" not in telemetry.capabilities
+        or telemetry.ui.visible_controls_complete,
+    )
