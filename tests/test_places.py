@@ -167,6 +167,26 @@ LIST_FLAGS = sorted(
 )
 
 
+# The lists each kind of choice is made from.
+MADE_FROM = {
+    "body_shift": {"nearby_entities"},
+    "character_orders": {"nearby_entities", "world_targets"},
+    "characters": {"nearby_entities", "platoons", "roster", "selected_character_ids"},
+    "context_orders": {"discovered_objects", "nearby_entities", "world_targets"},
+    "dialogue_targets": {"nearby_entities"},
+    "item_transfers": {"open_inventories"},
+    "map": {"known_map_destinations"},
+    "native_and_composite": {
+        "roster",
+        "selected_character_ids",
+        "visible_controls",
+        "world_targets",
+    },
+    "places": {"places"},
+    "trade_windows": {"discovered_objects", "nearby_entities", "roster", "world_targets"},
+}
+
+
 def _listed(changed: dict[tuple[str, str], bool | None]) -> Observation:
     """A town whose mod says every list is whole, except where it is changed."""
 
@@ -220,7 +240,11 @@ def test_a_list_nobody_vouched_for_is_never_taken_for_the_whole_world(
     cut_short = _told(_listed({flag: False}))
     not_said = _told(_listed({flag: None}))
 
-    assert set(cut_short.values()) == {"truncated"}
+    made_from_it = {
+        kind for kind, lists in MADE_FROM.items() if flag[1].removesuffix("_complete") in lists
+    }
+    assert made_from_it
+    assert cut_short == dict.fromkeys(made_from_it, "truncated")
     # Squads have always been reported as not whole when the mod is silent.
     expected = "truncated" if flag[1] == "platoons_complete" else "unknown"
     assert not_said == dict.fromkeys(cut_short, expected)

@@ -223,11 +223,7 @@ class OperationMonitor:
                     and option.poll().status is OptionStatus.RUNNING
                 ):
                     await option.cancel(
-                        f"Stopped watching because {alarm}. The order was not taken "
-                        "back, so whoever can will carry on with it unless you give "
-                        "another. Anything that was to follow once they got there, "
-                        "such as going in through a town's gates, needs ordering "
-                        "again."
+                        f"Stopped watching because {alarm}."
                     )
                     break
 

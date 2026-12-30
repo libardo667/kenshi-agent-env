@@ -23,6 +23,8 @@ from kenshi_agent.execution.kernel import _latest_acknowledgement, _unfinished
 from kenshi_agent.execution.types import OperationResult, OperationStatus
 from kenshi_agent.operation_definitions import NATIVE_WALK_DESTINATION_REACHED_RESULT
 from kenshi_agent.outcome_recorder import OutcomeRecorder, _OutcomeIntent
+from kenshi_agent.reporting import describe_receipt
+from kenshi_agent.tooling.overlay import event_category, format_event
 
 WALK = MoveInDirectionAction(
     bearing_degrees=90.0, distance_units=250.0, expected_effect="walk east"
@@ -209,10 +211,25 @@ def test_an_order_left_for_the_agent_to_decide_is_not_called_a_failure(
 
     assert told(False) == {"error_type": "OperationFailed", "message": "Stopped watching."}
     assert told(True)["error_type"] == "OperationInterrupted"
-    # Only an order that did finish is said to have finished.
-    assert ("has finished this order" in told(True)["message"]) is (
-        ended is NativeCommandStatus.COMPLETED
+    # What the agent is told has become of the order is what the mod last said.
+    said = {
+        NativeCommandStatus.ACCEPTED: "will carry on with it",
+        NativeCommandStatus.COMPLETED: "has finished this order",
+        NativeCommandStatus.CANCELLED: "has ended unfinished",
+        NativeCommandStatus.REJECTED: "did not take this order",
+    }
+    message = told(True)["message"]
+    assert [status for status, words in said.items() if words in message] == (
+        [] if ended is None else [ended]
     )
+    # Whoever watches the run is not told of a failure either.
+    left = receipt.model_copy(update=told(True))
+    failed = receipt.model_copy(update=told(False))
+    for shown, status in ((left, "LEFT"), (failed, "FAILED")):
+        record = {"event_type": "action_receipt", "payload": shown.model_dump(mode="json")}
+        assert status in (format_event(record) or "")
+        assert (event_category(record) == "error") is (status == "FAILED")
+        assert ("didn't work" in describe_receipt(shown)) is (status == "FAILED")
 
 
 def _said(before: Observation, after: Observation) -> list[str]:

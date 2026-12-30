@@ -2100,6 +2100,7 @@ def _character_order_source(observation: Observation) -> _SourceCompleteness:
     telemetry = observation.telemetry
     return _listed_source(
         telemetry.nearby_entities_complete,
+        telemetry.world_targets_complete,
         unprobed=any(
             entity.kind == "character" and not entity.advertised_tasks_probed
             for entity in telemetry.nearby_entities

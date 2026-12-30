@@ -133,10 +133,18 @@ def _unfinished(handled: OperationResult, receipt: ActionReceipt) -> dict[str, s
             "message": message,
         }
     answer = receipt.native_acknowledgement
-    if answer is not None and answer.status is NativeCommandStatus.COMPLETED:
+    if answer is not None:
+        ended = {
+            NativeCommandStatus.COMPLETED: "Kenshi has finished this order since",
+            NativeCommandStatus.CANCELLED: "This order has ended unfinished since",
+            NativeCommandStatus.REJECTED: "Kenshi did not take this order",
+        }.get(answer.status)
         message += (
-            f" Kenshi has finished this order since: {answer.reason}."
-            f"{explain_native_result(answer.reason)}"
+            " The order was not taken back, so whoever can will carry on with it "
+            "unless you give another. Anything that was to follow once they got "
+            "there, such as going in through a town's gates, needs ordering again."
+            if ended is None
+            else f" {ended}: {answer.reason}.{explain_native_result(answer.reason)}"
         )
     return {"error_type": "OperationInterrupted", "message": message}
 

@@ -1210,6 +1210,9 @@ namespace
                 std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
                 const bool menuAsked =
                     ProbeMenuOrders(player, target, advertised);
+                // Kenshi could not be asked about them, as while a menu is up.
+                if (!menuAsked)
+                    worldTargetsComplete = false;
                 if (!menuAsked || advertised.empty())
                 {
                     continue;
@@ -1291,7 +1294,7 @@ namespace
                 candidates,
                 candidateObjects);
             // The wide search covers the near one, so only its limit matters.
-            worldTargetsComplete =
+            worldTargetsComplete = worldTargetsComplete &&
                 !IsWorldTargetScanAtCapacity(
                     static_cast<unsigned int>(outerBuildings.size()),
                     static_cast<unsigned int>(
