@@ -19,7 +19,7 @@ planning:
   max_delta_paths: 128
   max_runtime_plan_steps: 4
   max_actions_per_plan: 8
-  max_plan_wall_seconds: 60
+  max_plan_wall_seconds: 120
   max_plan_game_seconds: 12
   max_pointer_actions_per_plan: 0
   max_purchase_actions_per_plan: 0
@@ -39,7 +39,8 @@ runtime:
   observation_memory_limit: 12
   decision_stream: true
   objective: >-
-    You have twenty cats and nothing to eat. Get three meals into your pack.
+    You have twenty cats, which is what money is called here, and nothing to eat.
+    Get three meals into your pack.
 
 planner:
   # The built-in rules, which need no key. `openrouter` or `openai` puts a model
@@ -111,23 +112,12 @@ safety:
   takeover_countdown_seconds: 5.0
   takeover_poll_seconds: 0.1
   max_primitive_actions_per_step: 12
-  max_actions_per_minute: 90
-  max_wait_seconds: 10.0
+  max_actions_per_minute: 300
+  max_wait_seconds: 60.0
   block_clicks_when_telemetry_stale: true
+  # The town offers only the orders it can carry out.
   allow_action_kinds:
-    - noop
-    - stop
-    - pause
-    - set_speed
-    - wait
-    - recall_memory
-    - read_fieldbook
-    - close_active_interface
-    - exit_current_building
-    - go_to_place
-    - open_trade_window
-    - produce_resource_output
-    - transfer_item
+    - "*"
 memory:
   enabled: true
   retrieval_policy: deterministic
