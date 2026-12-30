@@ -274,6 +274,7 @@ def plan_executor(
         logger=logger,
         clock=clock,
         observe_transition=observe_transition,
+        observe_passing=lambda observation: state_store.publish(observation),
     )
     operations = factory.create(
         state_store=state_store,

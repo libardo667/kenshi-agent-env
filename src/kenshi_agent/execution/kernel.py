@@ -438,6 +438,17 @@ class ExecutionKernel:
                 handed_back=handled.handed_back,
             )
 
+        if transition is not None and transition.receipt.dry_run:
+            # Nobody carried it out, so there is no effect to wait for or check.
+            return KernelResult(
+                observation=latest,
+                succeeded=True,
+                actions_completed=1,
+                reason=handled.reason,
+                terminated=handled.terminated,
+                success=handled.success,
+            )
+
         if bound.definition.controller_verified or (
             completion.owner is TerminalOwner.CONTROLLER_TERMINAL
         ):
@@ -637,7 +648,11 @@ class ExecutionKernel:
             reason = "The handler definitively rejected the operation without execution."
         else:
             request.budget.commit()
-            self.action_budget.commit(action_reservation)
+            if transition is not None and transition.receipt.dry_run:
+                # The rate limit is for input, and none was sent.
+                self.action_budget.release(action_reservation)
+            else:
+                self.action_budget.commit(action_reservation)
             event = "plan_budget_committed"
             reason = "The handler accepted or may have executed the bound operation."
 

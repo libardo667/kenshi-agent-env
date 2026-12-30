@@ -142,7 +142,9 @@ Handler modules under `execution/handlers/` are grouped by operation family:
 character orders and body shift), `dialogue`, `resources` (including trade, item
 transfer, conversation choices and closing screens) and `cognition`. Beside them,
 `kenshi.py` joins the families' live mechanics into one adapter and
-`kenshi_surface.py` is the control surface they share.
+`kenshi_surface.py` is the control surface they share. `recorded.py` stands in for
+all of them during a replay: an order ends as it is given, with nothing to watch,
+while noting and looking things up work as ever.
 Composite operations remain one operation. Their deterministic private phases
 do not re-enter the planner or scheduler.
 
@@ -158,7 +160,8 @@ The following owners remain deliberately independent because they answer
 different questions:
 
 - `SafetySupervisor` watches telemetry, emergency-stop, and control anomalies
-  and may preempt an active operation.
+  and may preempt an active operation. A replay has no supervisor, reflexes or
+  input rate limit, because nothing in a recording can be harmed or prevented.
 - `ControlOwnershipMachine` owns human handoff and the optional visible
   automatic-takeover countdown.
 - `ReflexEngine` may propose a bounded urgent operation from current evidence.
@@ -190,10 +193,14 @@ families.
   opening a trade window, moving items and closing the window) and answers in the
   mod's own terminal words; every other operation is only recorded. It tests
   shared coordination and operation contracts, and it is the demo a visitor plays.
-- `ReplayEnvironment` advances recorded observations and returns explicit
-  non-executing receipts. It is an evidence adapter, not a second scheduler. It
-  does not move on while an order is being watched, so a replay ends at the first
-  order that takes time.
+- `ReplayEnvironment` plays a recorded run back to an agent that chooses for
+  itself. The recording holds still while the agent thinks. When it gives an
+  order, takes a step or answers with something that cannot be used, the recording
+  moves on to where the recorded agent chose next, and everything recorded in
+  between is taken in on the way. Nothing is carried out, and every receipt says
+  so: the recorded world goes its own way whatever is ordered. A replay ends when
+  the agent stops, when the recording does, or at the step limit. It needs a log
+  made with `runtime.log_full_observations: true`, in today's telemetry format.
 
 The native C++ plug-in and its protocol remain stable behind the live adapter.
 Native setup, build, installation, hash, and protocol details live in

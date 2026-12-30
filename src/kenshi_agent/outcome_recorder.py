@@ -536,6 +536,14 @@ class OutcomeRecorder:
                 )
         return latest
 
+    def observe_passing(self, observation: Observation) -> None:
+        """Take in something seen on the way, with nobody's order to account for."""
+
+        store = self._store()
+        if store is None:
+            raise RuntimeError("There is no world state to take this observation into.")
+        self._log_world_state_update(store.publish(self._decorate(observation)))
+
     def record_plan_outcome(
         self,
         plan: PlanEnvelope,

@@ -116,6 +116,16 @@ uv run --frozen python -m kenshi_agent.tooling.reporting_surface tests/fixtures/
 The [sample report](docs/generated/REPORTING_SURFACE.md) shows the answer. Substitute a
 run’s own `events.jsonl` to investigate it.
 
+You can also have an agent choose for itself at every point where a recorded one did,
+to compare two models or two prompts on the same situations. Set
+`log_full_observations: true` under `runtime` in the config before recording, then:
+
+```bash
+uv run kenshi-agent run --mode replay --log runs/<run-id>/events.jsonl
+```
+
+Nothing is carried out, and the recorded world goes its own way whatever is ordered.
+
 Append `--json --require-pairs` for aggregate command counts and an exit status.
 Zero means every command ID in this log has one consistent receipt and later
 outcome. One indicates missing, ambiguous or incomplete evidence, including

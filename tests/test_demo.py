@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import random
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import conftest
 import pytest
 import yaml
 from operation_test_support import execute_operation
 
+from kenshi_agent import application
 from kenshi_agent.affordances import offered_affordances
 from kenshi_agent.cli import main
 from kenshi_agent.config import MockConfig, load_config
@@ -39,12 +42,17 @@ from kenshi_agent.env.mock import (
 from kenshi_agent.env.mock_town import MEAL, ORE, WANDERER_ID, MockTown
 from kenshi_agent.planners.base import PlannerOutput
 from kenshi_agent.planners.heuristic import HeuristicPlanner
+from kenshi_agent.reflexes import ReflexEngine
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def play(
-    work: Path, *, arguments: tuple[str, ...] = (), **changes: Any
+    work: Path,
+    *,
+    arguments: tuple[str, ...] = (),
+    supervisor: bool = True,
+    **changes: Any,
 ) -> tuple[int, list[dict[str, Any]]]:
     """Run the config a visitor gets, looking around faster than they would."""
 
@@ -57,6 +65,7 @@ def play(
     config["planning"]["observation_pump_seconds"] = 0.01
     config["runtime"]["log_full_observations"] = True
     config["mock"].update(changes)
+    config["safety"]["supervisor_enabled"] = supervisor
     path = work / "config.yaml"
     path.write_text(yaml.safe_dump(config))
     code = main(["run", "--config", str(path), "--run-id", "demo", *arguments])
@@ -176,6 +185,59 @@ def test_a_replay_keeps_its_own_objective_unless_asked_for_another(
     main(["run", "--config", str(tmp_path / "config.yaml"), *arguments])
 
     assert told and set(told) == {asked or "Find a hat."}
+
+
+def test_an_emergency_stops_the_clock_with_nobody_else_watching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pause must not be called off by the very thing it is for."""
+
+    look = MockEnvironment.observe
+
+    async def bitten(self: MockEnvironment) -> Observation:
+        observation = await look(self)
+        assert observation.telemetry is not None
+        if self._sequence > 8:
+            observation.telemetry.roster[0].getting_eaten = True
+        return observation
+
+    tries = 0
+    think = ReflexEngine.decide
+
+    def react(self: ReflexEngine, observation: Observation) -> PlannerDecision | None:
+        nonlocal tries
+        decision = think(self, observation)
+        tries += decision is not None
+        assert tries < 50, "the same emergency is being reacted to over and over"
+        return decision
+
+    monkeypatch.setattr(MockEnvironment, "observe", bitten)
+    monkeypatch.setattr(ReflexEngine, "decide", react)
+    _, events = play(tmp_path, arguments=("--steps", "6"), supervisor=False)
+
+    paused = [
+        event["payload"]
+        for event in events
+        if event["event_type"] == "action_receipt" and event["payload"]["executed"]
+        and event["payload"]["action"] == {"kind": "pause", "paused": True}
+    ]
+    assert paused
+
+
+def test_the_tests_use_nobodys_model_or_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whether they are set in the shell or in this repository's own `.env`."""
+
+    mine = tmp_path / ".env"
+    mine.write_text("KENSHI_AGENT_PLANNER=openrouter\nOPENROUTER_API_KEY=mine\n")
+    monkeypatch.setattr(conftest, "ROOT", tmp_path)
+    application.load_dotenv(dotenv_path=mine, override=False)
+    application.load_dotenv(dotenv_path=mine, override=True)
+
+    config = load_config(ROOT / "config/default.yaml")
+    assert config.planner.kind == "heuristic"
+    assert not os.environ["OPENROUTER_API_KEY"] and not os.environ["OPENAI_API_KEY"]
 
 
 def test_a_store_that_is_already_locked_is_passed_over(tmp_path: Path) -> None:

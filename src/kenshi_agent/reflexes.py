@@ -87,3 +87,11 @@ class ReflexEngine:
                 confidence=0.98,
             )
         return None
+
+
+class NoReflexes(ReflexEngine):
+    """For a world that already happened, where nothing can be prevented."""
+
+    def decide(self, observation: Observation) -> PlannerDecision | None:
+        del observation
+        return None
