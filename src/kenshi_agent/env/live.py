@@ -222,7 +222,6 @@ class LiveEnvironment(AgentEnvironment):
             screenshot_path=screenshot_path,
             screenshot_sha256=screenshot_hash,
             events=events,
-            objective=self.runtime_config.objective,
         )
         self._last_observation = observation
         return observation

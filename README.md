@@ -47,8 +47,9 @@ picks from the menu. To let a model do it, put an OpenRouter key in `.env` (star
 KENSHI_AGENT_PLANNER=openrouter uv run --extra openai kenshi-agent run
 ```
 
-`config/default.yaml` holds the town's settings. Try starting with more money, or in the
-morning.
+The rules only know how to get three meals. A model can be sent after something else with
+`--objective "…"`. `config/default.yaml` holds the town's settings: try starting with more
+money, or in the morning.
 
 ## How a turn works
 

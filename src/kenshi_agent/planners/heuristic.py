@@ -350,7 +350,7 @@ class HeuristicPlanner(Planner):
             schema_version="1.0",
             plan_id=f"heuristic_setup_{observation.step_index}",
             plan_version=1,
-            objective="Resume a causally observed stable world at normal playback.",
+            objective="Unpause, so that time moves and orders can be carried out.",
             control_mode=observation.control_mode,
             based_on_revision=observation.world_revision,
             assumptions=[

@@ -16,6 +16,7 @@ from operation_test_support import execute_operation
 from kenshi_agent.affordances import offered_affordances
 from kenshi_agent.cli import main
 from kenshi_agent.config import MockConfig, load_config
+from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import (
     Action,
     CloseActiveInterfaceAction,
@@ -34,11 +35,15 @@ from kenshi_agent.env.mock import (
     MockOperationPort,
 )
 from kenshi_agent.env.mock_town import MEAL, ORE, WANDERER_ID, MockTown
+from kenshi_agent.planners.base import PlannerOutput
+from kenshi_agent.planners.heuristic import HeuristicPlanner
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def play(work: Path, **changes: Any) -> tuple[int, list[dict[str, Any]]]:
+def play(
+    work: Path, *, arguments: tuple[str, ...] = (), **changes: Any
+) -> tuple[int, list[dict[str, Any]]]:
     """Run the config a visitor gets, looking around faster than they would."""
 
     config = yaml.safe_load((ROOT / "config/default.yaml").read_text())
@@ -52,7 +57,7 @@ def play(work: Path, **changes: Any) -> tuple[int, list[dict[str, Any]]]:
     config["mock"].update(changes)
     path = work / "config.yaml"
     path.write_text(yaml.safe_dump(config))
-    code = main(["run", "--config", str(path), "--run-id", "demo"])
+    code = main(["run", "--config", str(path), "--run-id", "demo", *arguments])
     log = work / "runs/demo/events.jsonl"
     return code, [json.loads(line) for line in log.read_text().splitlines()]
 
@@ -122,6 +127,30 @@ def test_the_demo_is_not_a_script(tmp_path: Path) -> None:
     town = last_town(events)
     assert town["game"]["money"] == 500 - 3 * 67
     assert town["places"][0]["use"] == "shop"
+
+
+@pytest.mark.parametrize("asked", [None, "Buy a drink."])
+def test_whoever_plays_the_demo_is_told_what_it_is_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asked: str | None
+) -> None:
+    told: list[str | None] = []
+    decide = HeuristicPlanner.decide
+
+    async def listen(self: HeuristicPlanner, observation: Observation) -> PlannerOutput:
+        told.append(observation.objective)
+        return await decide(self, observation)
+
+    monkeypatch.setattr(HeuristicPlanner, "decide", listen)
+    play(
+        tmp_path,
+        arguments=() if asked is None else ("--objective", asked),
+        start_cats=500,
+        start_minute_of_day=600,
+    )
+
+    configured = load_config(ROOT / "config/default.yaml").runtime.objective
+    assert configured
+    assert set(told) == {asked or configured}
 
 
 def test_a_store_that_is_already_locked_is_passed_over(tmp_path: Path) -> None:
