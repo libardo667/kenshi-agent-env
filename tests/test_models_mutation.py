@@ -45,6 +45,7 @@ from kenshi_agent.core.telemetry import (
     _nearest_first,
     normalize_control_label,
 )
+from kenshi_agent.core.topics import ClosedTopic, OpenTopic, TopicGuide
 from kenshi_agent.core.world import WorldStateRevision
 from kenshi_agent.planner_context import (
     planner_affordance_digest,
@@ -225,6 +226,14 @@ def _rich_observation(*, item_control_count: int = 61) -> Observation:
         screenshot_sha256="a" * 64,
         events=["event-one", "event-two"],
         objective="Exercise every digest field.",
+        topics=TopicGuide(
+            open=[
+                OpenTopic(
+                    name="fighting", because="Someone is attacking.", text="All about fighting."
+                )
+            ],
+            closed=[ClosedTopic(name="trade_and_money", about="Buying and selling.")],
+        ),
         advisor=AdvisorAvailability(
             enabled=True,
             may_request=True,
@@ -571,6 +580,7 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
         "events",
         "objective",
         "advisor",
+        "open_topics",
         "digest",
         "telemetry",
     }
@@ -585,6 +595,8 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
         "events": ["event-one", "event-two"],
         "objective": "Exercise every digest field.",
         "advisor": observation.advisor.model_dump(mode="json"),
+        # Which topics lay open and why, but not all they say.
+        "open_topics": {"fighting": "Someone is attacking."},
         "digest": True,
     }
 
@@ -737,6 +749,7 @@ def test_log_digest_marks_absent_telemetry_without_inventing_nested_state() -> N
         "events",
         "objective",
         "advisor",
+        "open_topics",
         "digest",
         "telemetry",
     }

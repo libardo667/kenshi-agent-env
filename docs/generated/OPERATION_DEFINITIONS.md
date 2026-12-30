@@ -12,9 +12,9 @@ Internal-only definitions are controller phases or runtime operations;
 they still bind through this registry but are not planner-visible offers.
 
 ```text
-definitions             35
-adapter operation kinds  35
-adapter routes           35
+definitions             36
+adapter operation kinds  36
+adapter routes           36
 adapters                 14
 ownership proof         PASS
 
@@ -32,6 +32,7 @@ DEFINITIONS
   move_in_direction                   movement.move_in_direction                              MoveInDirectionAction [native_and_composite]
   move_to_character                   movement.move_to_character                              MoveToCharacterAction [characters]
   noop                                runtime.noop                                            NoopAction [runtime]
+  open_topic                          cognition.topic                                         OpenTopicAction [runtime]
   open_trade_window                   resources.open_trade_window                             OpenTradeWindowAction [trade_windows]
   pause                               runtime.pause                                           PauseAction [runtime]
   perform_character_order             movement.perform_character_order                        PerformCharacterOrderAction [character_orders]

@@ -25,7 +25,7 @@ contradiction_ids: []
 remaining_uncertainty:
   - A theft that fails Kenshi's roll, selling stolen goods and carrying banned goods have not been seen in the game.
   - The share of a bounty that becomes a jail sentence is set at run time and was not read.
-  - Guards attacked a thief in the one live theft. Whether they always do, and what an arrest leads to, was not seen.
+  - Who set the bounty and who fought the thief in the one live theft was not recorded, nor was an arrest seen.
 supersedes:
   - game_sources/research/inventory_transfer/static_evidence.md note that transfers do not reproduce theft, stolen-goods and illegal-goods checks
 ---

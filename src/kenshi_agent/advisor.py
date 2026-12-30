@@ -899,6 +899,7 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
         "roster_nutrition": planner_nutrition_digest(observation),
         "roster_wounds": planner_wound_digest(observation),
         "roster_law": planner_law_digest(observation),
+        "topics": observation.topics.model_dump(mode="json"),
         "telemetry_semantics": {
             "partly_known": (
                 "The kinds of choice that are not listed in full. `truncated` means "

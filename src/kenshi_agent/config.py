@@ -26,6 +26,8 @@ class ConfigModel(BaseModel):
 class PathsConfig(ConfigModel):
     runs_dir: Path
     prompt_file: Path
+    # The guide to the game, one file for each topic.
+    topics_dir: Path = Path("../prompts/topics")
     memory_db: Path
 
 
@@ -476,6 +478,7 @@ def load_config(path: str | Path) -> AppConfig:
                 update={
                     "runs_dir": _resolve_path(config.paths.runs_dir, base),
                     "prompt_file": _resolve_path(config.paths.prompt_file, base),
+                    "topics_dir": _resolve_path(config.paths.topics_dir, base),
                     "memory_db": _resolve_path(config.paths.memory_db, base),
                 }
             ),

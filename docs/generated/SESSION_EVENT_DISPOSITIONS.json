@@ -531,6 +531,12 @@
     {
       "disposition": "subject_only_raw_evidence",
       "evogen_kind": null,
+      "rationale": "Retain which guide topic the model opened as KAE reading evidence; it changes nothing in Kenshi.",
+      "source_event_type": "topic_opened"
+    },
+    {
+      "disposition": "subject_only_raw_evidence",
+      "evogen_kind": null,
       "rationale": "Retain the heterogeneous nested world journal in raw payload; nested command and plan-state names are not outer dispatch, receipt, or outcome events.",
       "source_event_type": "world_state_event"
     },
@@ -549,8 +555,8 @@
   ],
   "schema_version": 1,
   "source_inventory": {
-    "event_type_count": 90,
-    "fingerprint": "3cfde6134e9c4c83b1b4a9f5f3a99385180f881822a6c078084754447c3c0d98",
+    "event_type_count": 91,
+    "fingerprint": "c39d71efb260fb81afa711075b38739a4ef8711b0bc8cf5debcdb614df95a9a2",
     "open_string_sinks": [
       {
         "expression": "event_type",
@@ -1471,8 +1477,20 @@
         "sink_kind": "session_logger.write",
         "source_event_type": "replan_stalled",
         "source_file": "kenshi_agent/run_coordinator.py"
+      },
+      {
+        "owner": "TopicShelf.open_topic",
+        "sink_kind": "session_logger.write",
+        "source_event_type": "action_receipt",
+        "source_file": "kenshi_agent/topics.py"
+      },
+      {
+        "owner": "TopicShelf.open_topic",
+        "sink_kind": "session_logger.write",
+        "source_event_type": "topic_opened",
+        "source_file": "kenshi_agent/topics.py"
       }
     ],
-    "source_record_count": 128
+    "source_record_count": 130
   }
 }

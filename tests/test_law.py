@@ -452,7 +452,8 @@ def test_what_the_mod_did_not_say_is_unknown_rather_than_innocent() -> None:
     newer = roster_law_digest([_beep(CLEAN)])
 
     assert [member["record"] for member in older["members"]] == ["unknown", "clean"]
-    assert set(older["rules"]) - set(newer["rules"]) == {NOT_REPORTED}
+    assert older["note"] == NOT_REPORTED
+    assert "note" not in newer
 
 
 def test_changes_with_the_law_are_reported_once_when_they_happen() -> None:

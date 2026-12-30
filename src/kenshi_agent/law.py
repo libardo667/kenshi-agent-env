@@ -5,8 +5,9 @@ was wanted, or how long a jail sentence ran. Its transfers also slipped past
 Kenshi's own checks, so nobody ever noticed a theft.
 
 The rules are read from the installed game and written down in
-game_sources/research/crime_and_ownership. This only explains them; breaking the
-law stays a choice like any other.
+game_sources/research/crime_and_ownership, and told to the agent in the topics
+law_and_jail and stealing_and_sneaking. This only says how things stand; breaking
+the law stays a choice like any other.
 """
 
 from __future__ import annotations
@@ -23,29 +24,6 @@ from .core.telemetry import (
     NearbyEntity,
     OpenInventory,
     Owner,
-)
-
-LAW_RULES = (
-    "Goods marked `taking` belong to somebody else. Taking them is possible, and "
-    "whoever receives them is the thief: `into_id` says for whom each chance holds. "
-    "Kenshi rolls unnoticed_chance once for every slot they come from. When it "
-    "fails the owner calls the guards, that item stays, and every inventory closes. "
-    "Passing covers only the taking itself: for some seconds the thief still counts "
-    "as stealing, and guards who see them then act on it. "
-    "Taken goods stay marked as stolen even if nobody noticed, until they are "
-    "handed back to their owner's side.",
-    "Selling stolen goods rolls again for every slot, against the buyer, and a "
-    "failure ends the trade in the same way. A buyer may also refuse goods that the "
-    "law of the town bans.",
-    "Against anybody the law protects it is also a crime to attack them, pick "
-    "their locks, loot them while they are unconscious, eat from their farms, "
-    "carry them off, free their slaves or prisoners, or break out of their jail. "
-    "Outlaws are not protected. A crime only costs something if it is noticed. "
-    "Nothing counts as a crime while whoever does it still sits in a cell.",
-    "Every faction keeps its own bounties. One is forgotten after an hour for "
-    "every 25 cats, and never from 10,000 cats up. The higher the bounty, the "
-    "longer the jail sentence. Serving all of it opens the cell and settles the "
-    "bounty.",
 )
 
 NOT_REPORTED = (
@@ -154,7 +132,9 @@ def person_told(person: NearbyEntity) -> str:
     return told
 
 
-def _is_blameless(law: LawStanding) -> bool:
+def standing_is_clean(law: LawStanding) -> bool:
+    """Whether nobody wants, holds or suspects this person."""
+
     return not (
         law.bounties or law.crime or law.jail or law.slavery or law.escaped_prisoner
     )
@@ -178,7 +158,7 @@ def standing_digest(member: CharacterState) -> dict[str, Any]:
     entry: dict[str, Any] = {"id": member.id, "name": member.name}
     if law is None:
         entry["record"] = "unknown"
-    elif _is_blameless(law):
+    elif standing_is_clean(law):
         entry["record"] = "clean"
     else:
         entry["record"] = {
@@ -230,13 +210,10 @@ def roster_law_digest(roster: Sequence[CharacterState]) -> dict[str, Any]:
 
     if not roster:
         return {}
-    rules = list(LAW_RULES)
+    digest: dict[str, Any] = {"members": [standing_digest(member) for member in roster]}
     if any(member.law is None for member in roster):
-        rules.append(NOT_REPORTED)
-    return {
-        "rules": rules,
-        "members": [standing_digest(member) for member in roster],
-    }
+        digest["note"] = NOT_REPORTED
+    return digest
 
 
 def law_state(member: CharacterState) -> object:

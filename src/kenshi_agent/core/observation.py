@@ -38,6 +38,7 @@ from .telemetry import (
     dialogue_targets,
     map_destination_travel_available,
 )
+from .topics import TopicGuide
 from .world import WorldStateRevision
 
 NOOP_STRIKE_FEEDBACK_PREFIX = "Observe-only strike "
@@ -118,6 +119,8 @@ class Observation(StrictModel):
     )
     fieldbook_read: FieldbookReadReceipt | None = None
     advisor: AdvisorAvailability = Field(default_factory=AdvisorAvailability)
+    # The guide to the game, with the topics that matter now open.
+    topics: TopicGuide = Field(default_factory=TopicGuide)
 
     def current_memory_target_ids(self) -> set[str]:
         """Return exact identities safe to use for entity-scoped recall.
@@ -341,6 +344,7 @@ class Observation(StrictModel):
             "events": list(self.events),
             "objective": self.objective,
             "advisor": _json_model(self.advisor),
+            "open_topics": {topic.name: topic.because for topic in self.topics.open},
             "digest": True,
         }
         if telemetry is None:
@@ -586,6 +590,7 @@ RUNTIME_CONTEXT_FIELDS: frozenset[str] = frozenset(
         "recent_fieldbook_receipts",
         "fieldbook_read",
         "advisor",
+        "topics",
     }
 )
 

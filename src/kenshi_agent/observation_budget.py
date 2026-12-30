@@ -18,6 +18,9 @@ _ROOT_COLLECTION_PATHS = (
     "memories",
     "fieldbook_projects",
 )
+_OPEN_TOPICS_PATH = "topics.open"
+# Open topics that the model has no room for are still named here.
+_NO_ROOM = "did_not_fit"
 _TELEMETRY_COLLECTION_PATHS = (
     "telemetry.capabilities",
     "telemetry.ui.dialogue_options",
@@ -31,7 +34,11 @@ _TELEMETRY_COLLECTION_PATHS = (
     "telemetry.places",
     "telemetry.warnings",
 )
-_COLLECTION_PATHS = _ROOT_COLLECTION_PATHS + _TELEMETRY_COLLECTION_PATHS
+_COLLECTION_PATHS = (
+    *_ROOT_COLLECTION_PATHS,
+    _OPEN_TOPICS_PATH,
+    *_TELEMETRY_COLLECTION_PATHS,
+)
 _UI_DEFERRED_FIELDS = {
     "dialogue_options",
     "tooltip_text",
@@ -118,6 +125,18 @@ def budget_observation_payload(
             text = candidate_text
         else:
             undo()
+
+    open_topics = original["topics"]["open"]
+    if open_topics:
+        attempt(
+            _set_mutator(
+                f"topics.{_NO_ROOM}",
+                [
+                    {"name": topic["name"], "because": topic["because"]}
+                    for topic in open_topics
+                ],
+            )
+        )
 
     telemetry = original.get("telemetry")
     if isinstance(telemetry, dict):
@@ -304,6 +323,14 @@ def budget_observation_payload(
                     entity,
                 )
             )
+
+    # The model asked for these, so they come before what is further away. What
+    # opened by itself waits until everything that is true right now is in.
+    for topic in open_topics:
+        if topic["asked_for"]:
+            attempt(_open_topic_mutator(topic))
+
+    if isinstance(telemetry, dict):
         for place in telemetry["places"]:
             attempt(_append_mutator("telemetry.places", place))
         retained_world_target_ids = {
@@ -319,6 +346,16 @@ def budget_observation_payload(
                 )
             )
 
+        for town in sorted(
+            telemetry["known_map_destinations"],
+            key=lambda item: (item["distance"], item["id"]),
+        ):
+            attempt(_append_mutator("telemetry.known_map_destinations", town))
+
+    for topic in open_topics:
+        if not topic["asked_for"]:
+            attempt(_open_topic_mutator(topic))
+
     return text
 
 
@@ -333,6 +370,8 @@ def irreducible_payload(
         if key not in _ROOT_COLLECTION_PATHS
     }
     retained["events"] = []
+    if original["topics"]["open"]:
+        retained["topics"]["open"] = []
     retained["recent_action_outcomes"] = (
         [deepcopy(original["recent_action_outcomes"][-1])]
         if original["recent_action_outcomes"]
@@ -675,6 +714,26 @@ def _set_mutator(path: str, value: Any) -> Callable[[JsonObject], UndoMutation]:
 def _append_mutator(path: str, value: Any) -> Callable[[JsonObject], UndoMutation]:
     def mutate(candidate: JsonObject) -> UndoMutation:
         return _append_path(candidate, path, value)
+
+    return mutate
+
+
+def _open_topic_mutator(topic: JsonObject) -> Callable[[JsonObject], UndoMutation]:
+    """Put a topic in full where only its name was."""
+
+    def mutate(candidate: JsonObject) -> UndoMutation:
+        guide = candidate["topics"]
+        before = dict(guide)
+        guide["open"] = [*guide["open"], topic]
+        named = [item for item in guide.pop(_NO_ROOM, []) if item["name"] != topic["name"]]
+        if named:
+            guide[_NO_ROOM] = named
+
+        def undo() -> None:
+            guide.clear()
+            guide.update(before)
+
+        return undo
 
     return mutate
 

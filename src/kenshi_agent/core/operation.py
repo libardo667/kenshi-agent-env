@@ -155,6 +155,7 @@ class RecallMemoryAction(StrictModel):
     max_records: int = Field(default=4, ge=1, le=8)
 
 
+TOPIC_NAME_PATTERN = r"^[a-z]+(_[a-z]+)*$"
 FIELD_BOOK_PROJECT_ID_PATTERN = r"^fbp-[0-9a-f]{32}$"
 FIELD_BOOK_ENTRY_ID_PATTERN = r"^fbe-[0-9a-f]{32}$"
 
@@ -185,6 +186,16 @@ class ReadFieldbookAction(StrictModel):
         if self.project_id is None and self.query is None:
             raise ValueError("read_fieldbook requires project_id or query")
         return self
+
+
+class OpenTopicAction(StrictModel):
+    """Read what is known about one side of the game, without game input.
+
+    The topic then stays open for the rest of the run.
+    """
+
+    kind: Literal["open_topic"] = "open_topic"
+    topic: str = Field(pattern=TOPIC_NAME_PATTERN, max_length=60)
 
 
 class KeyAction(StrictModel):
@@ -858,6 +869,7 @@ RuntimeControlAction: TypeAlias = (
     | ConsultAdvisorAction
     | RecallMemoryAction
     | ReadFieldbookAction
+    | OpenTopicAction
 )
 """Runtime intentions that touch no game object and bind to no reference."""
 
@@ -973,6 +985,7 @@ RUNTIME_CONTROL_ACTION_KINDS: frozenset[str] = frozenset(
         "consult_advisor",
         "recall_memory",
         "read_fieldbook",
+        "open_topic",
     }
 )
 

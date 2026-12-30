@@ -579,7 +579,12 @@ class Win32InputController(InputController):
         """
 
         taskbar = self.user32.FindWindowW("Shell_TrayWnd", None)
+        # Somebody who has taken over is noticed before this changes the front
+        # window, and this change is not taken for one of theirs.
+        self.user_input_detected()
         if taskbar and self._focus_handle(taskbar, restore_window=False, strict=False):
+            if self._lease_active:
+                self._expected_foreground = taskbar
             await asyncio.sleep(0.05)
 
     def _cursor_position(self) -> tuple[int, int]:

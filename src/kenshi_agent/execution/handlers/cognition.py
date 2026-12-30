@@ -10,6 +10,7 @@ from ...core.advisor import AdvisorConsultStatus
 from ...core.observation import Observation
 from ...core.operation import (
     ConsultAdvisorAction,
+    OpenTopicAction,
     ReadFieldbookAction,
     RecallMemoryAction,
 )
@@ -62,11 +63,24 @@ class FieldbookReader(Protocol):
     ) -> ActionReceipt: ...
 
 
+class TopicOpener(Protocol):
+    def __call__(
+        self,
+        action: OpenTopicAction,
+        observation: Observation,
+        *,
+        plan_id: str,
+        plan_version: int,
+        step_id: str,
+    ) -> ActionReceipt: ...
+
+
 @dataclass(frozen=True, slots=True)
 class CognitiveServices:
     consult_advisor: AdvisorConsultant | None = None
     read_memory: MemoryReader | None = None
     read_fieldbook: FieldbookReader | None = None
+    open_topic: TopicOpener | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,6 +252,49 @@ class FieldbookHandler:
         return _cancelled(active, context, "Fieldbook reading was cancelled.")
 
 
+@dataclass(frozen=True, slots=True)
+class TopicHandler:
+    opener: TopicOpener | None
+
+    async def execute(
+        self,
+        bound: BoundOperation,
+        context: OperationContext,
+    ) -> OperationResult:
+        action = cast(OpenTopicAction, bound.operation)
+        observation = context.world.latest
+        if observation is None:
+            raise RuntimeError("No current observation is available for opening a topic.")
+        if self.opener is None:
+            return OperationResult(
+                status=OperationStatus.REJECTED,
+                observation=observation,
+                reason="This run has no guide to the game.",
+            )
+        receipt = self.opener(
+            action,
+            observation,
+            plan_id=context.scope.plan_id,
+            plan_version=context.scope.plan_version,
+            step_id=context.scope.step_id,
+        )
+        latest = context.world.latest or observation
+        return OperationResult(
+            status=(
+                OperationStatus.SUCCEEDED if receipt.accepted else OperationStatus.REJECTED
+            ),
+            observation=latest,
+            reason=receipt.message,
+        )
+
+    async def cancel(
+        self,
+        active: ActiveOperation,
+        context: OperationContext,
+    ) -> OperationResult:
+        return _cancelled(active, context, "Opening a topic was cancelled.")
+
+
 def _cancelled(
     active: ActiveOperation,
     context: OperationContext,
@@ -255,4 +312,5 @@ def cognition_handlers(services: CognitiveServices) -> dict[str, OperationHandle
         "cognition.advisor": AdvisorHandler(services.consult_advisor),
         "cognition.memory": MemoryHandler(services.read_memory),
         "cognition.fieldbook": FieldbookHandler(services.read_fieldbook),
+        "cognition.topic": TopicHandler(services.open_topic),
     }

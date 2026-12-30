@@ -34,6 +34,7 @@ from .nutrition import (
     roster_nutrition_digest,
 )
 from .observation_budget import budget_observation_payload
+from .topics import TopicShelf
 from .wounds import roster_wound_digest
 
 
@@ -337,11 +338,13 @@ class PlannerContextAssembler:
         ledger: ContinuityLedger,
         planning_config: PlanningConfig,
         advisor_availability: Callable[[Observation], AdvisorAvailability],
+        topics: TopicShelf | None = None,
     ) -> None:
         self._continuity = continuity
         self._ledger = ledger
         self._planning_config = planning_config
         self._advisor_availability = advisor_availability
+        self._topics = topics
 
     def decorate(self, observation: Observation) -> Observation:
         """Return the same world, described with everything the run knows."""
@@ -359,6 +362,8 @@ class PlannerContextAssembler:
             "fieldbook_projects": [],
             "active_fieldbook_project": None,
         }
+        if self._topics is not None:
+            updates["topics"] = self._topics.guide(observation.telemetry)
         recalled = self._continuity.recall(observation)
         if recalled is not None:
             updates["memories"] = recalled.records

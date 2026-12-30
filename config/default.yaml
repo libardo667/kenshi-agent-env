@@ -32,6 +32,7 @@ planning:
 paths:
   runs_dir: ../runs
   prompt_file: ../prompts/planner_system.md
+  topics_dir: ../prompts/topics
   memory_db: ../runs/memory.sqlite3
 
 runtime:

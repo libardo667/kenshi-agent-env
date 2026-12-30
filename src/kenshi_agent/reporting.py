@@ -132,6 +132,8 @@ def describe_action(action: Action) -> str:
         return "Checking what I remember."
     if kind == "read_fieldbook":
         return "Checking my journal."
+    if kind == "open_topic":
+        return f"Reading up on {cast(str, values['topic']).replace('_', ' ')}."
     if kind == "approach_dialogue_target":
         return "Starting a conversation."
     if kind == "perform_context_action":
@@ -294,11 +296,10 @@ class ConsoleDecisionReporter:
             f"[{self._clock()}] step {step_index:02d}  PLAN    "
             f"{latency_seconds:.2f}s | {objective}\n"
         )
+        # In the model's own words. It writes whole sentences as often as not, so
+        # nothing can be put in front of them.
         self._say(
-            _spoken_sentence(
-                "My plan is to " + objective[0].lower() + objective[1:],
-                max_chars=MAX_SPOKEN_REASONING_CHARS,
-            ),
+            _spoken_sentence(objective, max_chars=MAX_SPOKEN_REASONING_CHARS),
             key="decision",
         )
 

@@ -1028,6 +1028,7 @@ def test_irreducible_selection_is_exact_ordered_and_detached() -> None:
         irreducible_payload(
             {
                 "events": [],
+                "topics": {"open": []},
                 "recent_action_outcomes": [],
                 "recent_plan_outcomes": [],
                 "recent_continuity_receipts": [],
@@ -1272,6 +1273,7 @@ def test_budget_error_reports_the_exact_unsatisfied_envelope() -> None:
 def test_custom_measurement_survives_irreducible_context_failure() -> None:
     minimal = {
         "events": [],
+        "topics": {"open": []},
         "recent_action_outcomes": [],
         "recent_plan_outcomes": [],
         "recent_continuity_receipts": [],
@@ -1366,6 +1368,7 @@ def test_partial_fieldbook_restoration_never_discards_the_latest_adverse_receipt
     ]
     original = {
         "events": [],
+        "topics": {"open": []},
         "recent_action_outcomes": [],
         "recent_plan_outcomes": [],
         "recent_continuity_receipts": [],
@@ -1409,6 +1412,7 @@ def test_budget_boundaries_are_inclusive_for_full_and_semantic_payloads() -> Non
     optional_event = "one optional event " + "x" * 1000
     minimal = {
         "events": [optional_event],
+        "topics": {"open": []},
         "recent_action_outcomes": [],
         "recent_plan_outcomes": [],
         "recent_continuity_receipts": [],

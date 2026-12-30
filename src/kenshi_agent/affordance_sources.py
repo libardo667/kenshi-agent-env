@@ -159,6 +159,7 @@ INTERFACE_SCOPED_OPERATION_KINDS: frozenset[str] = frozenset(
         "set_speed",
         "read_fieldbook",
         "recall_memory",
+        "open_topic",
         "stop",
     }
 )
@@ -489,6 +490,34 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                 ),
             ),
             arguments={"max_entries": 4},
+        )
+    # A topic that opened by itself can be asked for too. It then stays, and a
+    # request is not lost because the game opened the topic a moment earlier.
+    guide = observation.topics
+    if topics := [
+        *(topic.name for topic in guide.closed),
+        *(topic.name for topic in guide.open if not topic.asked_for),
+    ]:
+        yield _offer(
+            observation,
+            source=AffordanceSource.RUNTIME,
+            semantic="open_topic",
+            description=(
+                "Open one topic of the guide to the game for the rest of the run. "
+                "Nothing happens in the game."
+            ),
+            operation_kind="open_topic",
+            parameters=(
+                AffordanceParameterSpec(
+                    name="topic",
+                    kind=AffordanceParameterKind.CHOICE,
+                    description=(
+                        "Which topic; `topics.closed` says what each is about. One in "
+                        "`topics.open` closes again by itself unless you ask for it."
+                    ),
+                    choices=tuple(sorted(topics)),
+                ),
+            ),
         )
 
 

@@ -872,6 +872,8 @@ def build_generation_manifest(
         "planner_effective": digest_bytes(rendered_prompt.encode("utf-8")),
         "planner_template": digest_bytes(prompt_bytes),
     }
+    for topic in sorted(config.paths.topics_dir.glob("*.md")):
+        prompts[f"topic_{topic.stem}"] = digest_bytes(topic.read_bytes())
     if corpus_evidence.sha256 is not None:
         prompts["advisor_strategy_corpus"] = corpus_evidence.sha256
 

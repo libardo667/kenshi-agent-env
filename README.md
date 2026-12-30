@@ -175,6 +175,14 @@ Each subsystem gets the same validated six-file package; the generated
 [research index](docs/generated/RESEARCH_EVIDENCE_INDEX.md) shows the current
 conclusions and withheld boundaries.
 
+What the agent knows about Kenshi is in `prompts/topics`, one file for each side of the
+game. The model always sees one line about every topic. A topic opens in full when the game
+makes it matter, or when the model asks for it. To correct or add one, edit or add a
+Markdown file there: `about` is the line that is always visible, and `sources` names the
+research packages and wiki articles that its claims come from. Topics have no length limit.
+For a topic that should open by itself, also add its condition to `OPENS_BY_ITSELF` in
+`src/kenshi_agent/topics.py`.
+
 Where to read more:
 
 - [how the code is put together](ARCHITECTURE.md)
@@ -196,7 +204,7 @@ src/kenshi_agent/          Python runtime, planning, actions, and tools
 native/                    Kenshi native mod and command protocol
 game_sources/              Captured Kenshi declarations and research evidence
 config/                    Demo and live configuration
-prompts/                   Planner and memory prompts
+prompts/                   Planner and memory prompts, and the guide to the game
 knowledge/                 Strategy reference material
 scenarios/                 Authored starts and saved fixtures
 schemas/                   Generated data schemas

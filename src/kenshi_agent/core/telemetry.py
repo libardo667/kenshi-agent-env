@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -1371,6 +1372,20 @@ class OpenInventory(StrictModel):
     # The inventories that goods from here would go into as theft. With no
     # inventory of the squad open, the selected person's is named.
     taken_into: list[TakenInto] = Field(default_factory=list, max_length=32)
+
+    def contents_told(self) -> str:
+        """Whose it is and what lies in it, in one line of limited length."""
+
+        held: Counter[str] = Counter()
+        for section in self.sections:
+            for item in section.items:
+                held[item.item_name] += item.item_quantity
+        name = self.owner_name[:60] or "somebody's things"
+        if not held:
+            return f"{name}: empty"
+        listed = ", ".join(f"{count} {item[:40]}" for item, count in held.most_common(5))
+        more = f" and {len(held) - 5} other kinds" if len(held) > 5 else ""
+        return f"{name}: {listed}{more}"
 
     def theft_into(self, destination: OpenInventory) -> TakenInto | None:
         """Moving goods from here to there as theft, or None when it is not."""
