@@ -482,6 +482,7 @@ class Observation(StrictModel):
                     "blood": member.blood,
                     "knockout_seconds": member.knockout_seconds,
                     "knockout_point": member.knockout_point,
+                    "held_down_by_wounds": member.held_down_by_wounds,
                     "hurt_parts": [
                         _json_model(part)
                         for part in member.body_parts

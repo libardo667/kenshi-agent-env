@@ -989,29 +989,32 @@ namespace
     {
         float flesh, fleshStun, bandaging, juryRigging, wearDamage;
         float _maxHealth, age, HPMult;
-        bool fatal, robot;
+        bool fatal, robot, selfHealing;
         bool isRobotic() const { return robot; }
     };
 
     struct FakeMedical
     {
         float knockoutTimer;
+        bool sub50KO;
         float pointOfNoReturn() const { return -12.0f; }
     };
 
     int TestWoundFacts()
     {
         const FakeBodyPart stomach = {
-            20.0f, 35.0f, 8.0f, 3.0f, 10.0f, 200.0f, 0.5f, 1.5f, true, false};
-        const FakeMedical medical = {42.0f};
+            20.0f, 35.0f, 8.0f, 3.0f, 10.0f, 200.0f, 0.5f, 1.5f,
+            true, false, true};
+        const FakeMedical medical = {42.0f, true};
         std::ostringstream json;
         KenshiAgentTelemetry::AppendWoundFacts(json, stomach);
         KenshiAgentTelemetry::AppendKnockoutFacts(json, medical);
         const std::string expected =
             "\"current_hp\":20,\"max_hp\":140,\"stun_damage\":35,"
-            "\"bandaged_hp\":8,\"splinted_hp\":3,\"wear_damage\":10,"
-            "\"vital\":true,\"robotic\":false,"
-            "\"knockout_seconds\":42,\"knockout_point\":-12,";
+            "\"treated_hp\":8,\"splinted_hp\":3,\"wear_damage\":10,"
+            "\"vital\":true,\"robotic\":false,\"self_healing\":true,"
+            "\"knockout_seconds\":42,\"knockout_point\":-12,"
+            "\"held_down_by_wounds\":true,";
         if (json.str() != expected)
             return Fail("wound facts read " + json.str());
         return 0;

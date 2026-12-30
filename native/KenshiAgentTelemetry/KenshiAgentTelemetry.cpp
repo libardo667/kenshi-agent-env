@@ -826,10 +826,10 @@ namespace
                 json << "\"conscious\":" << JsonBool(!character->isUnconcious()) << ",";
                 json << "\"down\":" << JsonBool(character->isDown()) << ",";
                 json << "\"crippled\":" << JsonBool(character->isCrippled()) << ",";
-                // Only RE_Kenshi RVA-remapped methods are safe to read on
-                // Character across game builds; raw struct offsets such as the
-                // getting-eaten byte or UseStuffState member are intentionally
-                // left unexported rather than read at unvalidated 1.0.55 offsets.
+                // RE_Kenshi RVA-remapped methods are safe to read on Character
+                // across game builds. A raw struct offset is not until this
+                // build is seen using it, so the getting-eaten state stays
+                // unexported.
                 const SlaveStateEnum slaveState = character->isSlave();
                 json << "\"enslaved\":"
                      << JsonBool(

@@ -861,6 +861,9 @@ def _advisor_squad_digest(observation: Observation) -> dict[str, Any] | None:
 
 def advisor_world_payload(observation: Observation) -> dict[str, Any]:
     digest = observation.log_digest()
+    if digest["telemetry"] is not None:
+        # For the run record. The adviser gets squad_roster and roster_wounds.
+        del digest["telemetry"]["squad"]
     return {
         "objective": observation.objective,
         "step_index": observation.step_index,

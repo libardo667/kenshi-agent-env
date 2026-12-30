@@ -34,9 +34,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/WoundTelemetry.h",
-          "line": 37,
+          "line": 40,
           "contains": "medical.pointOfNoReturn()",
-          "source_sha256": "475ce5b5f32ea84c33c94b2ce7ef6354320b3fcb66b08577a3ed96f56c43ef51",
+          "source_sha256": "2bd719ca44745ca30bc6b171e0e4c804374317a42555bb29fa58f3215a6b1cdf",
           "enclosing_function": "void AppendKnockoutFacts"
         }
       ]
@@ -58,7 +58,7 @@
           "path": "native/KenshiAgentTelemetry/WoundTelemetry.h",
           "line": 28,
           "contains": "part.isRobotic()",
-          "source_sha256": "475ce5b5f32ea84c33c94b2ce7ef6354320b3fcb66b08577a3ed96f56c43ef51",
+          "source_sha256": "2bd719ca44745ca30bc6b171e0e4c804374317a42555bb29fa58f3215a6b1cdf",
           "enclosing_function": "void AppendWoundFacts"
         }
       ]

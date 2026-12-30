@@ -21,11 +21,14 @@ namespace KenshiAgentTelemetry
         json << "\"current_hp\":" << part.flesh << ","
              << "\"max_hp\":" << most << ","
              << "\"stun_damage\":" << part.fleshStun << ","
-             << "\"bandaged_hp\":" << part.bandaging << ","
+             << "\"treated_hp\":" << part.bandaging << ","
              << "\"splinted_hp\":" << part.juryRigging << ","
              << "\"wear_damage\":" << part.wearDamage << ","
              << "\"vital\":" << (part.fatal ? "true" : "false") << ","
-             << "\"robotic\":" << (part.isRobotic() ? "true" : "false") << ",";
+             << "\"robotic\":" << (part.isRobotic() ? "true" : "false") << ","
+             // Such a part bandages itself while its owner is awake.
+             << "\"self_healing\":" << (part.selfHealing ? "true" : "false")
+             << ",";
     }
 
     // The clock counts game seconds and nobody wakes before it runs out. The
@@ -34,6 +37,10 @@ namespace KenshiAgentTelemetry
     void AppendKnockoutFacts(std::ostream& json, Medical& medical)
     {
         json << "\"knockout_seconds\":" << medical.knockoutTimer << ","
-             << "\"knockout_point\":" << medical.pointOfNoReturn() << ",";
+             << "\"knockout_point\":" << medical.pointOfNoReturn() << ","
+             // Set by a vital part past that point, and then any vital part
+             // below zero is enough to stay down.
+             << "\"held_down_by_wounds\":"
+             << (medical.sub50KO ? "true" : "false") << ",";
     }
 }

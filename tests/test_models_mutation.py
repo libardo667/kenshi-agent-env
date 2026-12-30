@@ -706,6 +706,7 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
             "blood": 77.0,
             "knockout_seconds": None,
             "knockout_point": None,
+            "held_down_by_wounds": None,
             "hurt_parts": [],
         }
     ]

@@ -33,10 +33,11 @@ supersedes:
 
 ## Source-proven
 
-Only bandaged damage heals. A part with more than 20% of its maximum left open
-gets worse on its own, except in a bed. Stun counts against health. A vital part
+Only treated damage heals. A part with more than 20% of its maximum left open
+gets worse on its own, except in a bed, on a robotic part that is not vital, or on
+a self-healing part whose owner is awake. Stun counts against health. A vital part
 below the knockout point knocks its owner out until every vital part is back
-above zero and the knockout timer has run out.
+above zero and the knockout timer has run out. Blood and starvation do so too.
 
 ## Test-proven
 

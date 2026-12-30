@@ -529,8 +529,8 @@ def _context_order_description(
         )
     if order.value == "first_aid":
         return (
-            f"Have everybody selected give first aid to {target.name!r}. Somebody "
-            "selected can treat their own wounds this way."
+            f"Have everybody selected give first aid to {target.name!r}. Kenshi "
+            "offers this on somebody selected too, for their own wounds."
         )
     return f"Issue {order.value!r} to {target.name!r}."
 

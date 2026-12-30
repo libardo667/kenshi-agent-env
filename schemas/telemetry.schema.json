@@ -78,7 +78,7 @@
           "default": null,
           "title": "Stun Damage"
         },
-        "bandaged_hp": {
+        "treated_hp": {
           "anyOf": [
             {
               "type": "number"
@@ -88,7 +88,7 @@
             }
           ],
           "default": null,
-          "title": "Bandaged Hp"
+          "title": "Treated Hp"
         },
         "splinted_hp": {
           "anyOf": [
@@ -125,6 +125,18 @@
           ],
           "default": null,
           "title": "Robotic"
+        },
+        "self_healing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Self Healing"
         },
         "cut_damage": {
           "anyOf": [
@@ -459,6 +471,18 @@
           ],
           "default": null,
           "title": "Knockout Point"
+        },
+        "held_down_by_wounds": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Held Down By Wounds"
         },
         "food_items": {
           "anyOf": [

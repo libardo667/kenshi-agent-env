@@ -12,9 +12,13 @@ part in every rule here.
 - Open damage is `M - flesh - bandaging`. Its share of `M` is scaled from 20% to
   90%, clamped to 0..1, and multiplies the deterioration rate. At or below 20%
   a wound does not deteriorate. The rate is a quarter while `flesh + bandaging`
-  is above zero.
+  is above zero. It goes on until `flesh` reaches `-3M`, so an untreated vital
+  wound can kill.
+- A vital part always deteriorates at the full rate. A part that is not vital
+  does not when its race is robotic or it is a robotic limb.
 - `bandaging` is moved into `flesh` over time. That is the only natural healing
-  for a part without `selfHealing`.
+  for a part without `selfHealing`. A part with it raises its own `bandaging`
+  while its owner is conscious, and skips deterioration.
 - `fleshStun` falls to zero over time.
 - A vital part (`fatal`) whose `flesh - fleshStun` is below `-M` returns false,
   which is death.
@@ -27,9 +31,14 @@ limbs:
 - While `sub50KO` is set, anything below zero is still a knockout.
 
 `MedicalSystem::reassessCollapseMode` (declared `0x648BA0`) also sets
-`unconcious` while `knockoutTimer` is above zero, while blood is below zero (below
--25 when already down from blood loss), and when `isHungerKO` is true.
+`unconcious` while `knockoutTimer` is above zero, when `isHungerKO` is true, and
+for blood: somebody already out stays out below zero, and somebody awake goes out
+below zero, or below -25 once `bloodlossTrauma` is set. `isHungerKO` always holds
+below 0.1 hunger and comes back at random intervals below a threshold near 1.0.
+It draws the next interval when called, so the mod must not call it. When it holds
+and `knockoutTimer` is under 1, the timer is restarted.
 
 `MedicalSystem::medicalUpdate` (declared `0x651880`) subtracts the frame time from
-`knockoutTimer`, so it counts game seconds. When `Character::inSomething`, read
+`knockoutTimer`, so it counts game seconds. It also kills when blood is below
+minus the maximum or hunger is below zero. When `Character::inSomething`, read
 at the declared `0x2F8`, is `IN_BED`, it passes a deterioration rate of zero.

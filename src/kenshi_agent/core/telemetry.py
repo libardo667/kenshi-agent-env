@@ -141,13 +141,15 @@ class BodyPartState(StrictModel):
     max_hp: float | None = None
     # Counted against `current_hp` for standing or falling; wears off by itself.
     stun_damage: float | None = None
-    # Damage that is bandaged and turning back into health. Whatever is neither
-    # health nor bandaged is an open wound, which gets worse by itself.
-    bandaged_hp: float | None = None
+    # Damage that is bandaged or repaired and turning back into health. Whatever is neither
+    # health nor treated is an open wound, which gets worse by itself.
+    treated_hp: float | None = None
     splinted_hp: float | None = None
     # Losing enough of a vital part knocks its owner out, and then kills them.
     vital: bool | None = None
     robotic: bool | None = None
+    # Bandages itself while its owner is awake.
+    self_healing: bool | None = None
     cut_damage: float | None = None
     wear_damage: float | None = None
     bleeding_rate: float | None = None
@@ -308,6 +310,8 @@ class CharacterState(StrictModel):
     # A vital part's health minus stun below this puts them on the ground. Below
     # zero, and lower for tougher people.
     knockout_point: float | None = None
+    # A vital part went past that point, so all of them must be back above zero.
+    held_down_by_wounds: bool | None = None
     # Kenshi's own count, and not to be trusted against `inventory`: measured
     # live it reported 0 while the character carried two Greenfruit and a Water.
     # `inventory` names what is actually held; prefer it, and never conclude

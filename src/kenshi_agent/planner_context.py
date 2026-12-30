@@ -225,6 +225,8 @@ def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
         for character in roster:
             if not isinstance(character, dict):
                 continue
+            # roster_wounds says all of this, with what it means.
+            character.pop("body_parts", None)
             coords = _xz_coords(character.get("position"))
             if primary_coords is not None and coords is not None:
                 character["distance_from_primary"] = (

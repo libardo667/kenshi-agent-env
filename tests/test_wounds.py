@@ -21,7 +21,7 @@ from kenshi_agent.core.telemetry import (
     WorldTarget,
 )
 from kenshi_agent.planner_context import render_planner_payload
-from kenshi_agent.wounds import roster_wound_digest, worsening_wounds
+from kenshi_agent.wounds import roster_wound_digest
 
 NOW = datetime(2026, 12, 30, tzinfo=UTC)
 
@@ -33,7 +33,7 @@ def _part(name: str, hp: float, **facts: Any) -> BodyPartState:
             "current_hp": hp,
             "max_hp": 100.0,
             "stun_damage": 0.0,
-            "bandaged_hp": 0.0,
+            "treated_hp": 0.0,
             "splinted_hp": 0.0,
             "vital": name in {"Head", "Stomach", "Chest"},
             "robotic": False,
@@ -70,29 +70,45 @@ def _member(person: CharacterState) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("hp", "bandaged", "state", "worsens"),
+    ("hp", "treated", "state", "worsens"),
     [
-        (30.0, 0.0, "getting worse until bandaged", True),
+        (30.0, 0.0, "getting worse until treated", True),
         # Kenshi's line is a fifth of the part's health left open.
-        (79.0, 0.0, "getting worse until bandaged", True),
+        (79.0, 0.0, "getting worse until treated", True),
         (81.0, 0.0, "slight", False),
-        (30.0, 70.0, "bandaged and healing", False),
-        (30.0, 45.0, "getting worse until bandaged", True),
+        (30.0, 70.0, "treated and healing", False),
+        (30.0, 45.0, "getting worse until treated", True),
     ],
 )
-def test_a_wound_worsens_by_what_is_left_unbandaged(
-    hp: float, bandaged: float, state: str, worsens: bool
+def test_a_wound_worsens_by_what_is_left_untreated(
+    hp: float, treated: float, state: str, worsens: bool
 ) -> None:
-    person = _person("Zill", _part("Left Arm", hp, bandaged_hp=bandaged))
+    person = _person("Zill", _part("Left Arm", hp, treated_hp=treated))
 
     assert _member(person)["wounds"][0]["state"] == state
     assert _member(person)["getting_worse"] == (["Left Arm"] if worsens else [])
 
 
-def test_a_bed_stops_wounds_and_a_robotic_limb_has_none() -> None:
+def test_a_bed_stops_wounds() -> None:
     assert _member(_slowline(in_bed=True))["getting_worse"] == []
-    assert _member(_slowline(in_bed=True))["wounds"][0]["state"] == "needs bandaging"
-    assert worsening_wounds(_person("Zill", _part("Left Arm", 20.0, robotic=True))) == []
+    assert _member(_slowline(in_bed=True))["wounds"][0]["state"] == "needs treatment"
+
+
+def test_robotic_parts_are_spared_only_when_not_vital() -> None:
+    skeleton = _person(
+        "Burn", _part("Chest", 20.0, robotic=True), _part("Left Arm", 20.0, robotic=True)
+    )
+
+    assert _member(skeleton)["getting_worse"] == ["Chest"]
+
+
+@pytest.mark.parametrize(("conscious", "worsens"), [(True, []), (False, ["Chest"])])
+def test_a_self_healing_part_treats_itself_only_while_awake(
+    conscious: bool, worsens: list[str]
+) -> None:
+    animal = _person("Garru", _part("Chest", 20.0, self_healing=True), conscious=conscious)
+
+    assert _member(animal)["getting_worse"] == worsens
 
 
 def test_facts_the_mod_did_not_send_are_not_guessed() -> None:
@@ -115,16 +131,52 @@ def test_stun_counts_towards_passing_out() -> None:
         conscious=False,
         knockout_seconds=42.0,
     )
-    assert _member(out)["knocked_out_by"] == [
+    held = out.model_copy(update={"held_down_by_wounds": True})
+    # Without that mark only the clock keeps somebody down.
+    assert _member(out)["knocked_out_by"] == ["out for 42 more game seconds"]
+    assert _member(held)["knocked_out_by"] == [
         "out for 42 more game seconds",
         "Stomach at -12, has to get back to 0",
     ]
 
 
+def test_somebody_starving_is_not_said_to_wake_soon() -> None:
+    starving = _person("Ruka", conscious=False, hunger=0.05, knockout_seconds=8.0)
+    unexplained = _person("Ruka", conscious=False, hunger=2.4)
+
+    assert _member(starving)["knocked_out_by"] == [
+        "out for 8 more game seconds",
+        "starving, and faints again and again until fed",
+    ]
+    assert _member(unexplained)["knocked_out_by"] == ["nothing Kenshi reported explains it"]
+
+
+@pytest.mark.parametrize("people", [1, 8, 30, 256])
+def test_a_badly_hurt_squad_keeps_its_choices(people: int) -> None:
+    observation = _observation()
+    assert observation.telemetry is not None
+    parts = [_part(f"Part {index}", 20.0) for index in range(7)]
+    crowd = [_person(f"Somebody with a long name {index}", *parts) for index in range(people)]
+    worst = _person("Worst", _part("Chest", 1.0))
+    telemetry = observation.telemetry.model_copy(
+        update={"roster": [*observation.telemetry.roster, *crowd, worst]}
+    )
+
+    offers = enumerate_affordance_set(
+        observation.model_copy(update={"telemetry": telemetry})
+    ).offers
+
+    waiting = next(offer for offer in offers if offer.semantic == "wait").description
+    # Zill, Slowline, the crowd and the worst: named, or counted as left out.
+    left_out = people + 3 - waiting.split("treated: ")[1].count("(")
+    assert "treated: Worst (Chest 1/100)" in waiting
+    assert (f"and {left_out} more people" in waiting) is (left_out > 0)
+
+
 def _observation() -> Observation:
     selected = _slowline()
     zill = _person("Zill", _part("Left Arm", 27.0), _part("Chest", 95.0), conscious=False)
-    ruka = _person("Ruka", _part("Head", 42.0, bandaged_hp=58.0), conscious=False)
+    ruka = _person("Ruka", _part("Head", 42.0, treated_hp=58.0), conscious=False)
     return Observation(
         run_id="wounds",
         step_index=18,
@@ -183,10 +235,10 @@ def test_waiting_and_first_aid_both_name_the_wounds_getting_worse() -> None:
     }
 
     assert waiting.description.endswith(
-        "Getting worse until bandaged: Zill (Left Arm 27/100); Slowline (Stomach 30/100)."
+        "Getting worse until treated: Slowline (Stomach 30/100); Zill (Left Arm 27/100)."
     )
-    assert aid["Zill"].endswith("Getting worse until bandaged: Zill (Left Arm 27/100).")
-    assert "treat their own wounds" in aid["Slowline"]
+    assert aid["Zill"].endswith("Getting worse until treated: Zill (Left Arm 27/100).")
+    assert "for their own wounds" in aid["Slowline"]
     assert aid["Slowline"].endswith("Slowline (Stomach 30/100).")
     assert "Getting worse" not in aid["Ruka"]
 
@@ -198,6 +250,9 @@ def test_agent_adviser_and_record_all_get_everybodys_wounds() -> None:
     record = observation.log_digest()["telemetry"]["squad"]
 
     assert planner["roster_wounds"] == adviser["roster_wounds"]
+    # Told once, not again as raw numbers beside it.
+    assert "stun_damage" not in json.dumps(planner["telemetry"])
+    assert "stun_damage" not in json.dumps(adviser["telemetry"])
     assert [
         (member["name"], member["getting_worse"])
         for member in planner["roster_wounds"]["members"]
