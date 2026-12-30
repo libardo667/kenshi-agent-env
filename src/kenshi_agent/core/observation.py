@@ -467,6 +467,35 @@ class Observation(StrictModel):
                 if selected is not None
                 else None
             ),
+            # Everybody, not only who is selected: two people passed out in one
+            # run and its record could not say when or from what.
+            "squad": [
+                {
+                    "id": member.id,
+                    "name": member.name,
+                    "alive": member.alive,
+                    "conscious": member.conscious,
+                    "down": member.down,
+                    "in_combat": member.in_combat,
+                    "in_bed": member.in_bed,
+                    "current_goal": member.current_goal,
+                    "blood": member.blood,
+                    "knockout_seconds": member.knockout_seconds,
+                    "knockout_point": member.knockout_point,
+                    "hurt_parts": [
+                        _json_model(part)
+                        for part in member.body_parts
+                        if part.missing is True
+                        or part.stun_damage
+                        or (
+                            part.current_hp is not None
+                            and part.max_hp is not None
+                            and part.current_hp < part.max_hp
+                        )
+                    ],
+                }
+                for member in telemetry.roster
+            ],
             # Every work channel for each selected character. The nested
             # collections are already bounded, so preserve their exact
             # completeness, nullable totals, targets, and positions in the run

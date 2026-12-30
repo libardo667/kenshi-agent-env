@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "subsystem": "wounds",
+  "observations": [
+    {
+      "id": "trade_01_collapse",
+      "kind": "live_probe",
+      "observed_on": "2026-12-30",
+      "kenshi_version": "1.0.65 x64",
+      "executable_sha256_at_probe": null,
+      "installed_dll_sha256_at_probe": null,
+      "run_bundle": null,
+      "pre_dispatch_state": "Run 20261230-trade-01, in Squin. Slowline was conscious and out of combat with no bandaging visible in telemetry, and Ruka and Zill were unconscious.",
+      "request": "None. The agent waited while a separate read-only recorder polled the telemetry file.",
+      "acknowledgement": "None.",
+      "later_engine_evidence": "Between 02:16:47 and 02:18:36 Slowline's stomach fell from 30 to 19 flesh and Zill's left arm from 32 to 22, at zero bleeding. Ruka, who had just been given first aid, gained health in every hurt part. Slowline lost consciousness at 19 stomach flesh.",
+      "final_disposition": "Agrees with the static rules for deterioration and bandaged healing. The collapse at positive flesh requires stun damage or a knockout timer, neither of which the installed mod exported.",
+      "evidence_source": "Recorder output on the laptop and the run's session log.",
+      "remaining_uncertainty": [
+        "Stun damage, bandaging and the knockout timer have not been read live yet.",
+        "Which of the two knocked Slowline out is not known."
+      ]
+    },
+    {
+      "id": "wound_telemetry_portable_contract",
+      "kind": "portable_test",
+      "observed_on": "2026-12-30",
+      "kenshi_version": "No live executable loaded",
+      "executable_sha256_at_probe": null,
+      "installed_dll_sha256_at_probe": null,
+      "run_bundle": null,
+      "pre_dispatch_state": "A synthetic body part with a different number in every field.",
+      "request": "Serialize it with AppendWoundFacts and AppendKnockoutFacts.",
+      "acknowledgement": "Each value appears under its own name and the maximum is Kenshi's.",
+      "later_engine_evidence": "None; the test does not load Kenshi.",
+      "final_disposition": "Test-proves the mapping from members to telemetry names only.",
+      "evidence_source": "TestWoundFacts in native/KenshiAgentTelemetry/NativeCommandProtocolTests.cpp and tests/test_wounds.py.",
+      "remaining_uncertainty": [
+        "The test cannot validate the Kenshi ABI."
+      ]
+    }
+  ]
+}

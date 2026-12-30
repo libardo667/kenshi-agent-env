@@ -110,6 +110,7 @@
     <ClInclude Include="ResourceProductionSemantics.h" />
     <ClInclude Include="RuntimeContextMenuSemantics.h" />
     <ClInclude Include="WorldTargetProtocol.h" />
+    <ClInclude Include="WoundTelemetry.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

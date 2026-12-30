@@ -22,6 +22,7 @@
 #include "InventoryScreenSemantics.h"
 #include "InventoryTransferSemantics.h"
 #include "RuntimeContextMenuSemantics.h"
+#include "WoundTelemetry.h"
 
 namespace
 {
@@ -981,6 +982,38 @@ namespace
                 return Fail(detail.str());
             }
         }
+        return 0;
+    }
+
+    struct FakeBodyPart
+    {
+        float flesh, fleshStun, bandaging, juryRigging, wearDamage;
+        float _maxHealth, age, HPMult;
+        bool fatal, robot;
+        bool isRobotic() const { return robot; }
+    };
+
+    struct FakeMedical
+    {
+        float knockoutTimer;
+        float pointOfNoReturn() const { return -12.0f; }
+    };
+
+    int TestWoundFacts()
+    {
+        const FakeBodyPart stomach = {
+            20.0f, 35.0f, 8.0f, 3.0f, 10.0f, 200.0f, 0.5f, 1.5f, true, false};
+        const FakeMedical medical = {42.0f};
+        std::ostringstream json;
+        KenshiAgentTelemetry::AppendWoundFacts(json, stomach);
+        KenshiAgentTelemetry::AppendKnockoutFacts(json, medical);
+        const std::string expected =
+            "\"current_hp\":20,\"max_hp\":140,\"stun_damage\":35,"
+            "\"bandaged_hp\":8,\"splinted_hp\":3,\"wear_damage\":10,"
+            "\"vital\":true,\"robotic\":false,"
+            "\"knockout_seconds\":42,\"knockout_point\":-12,";
+        if (json.str() != expected)
+            return Fail("wound facts read " + json.str());
         return 0;
     }
 
@@ -2209,6 +2242,9 @@ int main(int argc, char** argv)
     const int itemTransferResult = TestItemsAreConservedByTransfers();
     if (itemTransferResult != 0)
         return itemTransferResult;
+    const int woundFactsResult = TestWoundFacts();
+    if (woundFactsResult != 0)
+        return woundFactsResult;
     const int runtimeContextMenuResult = TestRuntimeContextMenuSemantics();
     if (runtimeContextMenuResult != 0)
         return runtimeContextMenuResult;

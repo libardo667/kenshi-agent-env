@@ -32,6 +32,7 @@ from .nutrition import (
     roster_nutrition_digest,
 )
 from .observation_budget import budget_observation_payload
+from .wounds import roster_wound_digest
 
 
 def planner_affordance_digest(
@@ -71,6 +72,14 @@ def planner_nutrition_digest(observation: Observation) -> dict[str, Any]:
         observation.telemetry.roster,
         observation.telemetry.selected_character_ids,
     )
+
+
+def planner_wound_digest(observation: Observation) -> dict[str, Any]:
+    """Explain the squad's wounds: what heals, what worsens, and who is out."""
+
+    if observation.telemetry is None:
+        return {}
+    return roster_wound_digest(observation.telemetry.roster)
 
 
 def _planner_json(value: Any) -> str:
@@ -282,6 +291,7 @@ def render_planner_payload(
         affordance_set=affordance_set,
     )
     payload["roster_nutrition"] = planner_nutrition_digest(observation)
+    payload["roster_wounds"] = planner_wound_digest(observation)
     payload = _project_planner_payload(payload)
     if max_chars is None and max_context_chars is None:
         return _planner_json(payload)

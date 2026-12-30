@@ -66,6 +66,7 @@ from .operation_definitions import (
     _incapacitated_selected_members,
     character_has_clearable_jobs,
 )
+from .wounds import open_wounds_told
 
 
 class _StrictModel(BaseModel):
@@ -408,6 +409,7 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                 description=(
                     "Let the running world advance for a bounded interval "
                     "without sending input."
+                    + open_wounds_told(telemetry.roster)
                 ),
                 operation_kind="wait",
                 parameters=(
@@ -524,6 +526,11 @@ def _context_order_description(
             f"{staffing}(clearable via clear_character_jobs). Completes when "
             "somebody is accepted as operator, not when anything is made. "
             f"Output stays inside. {_COLLECTING_OUTPUT}{one_cycle}"
+        )
+    if order.value == "first_aid":
+        return (
+            f"Have everybody selected give first aid to {target.name!r}. Somebody "
+            "selected can treat their own wounds this way."
         )
     return f"Issue {order.value!r} to {target.name!r}."
 
@@ -656,7 +663,8 @@ def _context_order_offers(observation: Observation) -> Iterable[AffordanceOffer]
                 observation,
                 source=AffordanceSource.CONTEXT_ORDER,
                 semantic=order.value,
-                description=_context_order_description(order, target),
+                description=_context_order_description(order, target)
+                + _wounds_it_would_treat(telemetry, order.value, target.id),
                 operation_kind=operation_kind,
                 target=AffordanceTarget(
                     target_id=target.id,
@@ -810,6 +818,20 @@ def _character_order_description(
     )
 
 
+def _wounds_it_would_treat(
+    telemetry: TelemetrySnapshot,
+    order: str,
+    target_id: str,
+) -> str:
+    """What first aid is for on this person, where the choice is made."""
+
+    if order not in {"first_aid", "first_aid_order"}:
+        return ""
+    return open_wounds_told(
+        [member for member in telemetry.roster if member.id == target_id]
+    )
+
+
 _FOLLOW_EQUIVALENT_CHARACTER_ORDERS: frozenset[str] = frozenset(
     {
         "stay_close_to_target",
@@ -928,7 +950,8 @@ def _character_order_offers(observation: Observation) -> Iterable[AffordanceOffe
                 source=AffordanceSource.NEARBY_CHARACTER,
                 semantic=order,
                 description=_character_order_description(order, entity)
-                + (_group_talk_warning(telemetry) if order == "player_talk_to" else ""),
+                + (_group_talk_warning(telemetry) if order == "player_talk_to" else "")
+                + _wounds_it_would_treat(telemetry, order, entity.id),
                 operation_kind="perform_character_order",
                 target=AffordanceTarget(
                     target_id=entity.id,
@@ -953,7 +976,8 @@ def _character_order_offers(observation: Observation) -> Iterable[AffordanceOffe
                 observation,
                 source=AffordanceSource.SQUAD,
                 semantic=order,
-                description=_character_order_description(order, target),
+                description=_character_order_description(order, target)
+                + _wounds_it_would_treat(telemetry, order, target.id),
                 operation_kind="perform_character_order",
                 target=AffordanceTarget(
                     target_id=target.id,

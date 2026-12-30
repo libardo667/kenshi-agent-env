@@ -47,7 +47,7 @@ from .hosted_continuation import (
     structured_json_was_truncated,
 )
 from .nutrition import model_facing_telemetry_payload
-from .planner_context import planner_nutrition_digest
+from .planner_context import planner_nutrition_digest, planner_wound_digest
 from .planners.schema_dialect import portable_response_format
 
 
@@ -776,28 +776,6 @@ def _advisor_squad_digest(observation: Observation) -> dict[str, Any] | None:
             )
         if member.id in selected_ids and member.position is not None:
             selected_positions.append((member.position.x, member.position.z))
-        wounded_parts = [
-            {
-                "name": part.name,
-                "current_hp": part.current_hp,
-                "max_hp": part.max_hp,
-                "cut_damage": part.cut_damage,
-                "wear_damage": part.wear_damage,
-                "bleeding_rate": part.bleeding_rate,
-                "missing": part.missing,
-            }
-            for part in member.body_parts
-            if (
-                (
-                    part.current_hp is not None
-                    and part.max_hp is not None
-                    and part.current_hp < part.max_hp
-                )
-                or (part.bleeding_rate is not None and part.bleeding_rate > 0)
-                or (part.wear_damage is not None and part.wear_damage > 0)
-                or part.missing is True
-            )
-        ]
         work_summary: dict[str, Any] | None = None
         if member.work is not None:
             work_summary = {
@@ -847,7 +825,6 @@ def _advisor_squad_digest(observation: Observation) -> dict[str, Any] | None:
                 "bleeding_rate": member.bleeding_rate,
                 "nutrition_reserve": member.hunger,
                 "distance_from_primary": dist,
-                "wounded_body_parts": wounded_parts,
                 "inventory": [
                     {
                         "name": item.name,
@@ -891,6 +868,7 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
         "telemetry": model_facing_telemetry_payload(digest.get("telemetry")),
         "squad_roster": _advisor_squad_digest(observation),
         "roster_nutrition": planner_nutrition_digest(observation),
+        "roster_wounds": planner_wound_digest(observation),
         "telemetry_semantics": {
             "selected.nutrition_reserve": (
                 "The current reserve on the roster_nutrition scale. Use that "

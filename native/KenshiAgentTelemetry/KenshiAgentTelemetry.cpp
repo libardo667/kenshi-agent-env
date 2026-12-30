@@ -124,6 +124,7 @@
 #include "ResourceProductionSemantics.h"
 #include "RuntimeContextMenuSemantics.h"
 #include "WorldTargetProtocol.h"
+#include "WoundTelemetry.h"
 
 // The declaration `kenshi/gui/ContextMenu.h` would have supplied, restated here
 // because that header cannot be included.
@@ -837,6 +838,12 @@ namespace
                      << ",";
                 json << "\"stealth\":"
                      << JsonBool(character->isStealthMode()) << ",";
+                // Kenshi's own medical update in this build reads this member at
+                // the declared offset; see game_sources/research/wounds.
+                json << "\"in_bed\":"
+                     << JsonBool(character->inSomething == IN_BED) << ",";
+                json << "\"imprisoned\":"
+                     << JsonBool(character->inSomething == IN_PRISON) << ",";
                 json << "\"position\":";
                 AppendVector3(json, position);
                 json << ",\"movement_speed\":" << character->getMovementSpeed() << ",";
@@ -889,15 +896,12 @@ namespace
                     // that run. Null meant "never exported", and nothing said so.
                     json << "\"bleeding_rate\":"
                          << medical->currentBleedRate << ",";
-                    // Per-limb condition. `currentBleedRate` is whole-body
-                    // blood loss and says nothing about a wound getting worse:
-                    // Kenshi degenerates untreated damage per part
-                    // (`HealthPartStatus::update` takes a degenerationRate), so
-                    // a leg can be deteriorating while the bleed rate reads
-                    // zero. Watched happening live with no way to see it.
+                    KenshiAgentTelemetry::AppendKnockoutFacts(json, *medical);
+                    // The bleed rate is whole-body blood loss and says nothing
+                    // about a wound getting worse. See
+                    // game_sources/research/wounds.
                     //
-                    // This is also what distinguishes "cannot move" from "slow":
-                    // legs damaged past the KO point make a character crawl
+                    // Legs damaged past the KO point make a character crawl
                     // until bandaged, which is movement, not immobility.
                     json << "\"body_parts\":[";
                     bool firstPart = true;
@@ -917,9 +921,7 @@ namespace
                         firstPart = false;
                         json << "{";
                         json << "\"name\":\"" << JsonEscape(partData->name) << "\",";
-                        json << "\"current_hp\":" << part->flesh << ",";
-                        json << "\"max_hp\":" << part->_maxHealth << ",";
-                        json << "\"wear_damage\":" << part->wearDamage << ",";
+                        KenshiAgentTelemetry::AppendWoundFacts(json, *part);
                         json << "\"bleeding_rate\":"
                              << part->getExtraBleedingAmount() << ",";
                         json << "\"missing\":" << JsonBool(part->isDead());

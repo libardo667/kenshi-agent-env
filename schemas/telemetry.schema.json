@@ -66,6 +66,66 @@
           "default": null,
           "title": "Max Hp"
         },
+        "stun_damage": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stun Damage"
+        },
+        "bandaged_hp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bandaged Hp"
+        },
+        "splinted_hp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Splinted Hp"
+        },
+        "vital": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vital"
+        },
+        "robotic": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Robotic"
+        },
         "cut_damage": {
           "anyOf": [
             {
@@ -257,6 +317,18 @@
           "default": null,
           "title": "Imprisoned"
         },
+        "in_bed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Bed"
+        },
         "enslaved": {
           "anyOf": [
             {
@@ -363,6 +435,30 @@
           ],
           "default": null,
           "title": "Bleeding Rate"
+        },
+        "knockout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Knockout Seconds"
+        },
+        "knockout_point": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Knockout Point"
         },
         "food_items": {
           "anyOf": [

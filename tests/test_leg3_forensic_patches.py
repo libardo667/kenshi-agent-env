@@ -604,8 +604,9 @@ def test_patch4_advisor_and_planner_expose_wounds_shackles_work_and_15452u_sprea
     assert squad_digest is not None
     assert squad_digest["selection_max_spread_units"] == 15452.0
     ruka_digest = squad_digest["members"][0]
-    assert ruka_digest["wounded_body_parts"][0]["name"] == "Chest"
-    assert ruka_digest["wounded_body_parts"][0]["current_hp"] == -43.5
+    ruka_wounds = adv_payload["roster_wounds"]["members"][0]["wounds"]
+    assert [wound["name"] for wound in ruka_wounds] == ["Chest"]
+    assert ruka_wounds[0]["current_hp"] == -43.5
     assert ruka_digest["inventory"][0]["name"] == "Prisoner Shackles"
     assert ruka_digest["work"]["permanent_jobs"] == ["_SLAVE_OBEDIENCE"]
     assert squad_digest["members"][1]["distance_from_primary"] == 15452.0

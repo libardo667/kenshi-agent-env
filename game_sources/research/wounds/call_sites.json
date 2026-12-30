@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "subsystem": "wounds",
+  "executable": {
+    "product": "Kenshi",
+    "version": "1.0.65",
+    "architecture": "x64",
+    "steam_build_id": "13871665",
+    "sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1"
+  },
+  "libraries": [
+    {
+      "name": "KenshiLib",
+      "version": "0.4.0",
+      "repository_commit": "b566d74bf3d74629cc2fb632a97595b8202993f1",
+      "artifact_sha256": "d407bf18c807cd3390643227ca4dc3ee4628fedc520870eee250201c04db311d",
+      "headers_sha256": "fbfa33a283ed840e70f6f5f6675c2544df89bc18f8901b81eaa7095b466ec4c8",
+      "working_tree_state": "KenshiLib 0.4.0 checkout with locally modified library binaries; exact artifact and header hashes are authoritative"
+    }
+  ],
+  "sites": [
+    {
+      "id": "point_of_no_return",
+      "component": "Kenshi",
+      "symbol": "MedicalSystem::pointOfNoReturn",
+      "rva": "0x643360",
+      "declared_signature": "float MedicalSystem::pointOfNoReturn() const",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/MedicalSystem.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/WoundTelemetry.h",
+          "line": 37,
+          "contains": "medical.pointOfNoReturn()",
+          "source_sha256": "475ce5b5f32ea84c33c94b2ce7ef6354320b3fcb66b08577a3ed96f56c43ef51",
+          "enclosing_function": "void AppendKnockoutFacts"
+        }
+      ]
+    },
+    {
+      "id": "is_robotic",
+      "component": "Kenshi",
+      "symbol": "MedicalSystem::HealthPartStatus::isRobotic",
+      "rva": "0x6432F0",
+      "declared_signature": "bool MedicalSystem::HealthPartStatus::isRobotic()",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/MedicalSystem.h",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/WoundTelemetry.h",
+          "line": 28,
+          "contains": "part.isRobotic()",
+          "source_sha256": "475ce5b5f32ea84c33c94b2ce7ef6354320b3fcb66b08577a3ed96f56c43ef51",
+          "enclosing_function": "void AppendWoundFacts"
+        }
+      ]
+    }
+  ]
+}
