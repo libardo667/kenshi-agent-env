@@ -30,6 +30,8 @@ LAW_RULES = (
     "whoever receives them is the thief: `into_id` says for whom each chance holds. "
     "Kenshi rolls unnoticed_chance once for every slot they come from. When it "
     "fails the owner calls the guards, that item stays, and every inventory closes. "
+    "Passing covers only the taking itself: for some seconds the thief still counts "
+    "as stealing, and guards who see them then act on it. "
     "Taken goods stay marked as stolen even if nobody noticed, until they are "
     "handed back to their owner's side.",
     "Selling stolen goods rolls again for every slot, against the buyer, and a "
@@ -41,8 +43,9 @@ LAW_RULES = (
     "Outlaws are not protected. A crime only costs something if it is noticed. "
     "Nothing counts as a crime while whoever does it still sits in a cell.",
     "Every faction keeps its own bounties. One is forgotten after an hour for "
-    "every 25 cats, but not while in jail, and never from 10,000 cats up. The "
-    "higher the bounty, the longer the jail sentence.",
+    "every 25 cats, and never from 10,000 cats up. The higher the bounty, the "
+    "longer the jail sentence. Serving all of it opens the cell and settles the "
+    "bounty.",
 )
 
 NOT_REPORTED = (
@@ -78,7 +81,7 @@ def taking_told(
         return (
             f" That is {taking.crime.replace('_', ' ')} from "
             f"{source.owner_name[:SHORT_NAME]!r}, with a {chance} chance for each slot "
-            "that nobody notices."
+            "that the taking itself goes unnoticed."
         )
     if taking.unnoticed_chance < 1.0:
         return (

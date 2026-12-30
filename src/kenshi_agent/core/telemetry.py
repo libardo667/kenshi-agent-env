@@ -173,7 +173,7 @@ class TakingRisk(StrictModel):
     into_id: str = Field(max_length=200)
     # Kenshi's own name for the crime, or null when it is none.
     crime: str | None = Field(max_length=80)
-    # Kenshi's own chance that nobody notices. It is rolled for each slot.
+    # Kenshi's own chance that the taking itself goes unnoticed, rolled for each slot.
     unnoticed_chance: float = Field(ge=0.0, le=1.0)
 
 

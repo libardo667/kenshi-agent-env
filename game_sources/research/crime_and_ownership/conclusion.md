@@ -19,13 +19,13 @@ libraries:
 source_refs: [record_crime, notice_theft, stealing_chance, may_loot, notice_stolen_goods, fencing_chance, refuse_banned_goods, mark_theft, is_stolen, bounty_expiry, free_to_go]
 inferred_signature_confidence: high
 portable_test_refs: [law_portable_contract]
-live_probe_ids: []
+live_probe_ids: [law_live_sentence_and_theft]
 crash_ids: []
 contradiction_ids: []
 remaining_uncertainty:
-  - Nothing here has run in the game yet, neither the telemetry nor a theft that somebody noticed.
+  - A theft that fails Kenshi's roll, selling stolen goods and carrying banned goods have not been seen in the game.
   - The share of a bounty that becomes a jail sentence is set at run time and was not read.
-  - What guards do after a theft was noticed was not traced past the bounty.
+  - Guards attacked a thief in the one live theft. Whether they always do, and what an arrest leads to, was not seen.
 supersedes:
   - game_sources/research/inventory_transfer/static_evidence.md note that transfers do not reproduce theft, stolen-goods and illegal-goods checks
 ---
@@ -49,10 +49,21 @@ of every exported value.
 
 ## Live-proven
 
-Nothing yet.
+One run, [20261230-law-02](live_evidence/20261230-law-02.json), shows two things.
+
+- Three people were in a Shek Kingdom jail, each with a bounty of 2,500 cats. When
+  the time was served the mod reported them free to go. Within ten seconds each was
+  out, and the bounty was gone.
+- One of them later took one Cotton from a shop's barrel through the mod. The theft
+  was recorded against the shop, the Cotton was marked as stolen from it, and the
+  next snapshot had a bounty of 2,500 cats for stealing. The thief was knocked out
+  half a minute later.
+
+The Cotton did change hands, so the roll for the taking had passed, and the theft
+still had its price.
 
 ## Withheld
 
-Withhold what guards do once they know of a crime, how long a given bounty puts
+Withhold what guards will do in a particular case once they know of a crime, how long a given bounty puts
 somebody in jail, and which orders on people or doors Kenshi will count as a crime
 in a particular case.

@@ -1,0 +1,544 @@
+{
+  "schema_version": 1,
+  "kind": "reduced_live_evidence",
+  "run_id": "20261230-law-02",
+  "source": {
+    "events_path": "runs/20261230-law-02/events.jsonl",
+    "events_sha256": "9c4dddb9e7e60cb6f9c31365881fc4385e80a854d09c2a5ec920a5a355fef950",
+    "events_size_bytes": 42778235,
+    "note": "This run wrote no manifest. The digest is of its complete event log, which is not in the repository."
+  },
+  "provenance": {
+    "source_commit": "6314063",
+    "kenshi_executable_sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+    "installed_dll_sha256": "70778809cdf5f0a3bff5e99bc2e4f26fb7238aa14a6134e32e15948f1319eaee",
+    "note": "Both digests were taken from the installed files after the run ended, with no installation in between."
+  },
+  "standings": [
+    {
+      "at": "2026-12-30T10:09:48.102088+00:00",
+      "event_sequence": 14,
+      "telemetry_sequence": 36,
+      "who": "Ruka",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "lockpicking",
+              "assault"
+            ],
+            "hours_left": 80.77895,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": {
+          "faction": "Shek Kingdom",
+          "hours_left": 31.77895,
+          "free_to_go": false
+        },
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:09:48.102088+00:00",
+      "event_sequence": 14,
+      "telemetry_sequence": 36,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "lockpicking",
+              "assault"
+            ],
+            "hours_left": 79.77895,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": {
+          "faction": "Shek Kingdom",
+          "hours_left": 30.77895,
+          "free_to_go": false
+        },
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:09:48.102088+00:00",
+      "event_sequence": 14,
+      "telemetry_sequence": 36,
+      "who": "Slowline",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "lockpicking",
+              "assault"
+            ],
+            "hours_left": 79.77895,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": {
+          "faction": "Shek Kingdom",
+          "hours_left": 31.77895,
+          "free_to_go": false
+        },
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:21:54.953495+00:00",
+      "event_sequence": 3307,
+      "telemetry_sequence": 1488,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "lockpicking",
+              "assault"
+            ],
+            "hours_left": 48.98679,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": {
+          "faction": "Shek Kingdom",
+          "hours_left": 0.0,
+          "free_to_go": true
+        },
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:22:02.901806+00:00",
+      "event_sequence": 3338,
+      "telemetry_sequence": 1504,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [],
+        "crime": null,
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:22:18.235987+00:00",
+      "event_sequence": 3405,
+      "telemetry_sequence": 1534,
+      "who": "Ruka",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "lockpicking",
+              "assault"
+            ],
+            "hours_left": 48.95718,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": {
+          "faction": "Shek Kingdom",
+          "hours_left": 0.0,
+          "free_to_go": true
+        },
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:22:18.235987+00:00",
+      "event_sequence": 3405,
+      "telemetry_sequence": 1534,
+      "who": "Slowline",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "lockpicking",
+              "assault"
+            ],
+            "hours_left": 47.95718,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": {
+          "faction": "Shek Kingdom",
+          "hours_left": 0.0,
+          "free_to_go": true
+        },
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:22:21.949193+00:00",
+      "event_sequence": 3423,
+      "telemetry_sequence": 1542,
+      "who": "Ruka",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [],
+        "crime": null,
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:22:25.261585+00:00",
+      "event_sequence": 3437,
+      "telemetry_sequence": 1548,
+      "who": "Slowline",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [],
+        "crime": null,
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:25:52.196257+00:00",
+      "event_sequence": 4397,
+      "telemetry_sequence": 1959,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Lockpicking",
+      "law": {
+        "bounties": [],
+        "crime": {
+          "what": "lockpicking",
+          "against_faction": "Shek Kingdom",
+          "against": "Trade Goods",
+          "seconds_left": 3.0
+        },
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:25:59.431494+00:00",
+      "event_sequence": 4422,
+      "telemetry_sequence": 1972,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [],
+        "crime": null,
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:27:32.656643+00:00",
+      "event_sequence": 4821,
+      "telemetry_sequence": 2160,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Looting",
+      "law": {
+        "bounties": [],
+        "crime": {
+          "what": "stealing",
+          "against_faction": "Shek Kingdom",
+          "against": "Trade Goods",
+          "seconds_left": -0.02558541
+        },
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:27:33.099575+00:00",
+      "event_sequence": 4823,
+      "telemetry_sequence": 2161,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Looting",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "stealing"
+            ],
+            "hours_left": 99.99345,
+            "claimed_before": false
+          }
+        ],
+        "crime": {
+          "what": "stealing",
+          "against_faction": "Shek Kingdom",
+          "against": "Trade Goods",
+          "seconds_left": 16.72965
+        },
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:28:07.510121+00:00",
+      "event_sequence": 4989,
+      "telemetry_sequence": 2229,
+      "who": "Zill",
+      "conscious": false,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "stealing"
+            ],
+            "hours_left": 99.71628,
+            "claimed_before": false
+          }
+        ],
+        "crime": {
+          "what": "stealing",
+          "against_faction": "Shek Kingdom",
+          "against": "Trade Goods",
+          "seconds_left": 19.35971
+        },
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:29:13.926082+00:00",
+      "event_sequence": 5283,
+      "telemetry_sequence": 2362,
+      "who": "Zill",
+      "conscious": false,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "stealing"
+            ],
+            "hours_left": 99.53266,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:29:53.945209+00:00",
+      "event_sequence": 5459,
+      "telemetry_sequence": 2442,
+      "who": "Zill",
+      "conscious": true,
+      "goal": "Getting up",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "stealing"
+            ],
+            "hours_left": 98.82857,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    },
+    {
+      "at": "2026-12-30T10:30:11.942525+00:00",
+      "event_sequence": 5531,
+      "telemetry_sequence": 2478,
+      "who": "Zill",
+      "conscious": false,
+      "goal": "Aimless",
+      "law": {
+        "bounties": [
+          {
+            "faction": "Shek Kingdom",
+            "amount": 2500,
+            "crimes": [
+              "stealing"
+            ],
+            "hours_left": 98.35582,
+            "claimed_before": false
+          }
+        ],
+        "crime": null,
+        "jail": null,
+        "slavery": null,
+        "escaped_prisoner": false
+      }
+    }
+  ],
+  "theft": {
+    "container_opened": {
+      "event_sequence": 4771,
+      "action": {
+        "kind": "perform_object_order",
+        "target_id": "entity-02943e91c18d8f82-0000000000000002-00000000-000008d3-00002b67-00000fbd-422ae500",
+        "order": "loot_target"
+      },
+      "receipt": "Kenshi finished this order: context_task_started. Kenshi has taken the order up. What comes of it, such as a window opening, a wound closing or goods landing in a pack, follows while the game runs, so read whether it did.",
+      "telemetry_changes": [
+        "active screen: 'world' -> 'trade'",
+        "modal open: False -> True",
+        "open inventory windows: 0 -> 2",
+        "open inventories: 0 -> 2",
+        "open window controls changed",
+        "current goal: 'Aimless' -> 'Looting'",
+        "selected work state changed",
+        "visible entities appeared: Trade Goods",
+        "camera bearing to Trade Goods: 85.4 -> -5.8 degrees"
+      ]
+    },
+    "request": {
+      "schema_version": "1.6",
+      "command_id": "cmd-70d13c8552d940f9846dae54446e77b9",
+      "command": "transfer_item",
+      "control_mode": "native_assisted",
+      "identity_session_id": "session-02943e91c18d8f82-0000000000000002",
+      "based_on_revision": {
+        "telemetry_sequence": 2159,
+        "frame_sequence": null,
+        "capability_epoch": 1,
+        "observed_at_monotonic": 1390583.218
+      },
+      "selected_character_ids": [
+        "entity-02943e91c18d8f82-0000000000000002-00000001-00000000-00000000-00000001-d830c600"
+      ],
+      "target_id": "entity-02943e91c18d8f82-0000000000000002-00000000-000008d3-00002b67-00000fbd-422ae500",
+      "context_action": "",
+      "bearing_degrees": 0.0,
+      "distance_units": 0.0,
+      "minimum_output_quantity": 1,
+      "destination_id": "entity-02943e91c18d8f82-0000000000000002-00000001-00000000-00000000-00000001-d830c600",
+      "section_name": "backpack_content",
+      "save_name": "",
+      "game_start_id": "",
+      "slot_x": 4,
+      "slot_y": 0,
+      "dialogue_option_index": -1,
+      "dialogue_option_text": "",
+      "paused": false,
+      "speed_multiplier": 0.0,
+      "quantity": 1,
+      "item_name": "Cotton",
+      "unit_price": 0
+    },
+    "request_canonical_sha256": "881a7f5099f32f36050d0fc5c3aacba9a549d4d185f7743c7ec6372c6a51c3e5",
+    "acknowledgement": {
+      "status": "completed",
+      "reason": "item_transferred",
+      "based_on_telemetry_sequence": 2159,
+      "acknowledged_at_telemetry_sequence": 2160,
+      "terminal_at_telemetry_sequence": 2160
+    },
+    "before": {
+      "event_sequence": 4773,
+      "telemetry_sequence": 2139,
+      "cotton": {
+        "window": "SMALL BARREL",
+        "quantity": 1
+      }
+    },
+    "after": {
+      "event_sequence": 4821,
+      "telemetry_sequence": 2160,
+      "cotton": {
+        "window": "ZILL",
+        "quantity": 1,
+        "stolen": true,
+        "stolen_from": "Trade Goods",
+        "stolen_from_faction": "Shek Kingdom"
+      }
+    },
+    "outcome": {
+      "event_sequence": 4828,
+      "action": {
+        "kind": "transfer_item",
+        "source_owner_id": "entity-02943e91c18d8f82-0000000000000002-00000000-000008d3-00002b67-00000fbd-422ae500",
+        "destination_owner_id": "entity-02943e91c18d8f82-0000000000000002-00000001-00000000-00000000-00000001-d830c600",
+        "section_name": "backpack_content",
+        "slot_x": 4,
+        "slot_y": 0,
+        "item_name": "Cotton",
+        "quantity": 1,
+        "unit_price": 0
+      },
+      "receipt": "Published the atomic native request; the game-thread file watcher dispatches it without desktop input. Native acknowledgement 'completed' for cmd-70d13c8552d940f9846dae54446e77b9: item_transferred.",
+      "telemetry_changes": [
+        "open inventories: 2 -> 2",
+        "open window controls changed",
+        "inventory items: 13 -> 14",
+        "Zill committed stealing against Trade Goods",
+        "Zill's bounty with Shek Kingdom: 0 -> 2500 cats"
+      ]
+    }
+  },
+  "omission_policy": "One entry in standings for each change of a character's bounties, kind of crime, release from jail or consciousness; every other snapshot is left out. hours_left of a bounty and of a sentence are the mod's own arithmetic from Kenshi's stored start and length.",
+  "not_recorded": [
+    "The chance that Kenshi gave the theft before it was rolled.",
+    "Who saw the theft and who set the bounty."
+  ]
+}
