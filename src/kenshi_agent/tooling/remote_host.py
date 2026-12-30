@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ DEPLOYED_REF = "refs/kae/deployed"
 INCOMING_REF = "refs/kae/incoming"
 AGENT_COMMAND = re.compile(r"kenshi_agent(?:\.tooling\.live_dev|\.cli)?\"?\s+run\b")
 FAILED = 4
+OBJECTIVE_WAIT_SECONDS = 30.0
 
 _WINDOWS_QUERY = (
     "$ErrorActionPreference='Stop';"
@@ -171,6 +173,14 @@ class Host:
     def latest_run(self) -> str | None:
         logs = sorted(self.state.glob("*.log"), key=lambda path: path.stat().st_mtime)
         return logs[-1].stem if logs else None
+
+    def newest_run_folder(self) -> str | None:
+        """The run being written to, for one started without a name of its own."""
+
+        logs = sorted(
+            (self.repo / "runs").glob("*/events.jsonl"), key=lambda path: path.stat().st_mtime
+        )
+        return logs[-1].parent.name if logs else None
 
     # -- Game state ------------------------------------------------------
 
@@ -645,6 +655,52 @@ def outcome(host: Host, request: dict[str, Any]) -> int:
     return 0
 
 
+def objective(host: Host, request: dict[str, Any]) -> int:
+    """Give the agent that is running something else to do."""
+
+    text = " ".join(request["objective"].split())
+    if not text:
+        raise HostError("The objective is empty.")
+    if len(text) > 1000:
+        raise HostError(f"The objective is {len(text)} characters long; at most 1000 fit.")
+    wrappers = host.wrappers()
+    if not wrappers:
+        raise HostError("No agent is running. Start one with this as its --objective.")
+    run_id = next(iter(wrappers.values())) or host.newest_run_folder()
+    if run_id is None:
+        raise HostError("The agent has not begun yet. Try again once it is playing.")
+    folder = host.repo / "runs" / run_id
+    events = folder / "events.jsonl"
+    if not _run_has_started(events):
+        raise HostError(f"{run_id} is still starting. Try again once the agent is playing.")
+    request_id = uuid.uuid4().hex
+    heard = events.stat().st_size
+    temporary = folder / "objective.json.tmp"
+    temporary.write_text(
+        json.dumps({"request_id": request_id, "objective": text}), encoding="utf-8"
+    )
+    temporary.replace(folder / "objective.json")
+    deadline = time.monotonic() + request["wait"]
+    while time.monotonic() < deadline:
+        # Looked at before reading: a run may take it and end straight after.
+        over = not host.wrappers()
+        with events.open("rb") as handle:
+            handle.seek(heard)
+            if request_id.encode() in handle.read():
+                say(f"The agent has it, in {run_id}.")
+                return 0
+        if over:
+            raise HostError(
+                f"{run_id} ended before the agent took the new objective. "
+                "Start another with this as its --objective."
+            )
+        time.sleep(0.2)
+    raise HostError(
+        f"The new objective is waiting for {run_id}, but the agent has not taken it. "
+        "It may be running code from before this command existed."
+    )
+
+
 def pause(host: Host, request: dict[str, Any]) -> int:
     wrappers = host.wrappers()
     if wrappers:
@@ -691,6 +747,7 @@ VERBS = {
     "start": start,
     "follow": follow,
     "outcome": outcome,
+    "objective": objective,
     "pause": pause,
 }
 

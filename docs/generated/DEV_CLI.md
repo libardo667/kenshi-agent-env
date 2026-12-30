@@ -6,12 +6,12 @@ Regenerate with `python scripts/export_docs.py`.
 ## `./dev`
 
 ```text
-usage: ./dev [-h] {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export,remote} ...
+usage: ./dev [-h] {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export,objective,remote} ...
 
 Safe, state-aware Kenshi live development. Use 'run' for the normal launch-and-agent workflow.
 
 positional arguments:
-  {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export,remote}
+  {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export,objective,remote}
     verify-portable           Run the complete reproducible gate without touching Windows or Kenshi.
     doctor                    Check every launch prerequisite without sending input.
     launch                    Launch Kenshi without starting an agent.
@@ -27,7 +27,8 @@ positional arguments:
     generation-manifest       Write a deterministic, redacted generation provenance manifest.
     capability-manifest       Write the exact generated EvoGen capability manifest without launching Kenshi.
     trajectory-export         Export one exact KAE event log into an EvoGen trajectory bundle.
-    remote                    Deploy to, start, watch and pause Kenshi on another computer.
+    objective                 Give the agent that is running something else to do.
+    remote                    Deploy to, start, steer, watch and pause Kenshi on another computer.
 
 options:
   -h, --help                  show this help message and exit
@@ -314,6 +315,20 @@ options:
   --output OUTPUT             New output bundle directory; publication is atomic and never overwrites.
 ```
 
+## `./dev objective`
+
+```text
+usage: ./dev objective [-h] TEXT
+
+Replace the objective of the run in progress. The agent stops waiting, or stops watching the order it gave, and decides again. Orders already given in Kenshi stay, the game keeps playing, and the run keeps its remaining turns.
+
+positional arguments:
+  TEXT              What to do now, in quotes.
+
+options:
+  -h, --help        show this help message and exit
+```
+
 ## `./dev remote`
 
 ```text
@@ -327,6 +342,7 @@ positional arguments:
     deploy          Send one commit and rebuild the mod if its source changed.
     start           Start an agent run there. It continues without this connection.
     watch           Follow a run as it happens, reconnecting if the link drops.
+    objective       Give the agent that is running something else to do.
     pause           Stop the agent and confirm that Kenshi is paused.
 
 options:
@@ -386,6 +402,20 @@ usage: ./dev remote watch [-h] [run_id]
 
 positional arguments:
   run_id            Run to follow; the latest when omitted. (default: None)
+
+options:
+  -h, --help        show this help message and exit
+```
+
+## `./dev remote objective`
+
+```text
+usage: ./dev remote objective [-h] TEXT
+
+Replace the objective of the run in progress. The agent stops waiting, or stops watching the order it gave, and decides again. Orders already given in Kenshi stay, the game keeps playing, and the run keeps its remaining turns.
+
+positional arguments:
+  TEXT              What to do now, in quotes.
 
 options:
   -h, --help        show this help message and exit

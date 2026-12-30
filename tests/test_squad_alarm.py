@@ -228,5 +228,5 @@ def test_responding_to_a_threat_is_not_interrupted_by_that_threat(
         movement.ThreatResponseHandler(operation, operation, operation),  # type: ignore[arg-type]
         RespondToImmediateThreatAction(actor_id="Zill", strategy="engage"),
     )
-    assert options["heed_squad_alarm"] is False
+    assert options["heed_news"] is False
     assert squad.watch.news == "Ruka lost consciousness"

@@ -154,7 +154,7 @@ class RuntimeControlHandler:
 
 @dataclass(frozen=True, slots=True)
 class WaitHandler:
-    """Let time pass, but not while the squad is being beaten up."""
+    """Let time pass, but not past something the agent has to hear."""
 
     operation: Callable[..., Awaitable[Transition]]
 
@@ -167,7 +167,7 @@ class WaitHandler:
             RuntimeControlHandler(self.operation).execute(bound, context)
         )
         started = datetime.now(UTC)
-        alarm = asyncio.ensure_future(context.world.until_squad_news())
+        alarm = asyncio.ensure_future(context.world.until_news())
         try:
             await asyncio.wait({waiting, alarm}, return_when=asyncio.FIRST_COMPLETED)
             # A closed store ends the alarm with an error: nothing more can be
@@ -215,9 +215,6 @@ class WaitHandler:
                 terminated=False,
                 success=None,
                 events=latest.events,
-            ),
-            pause_before_replan=(
-                latest.telemetry is not None and latest.telemetry.game.paused is False
             ),
             handed_back=True,
         )

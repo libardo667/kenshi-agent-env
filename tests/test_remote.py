@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from kenshi_agent.objective_inbox import ObjectiveInbox
 from kenshi_agent.tooling import dev_cli, remote_host
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="./dev remote runs from Linux or WSL")
@@ -124,7 +125,15 @@ if command == "run":
         log.write('{"event_type":"run_started","event_sequence":2}\\n')
     for index in range(40):
         print(f"turn {index} of this run", flush=True)
+    taken = events / "objective.json"
     while not (fake / "finish").exists():
+        if taken.exists() and not (fake / "deaf").exists():
+            if (fake / "ends-first").exists():
+                break
+            sent = json.loads(taken.read_text())
+            with (events / "events.jsonl").open("a") as log:
+                log.write(json.dumps({"event_type": "objective_changed", **sent}) + "\\n")
+            taken = fake / "nothing-more"
         time.sleep(0.05)
     print("the last line", flush=True)
 """
@@ -456,6 +465,50 @@ def test_a_run_outlives_the_command_and_is_stopped_and_paused(laptop: Laptop) ->
     assert after["agent_running"] is False
     assert after["game"]["state"] == "paused"
     assert "first was stopped" in laptop.remote("watch").stdout
+
+
+def test_a_running_agent_can_be_given_a_new_objective(laptop: Laptop) -> None:
+    assert laptop.remote("deploy").returncode == 0
+    nobody = laptop.remote("objective", "Buy food")
+    assert nobody.returncode != 0
+    assert "No agent is running" in nobody.stderr
+
+    assert laptop.remote("start", "--run-id", "steered").returncode == 0
+    given = laptop.remote("objective", "Buy food,\n  then go to “the Hub”")
+    assert given.returncode == 0, given.stderr
+    assert "The agent has it, in steered." in given.stdout
+    # What this side writes is what the agent's own reader takes.
+    received = ObjectiveInbox(laptop.there / "runs/steered").take()
+    assert received is not None
+    assert received.objective == "Buy food, then go to “the Hub”"
+
+    for unusable, why in ((" ", "empty"), ("x" * 1001, "at most 1000")):
+        refused = laptop.remote("objective", unusable)
+        assert refused.returncode != 0
+        assert why in refused.stderr
+    assert ObjectiveInbox(laptop.there / "runs/steered").take() == received
+    assert laptop.remote("pause").returncode == 0
+
+
+def test_an_objective_the_agent_did_not_take_is_not_called_given(
+    laptop: Laptop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    laptop.remote("deploy")
+    assert laptop.remote("start", "--run-id", "ending").returncode == 0
+    laptop.flag("ends-first")
+    ended = laptop.remote("objective", "Buy food")
+    assert ended.returncode != 0
+    assert "ended before the agent took" in ended.stderr
+    (laptop.fake / "ends-first").unlink()
+
+    assert laptop.remote("start", "--run-id", "deaf").returncode == 0
+    laptop.flag("deaf")
+    monkeypatch.setenv("PATH", laptop.env["PATH"])
+    monkeypatch.setenv("FAKE", laptop.env["FAKE"])
+    host = remote_host.Host({"repo": str(laptop.there), "kenshi_dir": str(laptop.kenshi)})
+    with pytest.raises(remote_host.HostError, match="has not taken it"):
+        remote_host.objective(host, {"objective": "Buy food", "wait": 0.5})
+    assert laptop.remote("pause").returncode == 0
 
 
 def test_pause_does_not_claim_a_pause_it_cannot_see(laptop: Laptop) -> None:

@@ -160,6 +160,24 @@ def _add_run_options(parser: argparse.ArgumentParser) -> None:
     _add_display_option(parser)
 
 
+def _add_objective_command(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    *,
+    formatter_class: _FormatterFactory,
+) -> None:
+    objective = commands.add_parser(
+        "objective",
+        help="Give the agent that is running something else to do.",
+        description=(
+            "Replace the objective of the run in progress. The agent stops waiting, or "
+            "stops watching the order it gave, and decides again. Orders already given in "
+            "Kenshi stay, the game keeps playing, and the run keeps its remaining turns."
+        ),
+        formatter_class=formatter_class,
+    )
+    objective.add_argument("objective", metavar="TEXT", help="What to do now, in quotes.")
+
+
 def _add_remote_command(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
     *,
@@ -167,7 +185,7 @@ def _add_remote_command(
 ) -> None:
     remote = commands.add_parser(
         "remote",
-        help="Deploy to, start, watch and pause Kenshi on another computer.",
+        help="Deploy to, start, steer, watch and pause Kenshi on another computer.",
         description=(
             "Work here while Kenshi and its agent run on another computer over SSH. "
             "Set it up by copying config/remote.example.toml to remote.local.toml."
@@ -208,6 +226,7 @@ def _add_remote_command(
         formatter_class=formatter_class,
     )
     watch.add_argument("run_id", nargs="?", help="Run to follow; the latest when omitted.")
+    _add_objective_command(actions, formatter_class=formatter_class)
     pause = actions.add_parser(
         "pause",
         help="Stop the agent and confirm that Kenshi is paused.",
@@ -633,6 +652,7 @@ def build_parser(
         help="New output bundle directory; publication is atomic and never overwrites.",
     )
 
+    _add_objective_command(commands, formatter_class=formatter)
     _add_remote_command(commands, formatter_class=formatter)
 
     return parser

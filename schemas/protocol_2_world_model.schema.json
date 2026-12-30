@@ -517,6 +517,7 @@
         "detached_after_timeout",
         "detached_for_replan",
         "detached_on_squad_alarm",
+        "detached_on_new_objective",
         "detached_for_human_handoff",
         "detached_at_run_end",
         "detached_at_shutdown",

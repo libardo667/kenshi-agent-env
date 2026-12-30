@@ -74,6 +74,7 @@ from .final_safe_state import (
     FinalSafeStateStatus,
 )
 from .live_plan_policy import live_plan_rebase_errors, with_covering_risk_budget
+from .objective_inbox import NewObjective, ObjectiveInbox
 from .operation_definitions import operations_count_as_progress
 from .operation_execution import OperationExecutionFactory
 from .outcome_recorder import OutcomeRecorder
@@ -161,6 +162,7 @@ class _RunSession:
     state_store: WorldStateStore
     safety_supervisor: SafetySupervisor | None
     observation_pump: ObservationPump | None
+    objectives: asyncio.Task[None] | None
 
 
 def _character_work_at_exit(observation: Observation | None) -> dict[str, object]:
@@ -256,6 +258,7 @@ class RunCoordinator:
         logger: SessionLogger,
         control_mode: ControlMode,
         reporter: ConsoleDecisionReporter | None,
+        objective_inbox: ObjectiveInbox | None,
         planning_config: PlanningConfig,
         planning_clock: PlanningClock,
         observation_clock: PlanningClock,
@@ -281,6 +284,7 @@ class RunCoordinator:
         self.logger = logger
         self.control_mode = control_mode
         self.reporter = reporter
+        self.objective_inbox = objective_inbox
         self.planning_config = planning_config
         self.planning_clock = planning_clock
         self.observation_clock = observation_clock
@@ -376,11 +380,29 @@ class RunCoordinator:
             state_store=state_store,
             safety_supervisor=safety_supervisor,
             observation_pump=observation_pump,
+            objectives=(
+                asyncio.create_task(
+                    self.objective_inbox.follow(
+                        lambda new: self._take_objective(new, state_store)
+                    ),
+                    name="kenshi-agent-objective-inbox",
+                )
+                if self.objective_inbox is not None
+                else None
+            ),
         )
+
+    def _take_objective(self, new: NewObjective, state_store: WorldStateStore) -> None:
+        state_store.set_objective(new.objective, request_id=new.request_id)
+        if self.reporter is not None:
+            self.reporter.objective_changed(new.objective)
 
     async def _finish_run(self, session: _RunSession | None) -> None:
         """Close one run's session. Runs on every exit path, including failure."""
 
+        if session is not None and session.objectives is not None:
+            session.objectives.cancel()
+            await asyncio.gather(session.objectives, return_exceptions=True)
         if session is not None and session.safety_supervisor is not None:
             await self._finish_safety_supervisor(session.safety_supervisor)
         if session is not None and session.observation_pump is not None:
@@ -511,7 +533,9 @@ class RunCoordinator:
                 planner_observation = await self.advisor_service.maybe_auto_consult(
                     planner_observation
                 )
-                auto_brief_notice = self.advisor_service.peek_unseen_auto_brief_notice()
+                auto_brief_notice = self.advisor_service.peek_unseen_auto_brief_notice(
+                    planner_observation.objective
+                )
                 effective_feedback = (
                     f"{planner_feedback}\n{auto_brief_notice}"
                     if planner_feedback is not None and auto_brief_notice is not None
@@ -521,29 +545,28 @@ class RunCoordinator:
                     planner_observation = planner_observation.model_copy(
                         update={"planner_feedback": effective_feedback}
                     )
-                squad_news = state_store.squad.news
-                if squad_news is not None and squad_news not in (effective_feedback or ""):
-                    # Whoever is deciding has to know what the clock stopped for.
+                news = state_store.news
+                if news is not None and news not in (effective_feedback or ""):
                     planner_observation = planner_observation.model_copy(
                         update={
                             "planner_feedback": " ".join(
                                 part
                                 for part in (
-                                    f"Since you last decided, {squad_news}.",
+                                    f"Since you last decided, {news}.",
                                     effective_feedback,
                                 )
                                 if part
                             )
                         }
                     )
-                state_store.squad.told(planner_observation)
+                state_store.told(planner_observation)
                 news_paused_for = None
                 if self.reporter is not None:
                     self.reporter.planning_started(observation.step_index)
                 planner_source = "planner"
                 try:
                     authored_output, preemption = await self._race_with_safety_supervisor(
-                        self._unless_squad_news(
+                        self._unless_news(
                             self.planner_service.decide(planner_observation),
                             state_store,
                         ),
@@ -584,10 +607,14 @@ class RunCoordinator:
                         # again.
                         self._log_planner_cancelled(
                             observation,
-                            source="squad_alarm_cancelled",
+                            source="news_cancelled",
                             planner_latency_seconds=monotonic() - planning_started,
-                            cause="squad_alarm",
-                            reason=f"Asking again because {state_store.squad.news}.",
+                            cause=(
+                                "squad_alarm"
+                                if state_store.squad.news is not None
+                                else "new_objective"
+                            ),
+                            reason=f"Asking again because {state_store.news}.",
                             cancelled_at=state_store.latest or observation,
                         )
                         continue
@@ -1065,7 +1092,6 @@ class RunCoordinator:
                     # Nothing was wrong with the plan. Something happened that the
                     # agent should weigh, and carrying on is one of its choices.
                     planner_feedback = bounded_text(result.reason, 900)
-                    pending_reflex = result.reflex_decision
                     continue
 
                 consecutive_replans += 1
@@ -1119,17 +1145,17 @@ class RunCoordinator:
             )
 
     @staticmethod
-    async def _unless_squad_news(
+    async def _unless_news(
         work: Coroutine[Any, Any, _WorkResult],
         state_store: WorldStateStore,
     ) -> _WorkResult | None:
-        """Do the work, or give it up when the squad needs a new decision."""
+        """Do the work, or give it up when the agent has to decide afresh."""
 
         working = asyncio.ensure_future(work)
-        alarm = asyncio.ensure_future(state_store.until_squad_news())
+        alarm = asyncio.ensure_future(state_store.until_news())
         try:
             await asyncio.wait({working, alarm}, return_when=asyncio.FIRST_COMPLETED)
-            if not working.done() and alarm.exception() is None:
+            if alarm.done() and alarm.exception() is None:
                 return None
             return await working
         finally:
@@ -2022,7 +2048,7 @@ class RunCoordinator:
             plan,
             observation,
             remaining_run_actions=1,
-            heed_squad_alarm=False,
+            heed_news=False,
         )
         latest = result.observation
         latest = self._apply_decision_sidecars(

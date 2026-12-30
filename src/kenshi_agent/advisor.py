@@ -317,8 +317,15 @@ class AdvisorSession:
         self.calls_used = 0
         self.last_call_step: int | None = None
         self.last_state_fingerprint: str | None = None
+        self.last_objective: str | None = None
         self.latest_brief: AdvisorBrief | None = None
+        self._brief_objective: str | None = None
         self.request_pending = False
+
+    def brief_for(self, objective: str | None) -> AdvisorBrief | None:
+        """The latest advice, unless it was about an objective since replaced."""
+
+        return self.latest_brief if self._brief_objective == objective else None
 
     def availability(self, observation: Observation) -> AdvisorAvailability:
         fingerprint = advisor_state_fingerprint(observation)
@@ -326,6 +333,7 @@ class AdvisorSession:
         cooldown = self._cooldown_remaining(observation.step_index)
         if self.request_pending:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason=(
@@ -336,6 +344,7 @@ class AdvisorSession:
             )
         if remaining == 0:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason="The per-run advisor call budget is exhausted.",
@@ -343,6 +352,7 @@ class AdvisorSession:
             )
         if cooldown > 0:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason=f"Advisor cooldown has {cooldown} strategic turn(s) remaining.",
@@ -350,6 +360,7 @@ class AdvisorSession:
             )
         if fingerprint == self.last_state_fingerprint:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason="Meaningful state has not changed since the last advisor call.",
@@ -368,6 +379,9 @@ class AdvisorSession:
         if repeated is not None:
             reason = f"Suggested: recent actions repeat the same strategy ({repeated})."
             suggested = True
+        elif self.last_call_step is not None and observation.objective != self.last_objective:
+            reason = "Suggested: the objective is new since the last advisor call."
+            suggested = True
         elif cadence_due:
             reason = "Suggested: the periodic strategic review interval is due."
             suggested = True
@@ -375,6 +389,7 @@ class AdvisorSession:
             reason = "Available on request; no periodic or repetition signal is due."
             suggested = False
         return self._availability(
+            observation,
             may_request=True,
             suggested=suggested,
             reason=reason,
@@ -408,6 +423,7 @@ class AdvisorSession:
         self.calls_used += 1
         self.last_call_step = observation.step_index
         self.last_state_fingerprint = fingerprint
+        self.last_objective = observation.objective
         self.request_pending = True
         try:
             try:
@@ -446,6 +462,7 @@ class AdvisorSession:
                 )
 
             self.latest_brief = brief
+            self._brief_objective = observation.objective
             return AdvisorConsultEvidence(
                 status=AdvisorConsultStatus.ANSWERED,
                 reason="The read-only advisor returned a source-attributed strategic brief.",
@@ -465,6 +482,7 @@ class AdvisorSession:
 
     def _availability(
         self,
+        observation: Observation,
         *,
         may_request: bool,
         suggested: bool,
@@ -481,7 +499,7 @@ class AdvisorSession:
             max_calls=self.config.max_calls_per_run,
             cooldown_steps_remaining=cooldown,
             corpus_version=self.corpus.corpus_version,
-            latest_brief=self.latest_brief,
+            latest_brief=self.brief_for(observation.objective),
         )
 
 

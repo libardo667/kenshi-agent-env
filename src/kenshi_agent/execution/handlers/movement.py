@@ -285,7 +285,7 @@ class ThreatResponseHandler:
                 context,
                 allow_concurrent=False,
                 # It is the answer to a fight, and it watches the squad itself.
-                heed_squad_alarm=False,
+                heed_news=False,
                 finalize=option.finish,
             )
         finally:
@@ -305,7 +305,7 @@ async def run_prepared_option(
     context: OperationContext,
     *,
     allow_concurrent: bool = True,
-    heed_squad_alarm: bool = True,
+    heed_news: bool = True,
     finalize: MonitorFinalizer | None = None,
 ) -> OperationResult:
     try:
@@ -333,7 +333,7 @@ async def run_prepared_option(
         command=context.command,
         token=context.token,
         allow_concurrent_planning=allow_concurrent,
-        heed_squad_alarm=heed_squad_alarm,
+        heed_news=heed_news,
         finalize=finalize,
         observation=observation,
     )
@@ -343,6 +343,11 @@ async def run_prepared_option(
 def monitored_operation_result(monitored: MonitoredOperationResult) -> OperationResult:
     succeeded = monitored.terminal.status is OptionStatus.SUCCEEDED
     interrupted = monitored.interrupted and monitored.staged_patch is not None
+    # Whether to stop the clock over the news is for whoever asks the agent.
+    handed_back = monitored.lifecycle is not None and monitored.lifecycle.monitor in {
+        MonitorDisposition.DETACHED_ON_SQUAD_ALARM,
+        MonitorDisposition.DETACHED_ON_NEW_OBJECTIVE,
+    }
     return _transition_result(
         monitored.transition,
         status=(
@@ -356,13 +361,11 @@ def monitored_operation_result(monitored: MonitoredOperationResult) -> Operation
         staged_patch=monitored.staged_patch,
         pause_before_replan=(
             not succeeded
+            and not handed_back
             and monitored.transition.observation.telemetry is not None
             and monitored.transition.observation.telemetry.game.paused is False
         ),
-        handed_back=(
-            monitored.lifecycle is not None
-            and monitored.lifecycle.monitor is MonitorDisposition.DETACHED_ON_SQUAD_ALARM
-        ),
+        handed_back=handed_back,
     )
 
 

@@ -535,6 +535,27 @@ def test_session_answers_with_validated_source_attribution_and_suppresses_repeat
     asyncio.run(scenario())
 
 
+def test_advice_about_a_replaced_objective_is_put_away_and_new_advice_suggested() -> None:
+    async def scenario() -> None:
+        corpus = GuideCorpus.load(ROOT / "knowledge" / "kenshi_strategy_v1.yaml")
+        session = AdvisorSession(advisor_config(cooldown_steps=0), corpus, FakeStrategyAdvisor())
+        mining = observation().model_copy(update={"objective": "Mine copper"})
+        action = ConsultAdvisorAction(focus=AdvisorFocus.NEXT_GOAL, question="What next?")
+        await session.consult(action, mining)
+        assert session.availability(mining).latest_brief is not None
+        assert session.availability(mining).suggested is False
+
+        shopping = mining.model_copy(update={"objective": "Buy food"})
+        available = session.availability(shopping)
+        assert available.latest_brief is None
+        assert available.suggested is True
+        await session.consult(action, shopping)
+        assert session.availability(shopping).latest_brief is not None
+        assert session.availability(shopping).suggested is False
+
+    asyncio.run(scenario())
+
+
 def test_unknown_advisor_source_fails_closed() -> None:
     async def scenario() -> None:
         corpus = GuideCorpus.load(ROOT / "knowledge" / "kenshi_strategy_v1.yaml")
@@ -1066,10 +1087,10 @@ def test_advisor_service_auto_consults_when_suggested_and_emits_one_shot_nudge(
             assert task is not None
             await task
 
-            notice = runtime.advisor_service.consume_unseen_auto_brief_notice()
+            notice = runtime.advisor_service.consume_unseen_auto_brief_notice(None)
             assert notice is not None
             assert "Acquire edible food." in notice
-            assert runtime.advisor_service.consume_unseen_auto_brief_notice() is None
+            assert runtime.advisor_service.consume_unseen_auto_brief_notice(None) is None
             assert fake_client.calls == 1
         finally:
             logger.close()

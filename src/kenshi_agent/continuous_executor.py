@@ -113,12 +113,12 @@ class ContinuousPlanExecutor:
         observation: Observation,
         *,
         remaining_run_actions: int,
-        heed_squad_alarm: bool = True,
+        heed_news: bool = True,
     ) -> PlanExecutionResult:
         """Run a plan, or as much of it as still answers what the agent knew.
 
-        The runtime's own single steps do not heed the squad alarm: one of them
-        is the pause that the alarm calls for.
+        The runtime's own single steps do not heed news: one of them is the
+        pause that bad news calls for.
         """
 
         self.state_store.activate_plan(
@@ -132,7 +132,7 @@ class ContinuousPlanExecutor:
                 plan,
                 observation,
                 remaining_run_actions=remaining_run_actions,
-                heed_squad_alarm=heed_squad_alarm,
+                heed_news=heed_news,
             )
             return result
         finally:
@@ -146,7 +146,7 @@ class ContinuousPlanExecutor:
         observation: Observation,
         *,
         remaining_run_actions: int,
-        heed_squad_alarm: bool,
+        heed_news: bool,
     ) -> PlanExecutionResult:
         plan_started_at = self.clock.monotonic()
         plan_started_observation = observation
@@ -225,7 +225,7 @@ class ContinuousPlanExecutor:
                     completed_step_ids=self._completed_step_ids,
                 )
 
-            alarm = self.state_store.squad.news if heed_squad_alarm else None
+            alarm = self.state_store.news if heed_news else None
             if alarm is not None:
                 # The steps were chosen before this happened. Whether they are
                 # still what anybody wants is for the agent to say.
@@ -488,8 +488,10 @@ class ContinuousPlanExecutor:
                         step_result.reason,
                         emit_step_cancelled=False,
                     )
+                    if step_result.handed_back:
+                        return replace(aborted, handed_back=True)
                     return self._require_pause_before_replan(
-                        replace(aborted, handed_back=step_result.handed_back),
+                        aborted,
                         observation,
                         step_result.reason,
                     )

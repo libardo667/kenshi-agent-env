@@ -120,7 +120,7 @@ class OperationMonitor:
         command: CommandDispatchContext,
         token: ExecutionToken | None,
         allow_concurrent_planning: bool,
-        heed_squad_alarm: bool = True,
+        heed_news: bool = True,
         finalize: MonitorFinalizer | None = None,
         observation: Observation | None = None,
     ) -> MonitoredOperationResult:
@@ -154,6 +154,7 @@ class OperationMonitor:
         timed_out = False
         interrupted = False
         alarm: str | None = None
+        squad_alarm = False
 
         try:
             while option.poll().status is OptionStatus.RUNNING:
@@ -209,10 +210,11 @@ class OperationMonitor:
                 elif option_task in done:
                     option.poll()
 
-                if heed_squad_alarm:
+                if heed_news:
                     # Kept once seen: the order may still be on its way to
                     # Kenshi, and its receipt has to arrive before leaving it.
-                    alarm = self.state_store.squad.news or alarm
+                    alarm = self.state_store.news or alarm
+                    squad_alarm = squad_alarm or self.state_store.squad.news is not None
                 if (
                     alarm is not None
                     and option.transition is not None
@@ -341,7 +343,11 @@ class OperationMonitor:
             elif interrupted:
                 monitor_disposition = MonitorDisposition.DETACHED_FOR_REPLAN
             elif alarm is not None and terminal.status is OptionStatus.CANCELLED:
-                monitor_disposition = MonitorDisposition.DETACHED_ON_SQUAD_ALARM
+                monitor_disposition = (
+                    MonitorDisposition.DETACHED_ON_SQUAD_ALARM
+                    if squad_alarm
+                    else MonitorDisposition.DETACHED_ON_NEW_OBJECTIVE
+                )
             elif latest is not None and latest.telemetry_stale:
                 monitor_disposition = MonitorDisposition.DETACHED_ON_TELEMETRY_LOSS
             else:

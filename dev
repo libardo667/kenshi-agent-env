@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import signal
@@ -274,6 +275,18 @@ def main(argv: list[str] | None = None) -> int:
         from kenshi_agent.tooling.remote import run as run_remote
 
         return run_remote(args, raw_argv, REPO_DIR)
+    if args.command == "objective":
+        from kenshi_agent.tooling.remote_host import OBJECTIVE_WAIT_SECONDS
+        from kenshi_agent.tooling.remote_host import main as run_here
+
+        request = {
+            "verb": "objective",
+            "repo": str(REPO_DIR),
+            "kenshi_dir": "",
+            "objective": args.objective,
+            "wait": OBJECTIVE_WAIT_SECONDS,
+        }
+        return run_here([json.dumps(request)])
     if args.command == "verify-portable":
         from kenshi_agent.tooling.portable_gate import run_portable_gate
 

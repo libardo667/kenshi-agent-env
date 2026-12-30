@@ -322,6 +322,8 @@ class WorldStateStore:
         self.metrics = WorldStateMetrics()
         self._latest: Observation | None = None
         self.squad = SquadWatch()
+        self._objective: str | None = None
+        self._objective_told: str | None = None
         self._history: deque[Observation] = deque(maxlen=history_limit)
         self._deltas: deque[StateDelta] = deque(maxlen=delta_limit)
         self._journal: deque[WorldEvent] = deque(maxlen=event_limit)
@@ -389,6 +391,42 @@ class WorldStateStore:
             if (command := self._copy_command(item)) is not None
         ]
 
+    @property
+    def news(self) -> str | None:
+        """What the agent has to hear before it goes on, as one clause."""
+
+        parts = [self.squad.news]
+        if self._objective != self._objective_told:
+            parts.append("you were given a new objective")
+        return " and ".join(part for part in parts if part) or None
+
+    def told(self, observation: Observation) -> None:
+        """The agent is deciding from this observation, so it knows that much."""
+
+        self.squad.told(observation)
+        self._objective_told = observation.objective
+
+    def set_objective(self, objective: str, *, request_id: str) -> None:
+        """Replace what the run is for.
+
+        This store owns the objective from the first snapshot on. Whatever an
+        environment or an older decorated observation carries cannot undo it.
+        """
+
+        previous, self._objective = self._objective, objective
+        if self._latest is not None:
+            self._latest = self._latest.model_copy(update={"objective": objective})
+            self._latest_semantic_payload = self._semantic_payload(self._latest)
+        self.record_event(
+            "objective_changed",
+            revision=self._latest.world_revision if self._latest is not None else None,
+            payload={
+                "request_id": request_id,
+                "objective": objective,
+                "previous_objective": previous,
+            },
+        )
+
     def decorate_latest(self, observation: Observation) -> Observation:
         """Refresh planner context without claiming a new world revision."""
 
@@ -404,7 +442,8 @@ class WorldStateStore:
             update={
                 field_name: getattr(observation, field_name)
                 for field_name in sorted(PLANNER_CONTEXT_FIELDS)
-            },
+            }
+            | {"objective": self._objective},
             deep=True,
         )
         self._latest = decorated
@@ -431,9 +470,12 @@ class WorldStateStore:
                 update={
                     field_name: getattr(previous, field_name)
                     for field_name in sorted(PUBLICATION_SURVIVING_FIELDS)
-                },
+                }
+                | {"objective": self._objective},
                 deep=True,
             )
+        else:
+            self._objective = self._objective_told = canonical.objective
 
         emitted: list[WorldEvent] = []
         if capability_change is not None:
@@ -543,12 +585,12 @@ class WorldStateStore:
         self._subscribers[subscription_id] = queue
         return WorldStateSubscription(self, subscription_id, queue)
 
-    async def until_squad_news(self) -> str:
-        """Wait until something has happened to the squad that the agent was not told."""
+    async def until_news(self) -> str:
+        """Wait until there is something the agent has to hear before it goes on."""
 
         subscription = self.subscribe()
         try:
-            while (news := self.squad.news) is None:
+            while (news := self.news) is None:
                 await subscription.get()
             return news
         finally:

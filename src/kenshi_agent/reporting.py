@@ -333,6 +333,10 @@ class ConsoleDecisionReporter:
         )
         self._say(describe_receipt(receipt), key="result")
 
+    def objective_changed(self, objective: str) -> None:
+        self._write(f"\n*** NEW OBJECTIVE ***\n{objective}\n\n")
+        self._say("I have a new objective.", key="state")
+
     def error(self, *, step_index: int, label: str, message: str) -> None:
         self._write(f"[{self._clock()}] step {step_index:02d}  {label} | {message}\n\n")
         self._say("That didn't work. I'm reconsidering.", key="result")

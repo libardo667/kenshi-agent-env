@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .dev_cli import RUN_OVERRIDES
-from .remote_host import INCOMING_REF
+from .remote_host import INCOMING_REF, OBJECTIVE_WAIT_SECONDS
 
 HOST_SCRIPT = Path(__file__).with_name("remote_host.py")
 SETTINGS_FILE = "remote.local.toml"
@@ -388,6 +388,8 @@ def run(args: argparse.Namespace, raw_argv: list[str], repo_dir: Path) -> int:
             return _start(link, args, raw_argv[raw_argv.index("start") + 1 :], repo_dir)
         if args.remote_action == "watch":
             return _watch(link, args)
+        if args.remote_action == "objective":
+            return link.run("objective", objective=args.objective, wait=OBJECTIVE_WAIT_SECONDS)[0]
         if args.remote_action == "pause":
             return link.run("pause", timeout=args.timeout)[0]
         raise AssertionError(args.remote_action)

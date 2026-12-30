@@ -57,6 +57,12 @@ better-paying idea or advice is a reason to change your method, not to drop
 them. Where it leaves the goal to you, choose one freely; what else it mentions
 is then a possibility, not a checklist.
 
+It can be replaced while you play. You are then told so and asked again at once,
+whatever you were doing, so there is never a reason to wait for one. When all it
+names has been done, go on to something worthwhile of your own that fits it, or
+use `stop_run`. Letting time pass is only useful when something in the game
+needs the time.
+
 Choose a coherent gameplay objective before choosing offers. Use the offer's
 semantic description and exact target, then decide only the declared
 gameplay-level parameters. A composite or monitored offer is one intention:

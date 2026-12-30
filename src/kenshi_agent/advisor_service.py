@@ -78,14 +78,14 @@ class AdvisorService:
         self._result_ready = False
         self._unseen_auto_brief_id = None
 
-    def peek_unseen_auto_brief_notice(self) -> str | None:
+    def peek_unseen_auto_brief_notice(self, objective: str | None) -> str | None:
         """Format a one-shot planner nudge when an automatic advisor brief lands."""
 
         self.reap_finished()
         brief_id = self._unseen_auto_brief_id
         if brief_id is None:
             return None
-        brief = self._advisor.latest_brief if self._advisor is not None else None
+        brief = self._advisor.brief_for(objective) if self._advisor is not None else None
         if brief is None or brief.brief_id != brief_id:
             self._unseen_auto_brief_id = None
             return None
@@ -103,10 +103,10 @@ class AdvisorService:
 
         self._unseen_auto_brief_id = None
 
-    def consume_unseen_auto_brief_notice(self) -> str | None:
+    def consume_unseen_auto_brief_notice(self, objective: str | None) -> str | None:
         """Return and clear any pending auto-brief planner nudge."""
 
-        notice = self.peek_unseen_auto_brief_notice()
+        notice = self.peek_unseen_auto_brief_notice(objective)
         if notice is not None:
             self.acknowledge_auto_brief_seen()
         return notice
