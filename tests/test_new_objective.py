@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,7 @@ from test_continuous_runtime import (
 from kenshi_agent.core.lifecycle import MonitorDisposition
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import Action, ControlMode
-from kenshi_agent.objective_inbox import OBJECTIVE_FILE, ObjectiveInbox
+from kenshi_agent.objective_inbox import OBJECTIVE_FILE, NewObjective, ObjectiveInbox
 from kenshi_agent.planners.base import Planner, PlannerOutput
 from kenshi_agent.world_state import WorldStateStore
 
@@ -48,6 +49,21 @@ class Errand(SquadUnderWayEnvironment):
         return super().observation().model_copy(update={"objective": FIRST})
 
 
+class WatchedInbox(ObjectiveInbox):
+    """The file is read on another thread, which takes as long as it takes."""
+
+    def __init__(self, run_dir: Path) -> None:
+        super().__init__(run_dir, poll_seconds=0.0)
+        self.delivered = asyncio.Event()
+
+    async def follow(self, deliver: Callable[[NewObjective], None]) -> None:
+        def and_say_so(new: NewObjective) -> None:
+            deliver(new)
+            self.delivered.set()
+
+        await super().follow(and_say_so)
+
+
 def run_errand(
     tmp_path: Path, planner_for: Any, *, max_steps: int = 4, attacked: bool = False
 ) -> tuple[Errand, Any]:
@@ -68,7 +84,8 @@ def run_errand(
             max_native_assisted_actions_per_plan=1,
             require_paused_between_actions=False,
         )
-        runtime.coordinator.objective_inbox = ObjectiveInbox(tmp_path, poll_seconds=0.0)
+        inbox = WatchedInbox(tmp_path)
+        runtime.coordinator.objective_inbox = inbox
         waiting_for = (
             planner.thinking if isinstance(planner, ThinkingPlanner) else environment.under_way
         )
@@ -82,10 +99,10 @@ def run_errand(
                 elif waiting_for.is_set() and not sent:
                     send(tmp_path, SECOND)
                     sent = True
+                    # Nothing happens in the world until it has arrived.
+                    await asyncio.wait_for(inbox.delivered.wait(), timeout=30.0)
                 pump_clock.advance(0.1)
-                # The inbox is read on another thread.
-                early = environment.observations_under_way < 30
-                await asyncio.sleep(0.001 if sent and early else 0)
+                await asyncio.sleep(0)
                 if run.done():
                     break
             await asyncio.wait_for(run, timeout=2.0)
