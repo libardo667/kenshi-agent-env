@@ -400,6 +400,8 @@ class Win32InputController(InputController):
         self.user32.AttachThreadInput.restype = wintypes.BOOL
         self.user32.SetForegroundWindow.argtypes = [wintypes.HWND]
         self.user32.SetForegroundWindow.restype = wintypes.BOOL
+        self.user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        self.user32.FindWindowW.restype = wintypes.HWND
         self.user32.BringWindowToTop.argtypes = [wintypes.HWND]
         self.user32.BringWindowToTop.restype = wintypes.BOOL
         self.user32.PostMessageW.argtypes = [
@@ -566,6 +568,19 @@ class Win32InputController(InputController):
 
     def focus_window(self) -> None:
         self._focus()
+
+    async def _wake_keyboard(self) -> None:
+        """Take focus from Kenshi for a moment, so that it listens to keys again.
+
+        Measured on 30 December 2026: a window that had been left alone for hours
+        was in front and had focus, yet Kenshi ignored every key until it lost
+        focus and got it back. Windows shows no sign of that beforehand. When
+        Kenshi was listening already, no key was lost by doing this.
+        """
+
+        taskbar = self.user32.FindWindowW("Shell_TrayWnd", None)
+        if taskbar and self._focus_handle(taskbar, restore_window=False, strict=False):
+            await asyncio.sleep(0.05)
 
     def _cursor_position(self) -> tuple[int, int]:
         point = wintypes.POINT()
@@ -963,6 +978,8 @@ class Win32InputController(InputController):
         previous_override = self._safety_override_active
         self._safety_override_active = True
         try:
+            if self.focus_before_input and isinstance(action, (KeyAction, HotkeyAction)):
+                await self._wake_keyboard()
             return await self._execute(action, safety_override=True)
         finally:
             self._safety_override_active = previous_override
