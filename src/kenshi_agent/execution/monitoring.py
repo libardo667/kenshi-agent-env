@@ -17,10 +17,14 @@ from ..core.planning import (
     PlanEnvelope,
     PlanStep,
 )
-from ..core.transport import CommandDispatchContext
+from ..core.transport import (
+    ActionReceipt,
+    CommandDispatchContext,
+    Transition,
+)
 from ..future_planning import FuturePlanningPolicy, FuturePlanningSession
 from ..input_boundary import ExecutionToken
-from ..options import OptionStatus
+from ..options import OptionLifecycleError, OptionStatus
 from ..planning import PlanningClock
 from ..world_state import WorldStateStore
 from .monitor_types import (
@@ -116,6 +120,7 @@ class OperationMonitor:
         command: CommandDispatchContext,
         token: ExecutionToken | None,
         allow_concurrent_planning: bool,
+        heed_squad_alarm: bool = True,
         finalize: MonitorFinalizer | None = None,
         observation: Observation | None = None,
     ) -> MonitoredOperationResult:
@@ -148,6 +153,8 @@ class OperationMonitor:
         staged_patch: StagedPatch | None = None
         timed_out = False
         interrupted = False
+        alarm: str | None = None
+        squad_alarm = False
 
         try:
             while option.poll().status is OptionStatus.RUNNING:
@@ -203,6 +210,27 @@ class OperationMonitor:
                 elif option_task in done:
                     option.poll()
 
+                # Kept once seen: the order may still be on its way to Kenshi,
+                # and its receipt has to arrive before leaving it.
+                if heed_squad_alarm:
+                    alarm = self.state_store.news or alarm
+                    squad_alarm = squad_alarm or self.state_store.squad.news is not None
+                else:
+                    alarm = self.state_store.objective_news or alarm
+                if (
+                    alarm is not None
+                    and option.transition is not None
+                    and option.poll().status is OptionStatus.RUNNING
+                ):
+                    await option.cancel(
+                        f"Stopped watching because {alarm}. The order was not taken "
+                        "back, so whoever can will carry on with it unless you give "
+                        "another. Anything that was to follow once they got there, "
+                        "such as going in through a town's gates, needs ordering "
+                        "again."
+                    )
+                    break
+
                 if (
                     staged_patch is not None
                     and staged_patch.interrupts_active_step
@@ -233,6 +261,17 @@ class OperationMonitor:
                 await option.cancel(
                     "The monitored option exceeded its step timeout before terminal success."
                 )
+            if not option_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(option_task), timeout=1.0)
+                except TimeoutError:
+                    option_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await option_task
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    pass
             if finalize is not None:
                 await finalize()
 
@@ -263,11 +302,39 @@ class OperationMonitor:
                         "option_status": terminal.status.value,
                     },
                 )
-            transition = (
-                option.transition.model_copy(deep=True)
-                if option.transition is not None
-                else option.result()
-            )
+            if option.transition is not None:
+                transition = option.transition.model_copy(deep=True)
+            else:
+                try:
+                    transition = option.result()
+                except OptionLifecycleError:
+                    if terminal.status is OptionStatus.SUCCEEDED:
+                        raise
+                    transition = Transition(
+                        receipt=ActionReceipt(
+                            action=scope.step.action,
+                            control_mode=latest.control_mode,
+                            command_id=command.command_id,
+                            started_after_revision=command.based_on_revision,
+                            completed_at_revision=latest.world_revision,
+                            accepted=False,
+                            executed=False,
+                            dry_run=False,
+                            message=reason,
+                        ),
+                        observation=latest,
+                    )
+            if latest is not None:
+                effective_latest = (
+                    transition.observation
+                    if transition.observation.world_revision.is_later_than(
+                        latest.world_revision
+                    )
+                    else latest
+                )
+                transition = transition.model_copy(
+                    update={"observation": effective_latest}
+                )
             # Two answers, from two different pieces of evidence. The monitor's
             # is known exactly; the order's is read from the last observation
             # and carries the sequence it was read at.
@@ -277,6 +344,12 @@ class OperationMonitor:
                 monitor_disposition = MonitorDisposition.DETACHED_AFTER_TIMEOUT
             elif interrupted:
                 monitor_disposition = MonitorDisposition.DETACHED_FOR_REPLAN
+            elif alarm is not None and terminal.status is OptionStatus.CANCELLED:
+                monitor_disposition = (
+                    MonitorDisposition.DETACHED_ON_SQUAD_ALARM
+                    if squad_alarm
+                    else MonitorDisposition.DETACHED_ON_NEW_OBJECTIVE
+                )
             elif latest is not None and latest.telemetry_stale:
                 monitor_disposition = MonitorDisposition.DETACHED_ON_TELEMETRY_LOSS
             else:

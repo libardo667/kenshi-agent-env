@@ -60,6 +60,29 @@ def work(**overrides: object) -> CharacterWorkState:
     return CharacterWorkState(**values)
 
 
+@pytest.mark.parametrize(
+    ("name", "value"), [("GET_UP_STAND_UP", 65), ("GET_UP_STAY_DOWN_THOUGH", 52)]
+)
+def test_getting_up_is_a_queued_order_that_kenshi_does_not_count(
+    name: str, value: int
+) -> None:
+    """Kenshi's `hasPlayerOrders` is false when this is all that is queued.
+
+    Refusing that pair made the whole snapshot unreadable the moment somebody
+    was knocked over, which ended the run and left the world running.
+    """
+
+    getting_up = task(name, value, subject_id="entity-somebody", position=0)
+    state = work(
+        has_player_orders=False,
+        ordinary_orders=complete(getting_up),
+        current_activity=getting_up,
+    )
+
+    assert state.has_player_orders is False
+    assert state.has_retained_work
+
+
 def test_retained_order_activity_and_empty_jobs_are_independent() -> None:
     """The exact done-condition shape is representable without a fake Job."""
 

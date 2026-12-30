@@ -6,8 +6,16 @@ namespace KenshiAgentTelemetry
 {
     struct NativeMovementPosition
     {
+        NativeMovementPosition()
+            : x(0.0f), z(0.0f), walking(true), sameSideOfWall(true) {}
+
         float x;
         float z;
+        // Whether Kenshi still has them walking. Unknown counts as walking.
+        bool walking;
+        // Whether they are in the same building as the person they were sent
+        // to, or both are outdoors.
+        bool sameSideOfWall;
     };
 
     struct NativeTrailingCameraPose
@@ -33,10 +41,15 @@ namespace KenshiAgentTelemetry
         NativeTrailingCameraPose& pose);
 
     const float WALK_DESTINATION_TOLERANCE = 12.0f;
+    // A person cannot always be stood next to. Kenshi walks somebody up to the
+    // near side of a shop counter and ends the order there: 19 units from the
+    // Hub's barman, measured on 2026-12-29.
+    const float WALK_TO_PERSON_REACH = 24.0f;
     const float NATIVE_MOVEMENT_PROGRESS_DISTANCE = 1.0f;
     const float NATIVE_EXIT_DESTINATION_TOLERANCE = 3.0f;
     const unsigned long NATIVE_MOVEMENT_STALL_LIMIT_MS = 10000UL;
     const unsigned long NATIVE_OUTDOOR_CONFIRMATION_MS = 500UL;
+    const unsigned long NATIVE_GROUP_SETTLE_MS = 2000UL;
 
     struct NativeMovementStallWindow
     {
@@ -44,6 +57,9 @@ namespace KenshiAgentTelemetry
         unsigned long lastProgressAtMs;
         float lastProgressX;
         float lastProgressZ;
+        // Since when a group has stood still around its destination.
+        bool gathered;
+        unsigned long gatheredAtMs;
     };
 
     struct NativeOutdoorConfirmationWindow
@@ -108,9 +124,9 @@ namespace KenshiAgentTelemetry
         float currentZ);
 
     // A group walk owns every selected member. It reaches one shared
-    // destination only when every member is inside the ordinary walk radius;
-    // the farthest member also owns stall progress so the leader cannot mask
-    // a stuck party. Unlike single-character directional completion, a member
+    // destination when every member is inside the ordinary walk radius; the
+    // farthest member also owns stall progress so the leader cannot mask a
+    // stuck party. Unlike single-character directional completion, a member
     // far beyond the destination plane is not an arrival.
     bool HasGroupReachedDestination(
         const std::vector<NativeMovementPosition>& positions,
@@ -118,6 +134,55 @@ namespace KenshiAgentTelemetry
         float destinationZ,
         float& farthestX,
         float& farthestZ);
+
+    // People sent to one point stand beside each other, not on it. Measured in
+    // The Hub on 2026-12-29: three of them stopped 2, 7 and 14 units from where
+    // they were sent, and the last was called stalled. So a group has also
+    // arrived once somebody is there and everybody has stood still, within the
+    // space the group needs, for a moment. Standing still alone is not enough:
+    // so do people who have not set off yet, or are held up for a step.
+    //
+    // `reach` is how near the first of them has to get. More than the ordinary
+    // walk radius is room for a counter, never for a wall.
+    bool ObserveNativeGroupArrival(
+        NativeMovementStallWindow& window,
+        const std::vector<NativeMovementPosition>& positions,
+        float destinationX,
+        float destinationZ,
+        float reach,
+        unsigned long nowMs,
+        float& farthestX,
+        float& farthestZ);
+
+    // Gives a party an order about somebody, and has whoever is not in that
+    // person's building yet walk in through its door first. Both steps go into
+    // Kenshi's own queue of orders for that one person, so nobody already
+    // inside is called back, and nobody waits for anybody else.
+    template <class PartyT>
+    void OrderPartyThroughDoor(PartyT& party)
+    {
+        party.OrderEveryone();
+        for (unsigned int index = 0; index < party.Size(); ++index)
+        {
+            if (!party.IsInside(index) && party.TookOrder(index))
+                party.WalkInThenOrder(index);
+        }
+    }
+
+    enum NativePlaceVisit
+    {
+        PLACE_VISIT_CONTINUE,
+        PLACE_VISIT_ENTERED,
+        PLACE_VISIT_AT_DOOR
+    };
+
+    // Going to a building ends once everybody is inside. Only when nobody can
+    // walk in does it end outside, with everybody gathered at the door.
+    // `sameSideOfWall` says who is inside.
+    NativePlaceVisit EvaluateNativePlaceVisit(
+        bool openToWalkIn,
+        const std::vector<NativeMovementPosition>& positions,
+        bool gatheredAtDestination);
 
     enum NativeMapTravelDecision
     {

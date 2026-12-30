@@ -34,13 +34,15 @@
         NATIVE_TARGET_NONE,
         NATIVE_TARGET_BUILDING,
         NATIVE_TARGET_SQUAD_CHARACTER,
-        NATIVE_TARGET_NEARBY_CHARACTER
+        NATIVE_TARGET_NEARBY_CHARACTER,
+        NATIVE_TARGET_WORLD_OBJECT
     };
 
     struct ActiveNativeCommand
     {
         bool active;
         std::string commandId;
+        std::string command;
         std::string targetId;
         // The other side of a two-sided command. A trade window is only open
         // when *both* requested owners are, so the pair has to be remembered to
@@ -62,10 +64,14 @@
         // outside-door point. Kenshi can retain its indoor handle across a
         // visually complete doorway traversal.
         bool isBuildingExit;
+        // Going into a building, or up to its door when nobody can walk in.
+        bool isPlaceVisit;
+        bool placeOpenToWalkIn;
         bool isContextAction;
         // A trade window is asked for, not opened on the spot: `showTradeWindow`
         // records the request and the GUI pairs the windows on a later update.
         bool isTradeWindowPending;
+        DWORD tradeWindowStartedTick;
         // One exact reply from the current ordered conversation. Completion
         // belongs to a later UI update that proves the conversation advanced.
         bool isDialogueOptionPending;
@@ -148,14 +154,9 @@
     KenshiAgentTelemetry::RuntimeContextMenuTargetOwnership
         g_runtimeContextMenuTarget;
     std::wstring g_outputDirectory;
-    // Last-write stamp of the native command request file, so the plug-in can
-    // notice a new request without the agent pressing a key at the game.
-    DWORD g_lastRequestWriteLow = 0;
-    DWORD g_lastRequestWriteHigh = 0;
-    // The stamp seen last frame. A request is only read once its write stamp
-    // has held still for a frame, so the plug-in cannot catch a partial write.
-    DWORD g_pendingRequestWriteLow = 0;
-    DWORD g_pendingRequestWriteHigh = 0;
+    // Notices a new native command request without the agent pressing a key at
+    // the game.
+    KenshiAgentTelemetry::RequestFileWatch g_requestFileWatch;
 
     class SamplingGuard
     {
@@ -218,6 +219,7 @@
             "");
         g_activeNativeCommand.active = false;
         g_activeNativeCommand.commandId.clear();
+        g_activeNativeCommand.command.clear();
         g_activeNativeCommand.targetId.clear();
         g_activeNativeCommand.destinationId.clear();
         g_activeNativeCommand.selectedCharacterId.clear();
@@ -230,8 +232,11 @@
         g_activeNativeCommand.isSquadRegroup = false;
         g_activeNativeCommand.mapInteriorOrderIssued = false;
         g_activeNativeCommand.isBuildingExit = false;
+        g_activeNativeCommand.isPlaceVisit = false;
+        g_activeNativeCommand.placeOpenToWalkIn = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;
+        g_activeNativeCommand.tradeWindowStartedTick = 0;
         g_activeNativeCommand.isDialogueOptionPending = false;
         g_activeNativeCommand.dialogueOptionText.clear();
         g_activeNativeCommand.dialogueOptionsBefore.clear();
@@ -293,6 +298,13 @@
             }
         }
         return output.str();
+    }
+
+    // Whether a list holds everything there is. Null when nobody looked, so that
+    // an empty list is not taken for an empty world.
+    const char* JsonListedInFull(bool looked, bool complete)
+    {
+        return !looked ? "null" : complete ? "true" : "false";
     }
 
     const char* JsonBool(bool value)
@@ -376,6 +388,23 @@
             reinterpret_cast<unsigned long long>(character),
             character->validKey,
             candidate);
+    }
+
+    // The one id an owner handle is advertised under across open inventories,
+    // task subjects, and player roster entries.
+    //
+    // A `hand` pointing at a `Character` carries transient container and
+    // containerSerial fields, whereas `StableEntityId(Character*)` canonicalizes
+    // characters to zeroed container fields and preserves live player-character
+    // IDs across platoon moves. Resolving `Character` handles here ensures
+    // `TaskEntry.subject_id` and `OpenInventory.owner_id` match `roster` and
+    // `nearby_entities` IDs.
+    std::string OpenInventoryOwnerId(const hand& owner)
+    {
+        Character* ownerCharacter = owner.getCharacter();
+        if (ownerCharacter != NULL && ownerCharacter->isValid())
+            return StableEntityId(ownerCharacter);
+        return StableEntityId(owner);
     }
 
     std::string StablePlatoonId(ActivePlatoon* platoon)
@@ -720,6 +749,7 @@
         g_lastNativeCommandResult = reason;
         g_activeNativeCommand.active = false;
         g_activeNativeCommand.commandId.clear();
+        g_activeNativeCommand.command.clear();
         g_activeNativeCommand.selectedCharacterId.clear();
         g_activeNativeCommand.selectedCharacterIds.clear();
         g_activeNativeCommand.isWalk = false;
@@ -728,8 +758,11 @@
         g_activeNativeCommand.isSquadRegroup = false;
         g_activeNativeCommand.mapInteriorOrderIssued = false;
         g_activeNativeCommand.isBuildingExit = false;
+        g_activeNativeCommand.isPlaceVisit = false;
+        g_activeNativeCommand.placeOpenToWalkIn = false;
         g_activeNativeCommand.isContextAction = false;
         g_activeNativeCommand.isTradeWindowPending = false;
+        g_activeNativeCommand.tradeWindowStartedTick = 0;
         g_activeNativeCommand.isDialogueOptionPending = false;
         g_activeNativeCommand.dialogueOptionText.clear();
         g_activeNativeCommand.dialogueOptionsBefore.clear();
@@ -758,6 +791,19 @@
             g_activeNativeCommand.stallWindow);
         KenshiAgentTelemetry::ResetNativeOutdoorConfirmationWindow(
             g_activeNativeCommand.outdoorWindow);
+    }
+
+    // Every tracked command starts here, after it has been accepted. Whatever
+    // was tracked before gets its own ending first: a command that is quietly
+    // overwritten would read as still going for as long as it is remembered,
+    // and the fields it set would leak into the next one.
+    void BeginActiveNativeCommand(const NativeCommandRequest& request)
+    {
+        if (g_activeNativeCommand.active)
+            FinishActiveNativeCommand("cancelled", "replaced_by_newer_order");
+        g_activeNativeCommand.active = true;
+        g_activeNativeCommand.commandId = request.commandId;
+        g_activeNativeCommand.command = request.command;
     }
 
     void CompletePendingTitleTransitionAcknowledgement()

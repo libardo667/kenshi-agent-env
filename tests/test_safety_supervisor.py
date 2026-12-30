@@ -158,6 +158,30 @@ def test_capability_withdrawal_preempts_without_treating_missing_pause_as_false(
     asyncio.run(scenario())
 
 
+def test_an_unreadable_snapshot_is_not_called_a_withdrawn_capability() -> None:
+    async def scenario() -> None:
+        store = WorldStateStore()
+        store.publish(observation(1))
+        supervisor = SafetySupervisor(
+            store=store, reflexes=ReflexEngine(), max_sequence_stalls=2
+        )
+        await supervisor.start()
+        store.publish(
+            observation(2, events=["roster.0.work: an odd row"]).model_copy(
+                update={"telemetry": None, "telemetry_stale": True}
+            )
+        )
+        preemption = await asyncio.wait_for(supervisor.wait_for_preemption(), timeout=1.0)
+        await supervisor.stop()
+
+        assert preemption.cause is SafetyCause.TELEMETRY_STALE
+        assert preemption.decision.action.kind == "stop"
+        assert "an odd row" in preemption.reason
+        assert "withdrawn" not in preemption.reason
+
+    asyncio.run(scenario())
+
+
 def test_sequence_stall_threshold_is_consecutive_and_deterministic() -> None:
     async def scenario() -> None:
         store = WorldStateStore()

@@ -16,5 +16,6 @@ of restating their reverse-engineering conclusions.
 | [`prospecting_window`](../../game_sources/research/prospecting_window/conclusion.md) | `live_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 1 | 1 | 3 |
 | [`resource_operators`](../../game_sources/research/resource_operators/conclusion.md) | `live_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 1 | 0 | 4 |
 | [`task_channels`](../../game_sources/research/task_channels/conclusion.md) | `live_proven` | 1.0.65 `a596ab4e407c...` | `medium` | 1 | 0 | 3 |
+| [`wounds`](../../game_sources/research/wounds/conclusion.md) | `source_proven` | 1.0.65 `a596ab4e407c...` | `high` | 1 | 0 | 2 |
 
 Regenerate with `python scripts/export_docs.py`.

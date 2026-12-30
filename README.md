@@ -313,6 +313,32 @@ are:
 ./dev snapshot --label before-test
 ```
 
+### Play on another computer
+
+You can write code on one computer while Kenshi and its agent run on another. The agent
+always runs beside the game; the SSH connection only sends commits and orders and shows
+what is happening. A run continues if the connection drops.
+
+Copy [`config/remote.example.toml`](config/remote.example.toml) to `remote.local.toml`,
+which Git ignores, and fill in how SSH reaches WSL on the computer with Kenshi. That
+computer needs its own checkout with the live setup above. Then:
+
+```bash
+./dev remote status
+./dev remote deploy
+./dev remote start --campaign my-save --objective "Reach Squin" --control live
+./dev remote watch
+./dev remote objective "Buy food for everyone, then head for the Hub"
+./dev remote pause
+```
+
+`deploy` sends one commit and rebuilds the mod when its source changed. It stops without
+changing anything if that computer has work the commit does not contain, or if Kenshi is
+open and the mod needs replacing. `--close-game` makes it quicksave and close Kenshi first.
+`objective` gives the running agent something else to do, without restarting it; on the
+computer with Kenshi, `./dev objective "…"` does the same.
+`pause` reports success only once it has seen the agent stop and the game paused.
+
 See the [generated `./dev` command reference](docs/generated/DEV_CLI.md) for every
 option.
 

@@ -104,16 +104,16 @@ AFFORDANCES: tuple[Affordance, ...] = (
     Affordance(
         Interface.WORLD,
         Operation.NAVIGATE,
-        "Travel by observed identity, discovered destination, or bounded bearing.",
+        "Travel by observed identity, building, discovered destination, or bounded bearing.",
         Mechanism.NATIVE,
-        "move_to_character / travel_to_map_destination / move_in_direction",
+        "move_to_character / go_to_place / travel_to_map_destination / move_in_direction",
     ),
     Affordance(
         Interface.WORLD,
         Operation.INTERACT,
         "Issue an exact task Kenshi advertises on a person or world object.",
         Mechanism.NATIVE,
-        "perform_character_order / perform_context_action",
+        "perform_character_order / perform_object_order / perform_context_action",
     ),
     Affordance(
         Interface.WORLD,
@@ -125,9 +125,14 @@ AFFORDANCES: tuple[Affordance, ...] = (
     Affordance(
         Interface.WORLD,
         Operation.INTERACT,
-        "Select one exact squad member.",
+        "Select one or more squad members, select a whole platoon, or merge/split platoons.",
         Mechanism.NATIVE,
-        "select_squad_member_exact",
+        (
+            "select_squad_member_exact / add_squad_member_to_selection / "
+            "remove_squad_member_from_selection / select_platoon / "
+            "assign_character_to_platoon / split_character_to_new_platoon / "
+            "clear_character_jobs"
+        ),
     ),
     Affordance(
         Interface.WORLD,

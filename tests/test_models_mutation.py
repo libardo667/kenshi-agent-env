@@ -153,6 +153,7 @@ def _rich_observation(*, item_control_count: int = 61) -> Observation:
                 visible_controls_complete=False,
                 context_inventory_target_id="entity-machine",
                     open_inventory_windows=2,
+                    open_inventories_complete=True,
                     management_screen_open=True,
                     management_tab=3,
                 ),
@@ -532,6 +533,7 @@ def test_context_target_digest_is_sorted_attemptable_and_bounded() -> None:
             "distance": target.distance,
             "context_actions": ["operate"],
             "mining_resource_level": target.mining_resource_level,
+            "machine": None,
         }
         for target in expected_targets
     ]
@@ -604,6 +606,7 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
         "world_target_count",
         "context_targets",
         "selected",
+        "squad",
         # What Kenshi is holding for every selected character. A digest that
         # dropped it could not explain an accepted order reported as failed, or
         # a move that looked stalled because retained work fought it.
@@ -611,7 +614,7 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
     }
     assert {
         key: telemetry_digest[key]
-        for key in set(telemetry_digest) - {"game", "ui", "selected", "character_work"}
+        for key in set(telemetry_digest) - {"game", "ui", "selected", "squad", "character_work"}
     } == {
         "sequence": 20,
         "source": "rich-fixture",
@@ -632,6 +635,7 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
                 "distance": 10.0,
                 "context_actions": ["operate"],
                 "mining_resource_level": 0.75,
+                "machine": None,
                 "operator_capacity": None,
                 "current_operator_ids": [],
                 "current_operators_complete": False,
@@ -690,6 +694,23 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
         "bleeding_rate": 0.25,
         "position": {"x": 1.0, "y": 2.0, "z": 3.0},
     }
+    assert telemetry_digest["squad"] == [
+        {
+            "id": "entity-hep",
+            "name": "Hep",
+            "alive": None,
+            "conscious": None,
+            "down": None,
+            "in_combat": True,
+            "in_bed": None,
+            "current_goal": None,
+            "blood": 77.0,
+            "knockout_seconds": None,
+            "knockout_point": None,
+            "held_down_by_wounds": None,
+            "hurt_parts": [],
+        }
+    ]
 
 
 def test_log_digest_marks_absent_telemetry_without_inventing_nested_state() -> None:

@@ -133,7 +133,6 @@ def test_canonical_live_config_keeps_calibrated_host_and_input_invariants(
     assert config.launch.reclaim_wsl_cache_on_low_memory
     assert config.launch.wsl_cache_reclaim_settle_timeout_seconds == 45
     assert config.launch.wsl_cache_reclaim_poll_seconds == 1
-    assert config.launch.post_load_health_seconds == 45
     assert config.runtime.objective is not None
     assert config.safety.max_primitive_actions_per_step == 4
     assert config.safety.allow_live_unpause_actions

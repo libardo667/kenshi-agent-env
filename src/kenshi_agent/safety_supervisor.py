@@ -204,11 +204,15 @@ class SafetySupervisor:
                 observation=observation,
                 decision=self._stop_decision(reason),
             )
+        unreadable = telemetry is None and observation.telemetry_stale
         pause_withdrawn = False
         for event in update.events:
             removed = event.payload.get("removed")
             if (
-                event.event_type == "capabilities_changed"
+                # An unreadable snapshot lists no capabilities, which does not
+                # mean that the mod took any away.
+                not unreadable
+                and event.event_type == "capabilities_changed"
                 and isinstance(removed, list)
                 and "game.pause" in removed
             ):
@@ -255,6 +259,18 @@ class SafetySupervisor:
                     observation,
                     capabilities,
                 ),
+            )
+
+        if unreadable:
+            # The run ends because the agent cannot see. Ending it pauses the
+            # world from the clock alone.
+            detail = "; ".join(observation.events) or "no telemetry was available."
+            reason = f"Kenshi's state could not be read: {detail[:400]}"
+            return SafetyPreemption(
+                cause=SafetyCause.TELEMETRY_STALE,
+                reason=reason,
+                observation=observation,
+                decision=self._stop_decision(reason),
             )
 
         if observation.telemetry_stale:

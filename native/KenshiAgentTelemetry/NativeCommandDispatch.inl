@@ -73,27 +73,50 @@
         // a pathing or productive-work command is active; otherwise advancing
         // that command requires the keyboard even though `GameWorld` already
         // exposes the exact native clock operations.
+        //
+        // Nor does any other command wait for the one being tracked. Tracking
+        // is how the mod reports what became of an order; Kenshi itself takes a
+        // new one at any moment, and the agent can stop watching an order it
+        // no longer wants. `BeginActiveNativeCommand` hands tracking over once
+        // the new command has been accepted, so a refused one changes nothing.
         if (g_activeNativeCommand.active &&
-            !KenshiAgentTelemetry::NativeCommandControlsTime(request.command))
+            KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                g_activeNativeCommand.command,
+                request.command))
         {
-            RejectNativeCommand(request, "command_already_active");
+            RejectNativeCommand(request, "survey_still_running");
             return;
         }
         const bool isApproach = request.command == "approach_confirmed_vendor";
         const bool isMove = request.command == "move_to_character";
         const bool isSquadSelection =
             request.command == "select_squad_member";
+        const bool isAddSquadSelection =
+            request.command == "add_squad_member_to_selection";
+        const bool isRemoveSquadSelection =
+            request.command == "remove_squad_member_from_selection";
+        const bool isSelectPlatoon =
+            request.command == "select_platoon";
+        const bool isAssignPlatoon =
+            request.command == "assign_character_to_platoon";
+        const bool isSplitPlatoon =
+            request.command == "split_character_to_new_platoon";
+        const bool isClearCharacterJobs =
+            request.command == "clear_character_jobs";
         const bool isSquadRegroup =
             request.command == "regroup_with_squad_member";
         const bool isDirection = request.command == "move_in_direction";
         const bool isMapTravel =
             request.command == "travel_to_map_destination";
+        const bool isPlaceVisit = request.command == "go_to_place";
         const bool isBuildingExit =
             request.command == "exit_current_building";
         const bool isContextAction =
             request.command == "perform_context_action";
         const bool isCharacterOrder =
             request.command == "perform_character_order";
+        const bool isObjectOrder =
+            request.command == "perform_object_order";
         const bool isResourceProduction =
             request.command == "produce_resource_output";
         const bool isTransfer = request.command == "transfer_item";
@@ -116,21 +139,29 @@
             request.command == "select_dialogue_option";
         const bool isPause = request.command == "pause";
         const bool isSetSpeed = request.command == "set_speed";
-        if (isCloseActiveInterface || isConfirmCharacterEditor || isActivateUIControl || isDialogueOption || isPause || isSetSpeed || isBodyShift || isBodyShiftProbe || isApproach || isMove || isSquadSelection || isSquadRegroup ||
-            isDirection || isMapTravel || isBuildingExit || isContextAction ||
-            isCharacterOrder ||
+        if (isCloseActiveInterface || isConfirmCharacterEditor || isActivateUIControl || isDialogueOption || isPause || isSetSpeed || isBodyShift || isBodyShiftProbe || isApproach || isMove || isSquadSelection || isAddSquadSelection || isRemoveSquadSelection || isSelectPlatoon || isAssignPlatoon || isSplitPlatoon || isClearCharacterJobs || isSquadRegroup ||
+            isDirection || isMapTravel || isPlaceVisit || isBuildingExit || isContextAction ||
+            isCharacterOrder || isObjectOrder ||
             isResourceProduction || isResourceSurvey ||
             isTransfer || isTradeWindow)
             g_lastNativeCommand = request.command;
         if (!isApproach &&
             !isMove &&
             !isSquadSelection &&
+            !isAddSquadSelection &&
+            !isRemoveSquadSelection &&
+            !isSelectPlatoon &&
+            !isAssignPlatoon &&
+            !isSplitPlatoon &&
+            !isClearCharacterJobs &&
             !isSquadRegroup &&
             !isDirection &&
             !isMapTravel &&
+            !isPlaceVisit &&
             !isBuildingExit &&
             !isContextAction &&
             !isCharacterOrder &&
+            !isObjectOrder &&
             !isResourceProduction &&
             !isResourceSurvey &&
             !isTransfer &&
@@ -219,8 +250,7 @@
                 "dialogue_option_selected",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId.clear();
@@ -299,8 +329,7 @@
                 "character_editor_confirmation_requested",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId.clear();
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId.clear();
@@ -727,6 +756,487 @@
             return;
         }
 
+        if (isAddSquadSelection)
+        {
+            bool exactIdentityFound = false;
+            Character* target = FindExactSquadMember(
+                player,
+                request.targetId,
+                exactIdentityFound);
+            if (target == NULL || !target->isValid())
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            if (target->isDestroyed())
+            {
+                RejectNativeCommand(request, "target_dead");
+                return;
+            }
+            if (IsSelected(player, target->getHandle()))
+            {
+                RejectNativeCommand(request, "target_already_selected");
+                return;
+            }
+            std::vector<std::string> expectedIds =
+                request.selectedCharacterIds;
+            expectedIds.push_back(request.targetId);
+            player->_selectPlayerCharacter(target, true, false);
+            std::string resultingPrimary;
+            hand resultingHandle;
+            std::vector<hand> resultingHandles;
+            if (ResolveExactSelectionBasis(
+                    player,
+                    expectedIds,
+                    resultingPrimary,
+                    resultingHandle,
+                    resultingHandles) != SELECTION_BASIS_OK)
+            {
+                Character* primary = selectedHandle.getCharacter();
+                if (primary != NULL && primary->isValid())
+                {
+                    player->_selectPlayerCharacter(primary, false, false);
+                    for (unsigned int idx = 0;
+                         idx < selectedHandles.size();
+                         ++idx)
+                    {
+                        Character* member = selectedHandles[idx].getCharacter();
+                        if (member != NULL &&
+                            member->isValid() &&
+                            member != primary)
+                        {
+                            player->_selectPlayerCharacter(member, true, false);
+                        }
+                    }
+                }
+                RejectNativeCommand(request, "selection_not_changed");
+                return;
+            }
+            AddNativeAcknowledgement(
+                request,
+                "completed",
+                "squad_member_added_to_selection",
+                true,
+                true);
+            g_lastNativeCommandResult = "squad_member_added_to_selection";
+            g_lastNativeCommandTarget = target->getName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isRemoveSquadSelection)
+        {
+            if (selectedHandles.size() < 2)
+            {
+                RejectNativeCommand(
+                    request,
+                    "selection_cannot_become_empty");
+                return;
+            }
+            bool exactIdentityFound = false;
+            Character* target = FindExactSquadMember(
+                player,
+                request.targetId,
+                exactIdentityFound);
+            if (target == NULL || !target->isValid())
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            if (!IsSelected(player, target->getHandle()))
+            {
+                RejectNativeCommand(request, "target_not_selected");
+                return;
+            }
+            std::vector<std::string> expectedIds;
+            for (unsigned int idx = 0;
+                 idx < request.selectedCharacterIds.size();
+                 ++idx)
+            {
+                if (request.selectedCharacterIds[idx] != request.targetId)
+                {
+                    expectedIds.push_back(
+                        request.selectedCharacterIds[idx]);
+                }
+            }
+            std::vector<Character*> remainingCharacters;
+            Character* currentPrimary = selectedHandle.getCharacter();
+            if (currentPrimary != NULL &&
+                currentPrimary->isValid() &&
+                currentPrimary != target &&
+                selectedId != request.targetId)
+            {
+                remainingCharacters.push_back(currentPrimary);
+            }
+            for (unsigned int idx = 0; idx < selectedHandles.size(); ++idx)
+            {
+                Character* member = selectedHandles[idx].getCharacter();
+                if (member != NULL &&
+                    member->isValid() &&
+                    member != target &&
+                    member != currentPrimary)
+                {
+                    remainingCharacters.push_back(member);
+                }
+            }
+            if (remainingCharacters.empty())
+            {
+                RejectNativeCommand(
+                    request,
+                    "selection_cannot_become_empty");
+                return;
+            }
+            player->unselectPlayerCharacter(target);
+            std::string resultingPrimary;
+            hand resultingHandle;
+            std::vector<hand> resultingHandles;
+            if (ResolveExactSelectionBasis(
+                    player,
+                    expectedIds,
+                    resultingPrimary,
+                    resultingHandle,
+                    resultingHandles) != SELECTION_BASIS_OK)
+            {
+                player->_selectPlayerCharacter(
+                    remainingCharacters[0],
+                    false,
+                    false);
+                for (unsigned int idx = 1;
+                     idx < remainingCharacters.size();
+                     ++idx)
+                {
+                    player->_selectPlayerCharacter(
+                        remainingCharacters[idx],
+                        true,
+                        false);
+                }
+                if (ResolveExactSelectionBasis(
+                        player,
+                        expectedIds,
+                        resultingPrimary,
+                        resultingHandle,
+                        resultingHandles) != SELECTION_BASIS_OK)
+                {
+                    RejectNativeCommand(request, "selection_not_changed");
+                    return;
+                }
+            }
+            AddNativeAcknowledgement(
+                request,
+                "completed",
+                "squad_member_removed_from_selection",
+                true,
+                true);
+            g_lastNativeCommandResult =
+                "squad_member_removed_from_selection";
+            g_lastNativeCommandTarget = target->getName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isSelectPlatoon)
+        {
+            ActivePlatoon* destPlatoon =
+                FindExactPlayerPlatoon(player, request.targetId);
+            if (destPlatoon == NULL)
+            {
+                RejectNativeCommand(request, "platoon_not_found");
+                return;
+            }
+            std::vector<Character*> members;
+            std::vector<std::string> expectedIds;
+            CollectLivingPlayerCharactersInPlatoon(
+                player,
+                destPlatoon,
+                members,
+                expectedIds);
+            if (members.empty())
+            {
+                RejectNativeCommand(
+                    request,
+                    "platoon_has_no_living_members");
+                return;
+            }
+            if (destPlatoon->me != NULL)
+                player->setCurrentPlatoon(destPlatoon->me);
+            player->_selectPlayerCharacter(members[0], false, false);
+            for (unsigned int idx = 1; idx < members.size(); ++idx)
+                player->_selectPlayerCharacter(members[idx], true, false);
+            RootObjectContainer* current = player->getCurrentActivePlatoon();
+            ActivePlatoon* activePlatoon =
+                (current != NULL &&
+                 current->getType() == DataObjectContainer::TYPE_PLATOON)
+                    ? static_cast<ActivePlatoon*>(current)
+                    : NULL;
+            std::string resultingPrimary;
+            hand resultingHandle;
+            std::vector<hand> resultingHandles;
+            if (StablePlatoonId(activePlatoon) != request.targetId ||
+                ResolveExactSelectionBasis(
+                    player,
+                    expectedIds,
+                    resultingPrimary,
+                    resultingHandle,
+                    resultingHandles) != SELECTION_BASIS_OK)
+            {
+                RejectNativeCommand(
+                    request,
+                    "platoon_selection_not_changed");
+                return;
+            }
+            AddNativeAcknowledgement(
+                request,
+                "completed",
+                "platoon_selected",
+                true,
+                true);
+            g_lastNativeCommandResult = "platoon_selected";
+            g_lastNativeCommandTarget = destPlatoon->getName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isAssignPlatoon)
+        {
+            Faction* playerFaction = player->getFaction();
+            if (playerFaction == NULL)
+            {
+                RejectNativeCommand(
+                    request,
+                    "player_faction_unavailable");
+                return;
+            }
+            bool exactIdentityFound = false;
+            Character* target = FindExactSquadMember(
+                player,
+                request.targetId,
+                exactIdentityFound);
+            if (target == NULL || !target->isValid())
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            if (target->isDestroyed())
+            {
+                RejectNativeCommand(request, "target_dead");
+                return;
+            }
+            ActivePlatoon* destPlatoon =
+                FindExactPlayerPlatoon(player, request.destinationId);
+            if (destPlatoon == NULL)
+            {
+                RejectNativeCommand(
+                    request,
+                    "destination_platoon_not_found");
+                return;
+            }
+            ActivePlatoon* oldPlatoon = target->getPlatoon();
+            if (oldPlatoon == destPlatoon)
+            {
+                RejectNativeCommand(
+                    request,
+                    "character_already_in_platoon");
+                return;
+            }
+            const hand beforeMove = target->getHandle();
+            const bool wasPrimarySelected =
+                SameCharacterIdentity(beforeMove, player->selectedCharacter);
+            const bool wasInSelection = IsSelected(player, beforeMove);
+            target->setFaction(playerFaction, destPlatoon);
+            RepairSelectionAfterPlatoonMove(
+                player,
+                target,
+                beforeMove,
+                wasPrimarySelected,
+                wasInSelection);
+            const unsigned int remainingInOld =
+                CountPlayerCharactersInPlatoon(player, oldPlatoon);
+            if (destPlatoon->me != NULL &&
+                (player->getCurrentActivePlatoon() == oldPlatoon ||
+                 remainingInOld == 0))
+            {
+                player->setCurrentPlatoon(destPlatoon->me);
+            }
+            std::string verifyPrimary;
+            hand verifyHandle;
+            std::vector<hand> verifyHandles;
+            if (target->getPlatoon() != destPlatoon ||
+                StablePlatoonId(target->getPlatoon()) !=
+                    request.destinationId ||
+                ResolveExactSelectionBasis(
+                    player,
+                    request.selectedCharacterIds,
+                    verifyPrimary,
+                    verifyHandle,
+                    verifyHandles) != SELECTION_BASIS_OK)
+            {
+                RejectNativeCommand(
+                    request,
+                    "platoon_assignment_not_applied");
+                return;
+            }
+            AddNativeAcknowledgement(
+                request,
+                "completed",
+                "character_assigned_to_platoon",
+                true,
+                true);
+            g_lastNativeCommandResult = "character_assigned_to_platoon";
+            g_lastNativeCommandTarget = target->getName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isSplitPlatoon)
+        {
+            Faction* playerFaction = player->getFaction();
+            if (playerFaction == NULL)
+            {
+                RejectNativeCommand(
+                    request,
+                    "player_faction_unavailable");
+                return;
+            }
+            bool exactIdentityFound = false;
+            Character* target = FindExactSquadMember(
+                player,
+                request.targetId,
+                exactIdentityFound);
+            if (target == NULL || !target->isValid())
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            if (target->isDestroyed())
+            {
+                RejectNativeCommand(request, "target_dead");
+                return;
+            }
+            ActivePlatoon* oldPlatoon = target->getPlatoon();
+            if (CountPlayerCharactersInPlatoon(player, oldPlatoon) < 2)
+            {
+                RejectNativeCommand(
+                    request,
+                    "character_already_in_solo_platoon");
+                return;
+            }
+            ActivePlatoon* newSquad = player->createSquad();
+            if (newSquad == NULL)
+            {
+                RejectNativeCommand(
+                    request,
+                    "platoon_creation_unavailable");
+                return;
+            }
+            const std::string oldPlatoonId = StablePlatoonId(oldPlatoon);
+            const hand beforeMove = target->getHandle();
+            const bool wasPrimarySelected =
+                SameCharacterIdentity(beforeMove, player->selectedCharacter);
+            const bool wasInSelection = IsSelected(player, beforeMove);
+            target->setFaction(playerFaction, newSquad);
+            RepairSelectionAfterPlatoonMove(
+                player,
+                target,
+                beforeMove,
+                wasPrimarySelected,
+                wasInSelection);
+            if (newSquad->me != NULL)
+                player->setCurrentPlatoon(newSquad->me);
+            std::string verifyPrimary;
+            hand verifyHandle;
+            std::vector<hand> verifyHandles;
+            const std::string newPlatoonId =
+                StablePlatoonId(target->getPlatoon());
+            if (target->getPlatoon() != newSquad ||
+                newPlatoonId.empty() ||
+                newPlatoonId == oldPlatoonId ||
+                ResolveExactSelectionBasis(
+                    player,
+                    request.selectedCharacterIds,
+                    verifyPrimary,
+                    verifyHandle,
+                    verifyHandles) != SELECTION_BASIS_OK)
+            {
+                RejectNativeCommand(
+                    request,
+                    "platoon_split_not_applied");
+                return;
+            }
+            AddNativeAcknowledgement(
+                request,
+                "completed",
+                "character_split_to_new_platoon",
+                true,
+                true);
+            g_lastNativeCommandResult = "character_split_to_new_platoon";
+            g_lastNativeCommandTarget = target->getName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isClearCharacterJobs)
+        {
+            bool exactIdentityFound = false;
+            Character* target = FindExactSquadMember(
+                player,
+                request.targetId,
+                exactIdentityFound);
+            if (target == NULL || !target->isValid())
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            if (target->isDestroyed())
+            {
+                RejectNativeCommand(request, "target_dead");
+                return;
+            }
+            AI* targetAI = target->getAI();
+            AITaskSytem* tasks =
+                targetAI != NULL ? targetAI->getTaskSystem() : NULL;
+            if (tasks == NULL)
+            {
+                RejectNativeCommand(request, "task_system_unavailable");
+                return;
+            }
+            const bool hadSlaveObedience =
+                tasks->hasPermajob(_SLAVE_OBEDIENCE);
+            const unsigned int clearableJobs =
+                static_cast<unsigned int>(tasks->jobs.size());
+            const unsigned int clearablePermajobs =
+                hadSlaveObedience
+                    ? 0U
+                    : static_cast<unsigned int>(tasks->permajobs.size());
+            if (clearableJobs == 0U && clearablePermajobs == 0U)
+            {
+                RejectNativeCommand(request, "character_has_no_clearable_jobs");
+                return;
+            }
+            if (clearableJobs > 0U)
+                tasks->clearJobs();
+            if (clearablePermajobs > 0U)
+                tasks->clearPermajobs();
+            if (tasks->getCurrentGoal().key() != _SLAVE_OBEDIENCE)
+                tasks->setNeedGOAP();
+            if (tasks->jobs.size() != 0U ||
+                (!hadSlaveObedience && tasks->permajobs.size() != 0U) ||
+                (hadSlaveObedience && !tasks->hasPermajob(_SLAVE_OBEDIENCE)))
+            {
+                RejectNativeCommand(request, "character_jobs_not_cleared");
+                return;
+            }
+            AddNativeAcknowledgement(
+                request,
+                "completed",
+                "character_jobs_cleared",
+                true,
+                true);
+            g_lastNativeCommandResult = "character_jobs_cleared";
+            g_lastNativeCommandTarget = target->getName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
         if (isResourceSurvey)
         {
             // A survey reads Kenshi's resource field where the character
@@ -754,8 +1264,7 @@
                 "resource_survey_captured",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId.clear();
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId = selectedId;
@@ -807,7 +1316,24 @@
                 RejectNativeCommand(request, "context_action_unavailable");
                 return;
             }
+            for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+                 it != selectedHandles.end();
+                 ++it)
+            {
+                Character* member = it->getCharacter();
+                if (member == NULL ||
+                    !member->isValid() ||
+                    member->isDestroyed() ||
+                    member->isUnconcious())
+                {
+                    RejectNativeCommand(
+                        request,
+                        "selection_member_incapacitated");
+                    return;
+                }
+            }
             bool exactIdentityFound = false;
+            bool isSquadTarget = false;
             // Deliberately the nearby-character finder, not the dialogue-target
             // one: an order is not a conversation. Hostiles, the unconscious,
             // and the dead are all legitimately orderable-at, and which of them
@@ -816,6 +1342,42 @@
                 player,
                 request.targetId,
                 exactIdentityFound);
+            if (target == NULL)
+            {
+                bool squadIdentityFound = false;
+                Character* squadTarget = FindExactSquadMember(
+                    player,
+                    request.targetId,
+                    squadIdentityFound);
+                if (squadTarget != NULL)
+                {
+                    bool targetInSelection = false;
+                    for (std::vector<hand>::const_iterator it =
+                             selectedHandles.begin();
+                         it != selectedHandles.end();
+                         ++it)
+                    {
+                        if (SameCharacterIdentity(
+                                squadTarget->getHandle(),
+                                *it))
+                        {
+                            targetInSelection = true;
+                            break;
+                        }
+                    }
+                    if (targetInSelection)
+                    {
+                        RejectNativeCommand(request, "target_role_invalid");
+                        return;
+                    }
+                    target = squadTarget;
+                    isSquadTarget = true;
+                }
+                else if (squadIdentityFound)
+                {
+                    exactIdentityFound = true;
+                }
+            }
             if (target == NULL)
             {
                 RejectNativeCommand(
@@ -846,21 +1408,16 @@
                         : "order_probe_unavailable");
                 return;
             }
-            Character* orderingActor = selectedHandle.getCharacter();
             const hand& targetHandle = target->getHandle();
             const bool exactTaskAlreadyActive =
-                HasExactContextGoal(
-                    orderingActor,
+                AnySelectedHasExactContextGoal(
+                    selectedHandles,
                     orderedTask,
                     targetHandle);
             if (!exactTaskAlreadyActive)
             {
-                player->newPlayerTaskSelectedCharacters(
-                    orderedTask,
-                    targetHandle,
-                    target->isIndoors().getBuilding(),
-                    target->getPosition(),
-                    false);
+                OrderSelectionToPerson(
+                    player, selectedHandles, orderedTask, target);
             }
             AddNativeAcknowledgement(
                 request,
@@ -870,8 +1427,7 @@
                     : "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId = selectedId;
             g_activeNativeCommand.selectedCharacterIds =
@@ -885,7 +1441,10 @@
             g_activeNativeCommand.isBuildingExit = false;
             g_activeNativeCommand.isContextAction = true;
             g_activeNativeCommand.isTradeWindowPending = false;
-            g_activeNativeCommand.targetKind = NATIVE_TARGET_NEARBY_CHARACTER;
+            g_activeNativeCommand.targetKind =
+                isSquadTarget
+                    ? NATIVE_TARGET_SQUAD_CHARACTER
+                    : NATIVE_TARGET_NEARBY_CHARACTER;
             g_activeNativeCommand.isResourceProduction = false;
             g_activeNativeCommand.resourceTaskObserved = false;
             g_activeNativeCommand.minimumOutputQuantity = 1;
@@ -912,6 +1471,124 @@
                 exactTaskAlreadyActive
                     ? "adopted_existing_task"
                     : "issued";
+            g_lastNativeCommandTarget = target->getName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isObjectOrder)
+        {
+            TaskType orderedTask = NULL_TASK;
+            if (!ResolveAdvertisedTaskName(request.contextAction, orderedTask))
+            {
+                RejectNativeCommand(request, "context_action_unavailable");
+                return;
+            }
+            for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+                 it != selectedHandles.end();
+                 ++it)
+            {
+                Character* member = it->getCharacter();
+                if (member == NULL ||
+                    !member->isValid() ||
+                    member->isDestroyed() ||
+                    member->isUnconcious())
+                {
+                    RejectNativeCommand(
+                        request,
+                        "selection_member_incapacitated");
+                    return;
+                }
+            }
+            RootObject* target = FindExactDiscoveredObject(
+                player,
+                request.targetId);
+            if (target == NULL || !target->isValid())
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            std::vector<KenshiAgentTelemetry::AdvertisedTask> dispatchTasks;
+            const bool menuAsked =
+                ProbeMenuOrders(player, target, dispatchTasks);
+            const bool stillAdvertised =
+                HasAdvertisedTask(dispatchTasks, orderedTask);
+            if (!stillAdvertised)
+            {
+                RejectNativeCommand(
+                    request,
+                    menuAsked
+                        ? "context_action_unavailable"
+                        : "order_probe_unavailable");
+                return;
+            }
+            const hand& targetHandle = target->getHandle();
+            const bool exactTaskAlreadyActive =
+                AnySelectedHasAdoptedObjectOrder(
+                    selectedHandles,
+                    orderedTask,
+                    targetHandle,
+                    false);
+            if (!exactTaskAlreadyActive)
+            {
+                player->newPlayerTaskSelectedCharacters(
+                    orderedTask,
+                    targetHandle,
+                    target->isIndoors().getBuilding(),
+                    target->getPosition(),
+                    false);
+            }
+            AddNativeAcknowledgement(
+                request,
+                "accepted",
+                exactTaskAlreadyActive
+                    ? "adopted_existing_task"
+                    : "issued",
+                true,
+                false);
+            BeginActiveNativeCommand(request);
+            g_activeNativeCommand.targetId = request.targetId;
+            g_activeNativeCommand.destinationId.clear();
+            g_activeNativeCommand.selectedCharacterId = selectedId;
+            g_activeNativeCommand.selectedCharacterIds =
+                request.selectedCharacterIds;
+            g_activeNativeCommand.targetHandle = targetHandle;
+            g_activeNativeCommand.selectedHandle = selectedHandle;
+            g_activeNativeCommand.isWalk = false;
+            g_activeNativeCommand.hasFixedDestination = false;
+            g_activeNativeCommand.isMapTravel = false;
+            g_activeNativeCommand.isSquadRegroup = false;
+            g_activeNativeCommand.mapInteriorOrderIssued = false;
+            g_activeNativeCommand.isBuildingExit = false;
+            g_activeNativeCommand.isContextAction = true;
+            g_activeNativeCommand.isTradeWindowPending = false;
+            g_activeNativeCommand.isDialogueOptionPending = false;
+            g_activeNativeCommand.isCharacterEditorConfirmationPending = false;
+            g_activeNativeCommand.isProspectingSurveyPending = false;
+            g_activeNativeCommand.targetKind = NATIVE_TARGET_WORLD_OBJECT;
+            g_activeNativeCommand.isResourceProduction = false;
+            g_activeNativeCommand.resourceTaskObserved = false;
+            g_activeNativeCommand.minimumOutputQuantity = 1;
+            g_activeNativeCommand.expectedTask = orderedTask;
+            KenshiAgentTelemetry::ResetNativeMovementPauseWindow(
+                g_activeNativeCommand.pauseWindow);
+            KenshiAgentTelemetry::ResetNativeMovementStallWindow(
+                g_activeNativeCommand.stallWindow);
+            KenshiAgentTelemetry::ResetNativeOutdoorConfirmationWindow(
+                g_activeNativeCommand.outdoorWindow);
+            g_activeNativeCommand.originX = 0.0f;
+            g_activeNativeCommand.originZ = 0.0f;
+            if (ou != NULL && ou->isPaused())
+            {
+                ou->setGameSpeed(1.0f, false);
+                ou->userPause(false);
+            }
+            g_lastNativeCommandResult =
+                exactTaskAlreadyActive
+                    ? "adopted_existing_task"
+                    : "issued";
+            g_lastNativeCommandTarget = target->getName();
+            g_lastNativeCommandTargetId = request.targetId;
             return;
         }
 
@@ -952,12 +1629,8 @@
                     targetHandle);
             if (!exactTaskAlreadyActive)
             {
-                player->newPlayerTaskSelectedCharacters(
-                    FIRST_AID_ORDER,
-                    targetHandle,
-                    target->isIndoors().getBuilding(),
-                    target->getPosition(),
-                    false);
+                OrderSelectionToPerson(
+                    player, selectedHandles, FIRST_AID_ORDER, target);
             }
             AddNativeAcknowledgement(
                 request,
@@ -967,8 +1640,7 @@
                     : "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId =
                 selectedId;
@@ -1073,8 +1745,7 @@
             gui->showTradeWindow(firstHandle, secondHandle, windowType);
             AddNativeAcknowledgement(
                 request, "accepted", "trade_window_requested", true, false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.destinationId = request.destinationId;
             g_activeNativeCommand.selectedCharacterId = selectedId;
@@ -1087,6 +1758,7 @@
             g_activeNativeCommand.isContextAction = false;
             g_activeNativeCommand.isResourceProduction = false;
             g_activeNativeCommand.isTradeWindowPending = true;
+            g_activeNativeCommand.tradeWindowStartedTick = GetTickCount();
             g_activeNativeCommand.targetKind = NATIVE_TARGET_NONE;
             g_activeNativeCommand.expectedTask = NULL_TASK;
             g_lastNativeCommandResult = "trade_window_requested";
@@ -1178,15 +1850,11 @@
             // permitted, not that an item moved, and those are separable -- the
             // operation this replaces already knew that a click receipt is
             // never enough.
-            // Counted before anything moves, for the price and the proof.
-            GameData* const pricedGameData = item->getGameData();
-            const int destinationHeldBefore =
-                pricedGameData != NULL
-                    ? destinationInventory->getNumItems(pricedGameData)
-                    : 0;
-            const unsigned int destinationBefore =
-                static_cast<unsigned int>(
-                    destinationInventory->getAllItems().size());
+            if (item->getGameData() == NULL)
+            {
+                RejectNativeCommand(request, "item_kind_unknown");
+                return;
+            }
 
             // Moved through the inventory, not through the mouse handler.
             //
@@ -1204,14 +1872,14 @@
             // `Inventory` is the authority on items; `InventoryGUI` renders
             // them and handles clicks on them. So the move happens on the
             // model: `removeItemDontDestroy_returnsItem` off the source and
-            // `addItem` onto the destination, both public, both virtual, both
-            // dispatched through Kenshi's own vtable.
+            // `tryAddItem` onto the destination, both public, both virtual, both
+            // dispatched through Kenshi's own vtable, in `MoveAsShown`.
             //
             // A model-level move carries none of Kenshi's adjudication, so
             // running one against a shopkeeper's stock would take the goods
-            // rather than buy them. `getNPCTrader` is Kenshi's own answer to
-            // "is a shop trade open", and it routes those to the adjudicator
-            // below instead.
+            // rather than buy them. Whether these two windows were opened to
+            // trade for money is Kenshi's answer: `IsBoughtAndSold`.
+            //
             // Money moves with the item, priced from the values Kenshi puts on
             // it, because the engine's own adjudicator turned out not to be
             // safely callable.
@@ -1234,188 +1902,57 @@
             // simpler economics than Kenshi's -- no haggling, no stolen-goods
             // penalty -- and it is ours to keep honest, which is stated plainly
             // rather than left to be discovered.
-            Character* npcTrader = InventoryGUI::getNPCTrader();
-            const bool activeNpcTrader =
-                npcTrader != NULL &&
-                npcTrader->isValid() &&
-                !npcTrader->isUnconcious() &&
-                !npcTrader->isDead();
-            Character* sourceOwner = source->getCallbackCharacter();
-            Character* destinationOwner = destination->getCallbackCharacter();
-            const bool sourceIsPlayer =
-                sourceOwner != NULL &&
-                sourceOwner->isValid() &&
-                sourceOwner->isPlayerCharacter();
-            const bool destinationIsPlayer =
-                destinationOwner != NULL &&
-                destinationOwner->isValid() &&
-                destinationOwner->isPlayerCharacter();
-            const hand& counterpartyHandle =
-                sourceIsPlayer ? destinationOwnerHandle : sourceOwnerHandle;
-            Character* counterpartyCharacter =
-                counterpartyHandle.getCharacter();
-            if (counterpartyCharacter == NULL)
+            Character* sourceOwner =
+                KenshiAgentTelemetry::PersonBehind<Character>(
+                    sourceOwnerHandle, *source);
+            Character* destinationOwner =
+                KenshiAgentTelemetry::PersonBehind<Character>(
+                    destinationOwnerHandle, *destination);
+            const TradingForMoneyFunction tradingForMoney =
+                InventoryMoneyTradeReach::ResolveTradingForMoney();
+            if (tradingForMoney == NULL)
             {
-                counterpartyCharacter =
-                    sourceIsPlayer ? destinationOwner : sourceOwner;
-            }
-            Building* counterpartyBuilding = counterpartyHandle.getBuilding();
-            const bool counterpartyIsNaturalResource =
-                counterpartyBuilding != NULL &&
-                InspectNaturalResource(counterpartyBuilding)
-                    .structurallyRecognized;
-            const bool counterpartyMatchesTrader =
-                !counterpartyIsNaturalResource &&
-                (counterpartyCharacter == NULL ||
-                 counterpartyCharacter == npcTrader);
-            const bool shopTradeOpen =
-                activeNpcTrader &&
-                (sourceIsPlayer != destinationIsPlayer) &&
-                counterpartyMatchesTrader;
-            // How many, chosen by the agent rather than implied by the stack.
-            // Zero means the whole stack, which is what this always silently
-            // did -- one buy took every Dried Fish the Barman had, and nothing
-            // in the request said so.
-            const int available = item->quantity > 0 ? item->quantity : 1;
-            const int requested =
-                request.quantity > 0 ? request.quantity : available;
-            const int transferQuantity =
-                requested < available ? requested : available;
-            int price = 0;
-            int unitCost = 0;
-            Inventory* payer = NULL;
-            Inventory* payee = NULL;
-            if (shopTradeOpen)
-            {
-                // Buying is the player receiving; selling is the player giving.
-                // Kenshi asks more to buy than it pays to sell, and those are
-                // two different numbers on the same item.
-                const int unitPrice =
-                    item->getValueSingle(!destinationIsPlayer);
-                unitCost = unitPrice;
-                payer = destinationInventory;
-                payee = sourceInventory;
-                // Affordability is checked against the most this can cost; the
-                // charge itself is levied on the count that actually moved.
-                price = unitPrice * transferQuantity;
-                if (price > 0 && payer->getMoney() < price)
-                {
-                    RejectNativeCommand(request, "cant_afford");
-                    return;
-                }
-            }
-            const int movedQuantity = transferQuantity;
-            if (!destinationInventory->hasRoomForItem(item->getGameData()))
-            {
-                RejectNativeCommand(request, "no_room");
+                // Without Kenshi's answer a shop's goods would look free.
+                RejectNativeCommand(request, "payment_check_unavailable");
                 return;
             }
-            Item* removed =
-                sourceInventory->removeItemDontDestroy_returnsItem(
-                    item, movedQuantity, false);
-            if (removed == NULL)
-            {
-                RejectNativeCommand(request, "source_would_not_release_item");
-                return;
-            }
-            // `tryAddItem` rather than `addItem`: the four-argument form takes
-            // `dropOnFail` and `destroyOnFail`, and neither is an acceptable
-            // outcome for a refused transfer -- one puts the item on the floor
-            // and the other deletes it.
-            if (!destinationInventory->tryAddItem(removed, movedQuantity))
-            {
-                // Put it back rather than leaving it nowhere. An item removed
-                // from one inventory and refused by the other is destroyed by
-                // silence.
-                sourceInventory->tryAddItem(removed, movedQuantity);
-
-                // Then check, because "refused" was a lie. Measured live: two
-                // `destination_refused_item` rejections left two Building
-                // Material and one Iron Plates sitting in the buyer's pack with
-                // no money charged, because `tryAddItem` can place part of a
-                // stack, still answer false, and leave the rollback unable to
-                // reclaim what it already placed. Reporting a rejection while
-                // goods moved is a silent transfer of someone else's property.
-                //
-                // What is true is whatever the destination now holds. If it
-                // gained anything the move partly happened, so it is charged
-                // for and reported as partial rather than denied.
-                const int strandedGain =
-                    pricedGameData != NULL
-                        ? destinationInventory->getNumItems(pricedGameData) -
-                              destinationHeldBefore
-                        : 0;
-                if (strandedGain <= 0)
-                {
-                    RejectNativeCommand(request, "destination_refused_item");
-                    return;
-                }
-                if (shopTradeOpen && unitCost > 0 && payer != NULL && payee != NULL)
-                {
-                    const int strandedCharge = unitCost * strandedGain;
-                    payer->takeMoney(strandedCharge);
-                    payee->takeMoney(-strandedCharge);
-                }
-                AddNativeAcknowledgement(
-                    request, "completed", "item_partly_transferred", true, true);
-                g_lastNativeCommandResult = "item_partly_transferred";
-                g_lastNativeCommandTargetId = request.targetId;
-                return;
-            }
-            const unsigned int destinationAfter =
-                static_cast<unsigned int>(
-                    destinationInventory->getAllItems().size());
-            const int destinationHeldAfter =
-                pricedGameData != NULL
-                    ? destinationInventory->getNumItems(pricedGameData)
-                    : 0;
-            const bool destinationGained =
-                destinationAfter > destinationBefore ||
-                destinationHeldAfter > destinationHeldBefore;
-            const bool sourceSlotReleased =
-                section->getItemAt(request.slotX, request.slotY) != item;
-
+            const bool buying = KenshiAgentTelemetry::IsBoughtAndSold(
+                source, sourceOwner,
+                destination, destinationOwner, tradingForMoney);
+            const bool selling = KenshiAgentTelemetry::IsBoughtAndSold(
+                destination, destinationOwner,
+                source, sourceOwner, tradingForMoney);
+            const KenshiAgentTelemetry::ItemMove move =
+                KenshiAgentTelemetry::MoveAsShown(
+                    *sourceInventory,
+                    *destinationInventory,
+                    request.sectionName,
+                    item,
+                    buying,
+                    selling,
+                    request.itemName,
+                    request.unitPrice,
+                    request.quantity);
+            const std::string result = move.result;
             g_lastNativeCommandTargetId = request.targetId;
-            if (!destinationGained && !sourceSlotReleased)
+            if (result == "item_transferred" ||
+                result == "item_partly_transferred")
             {
-                // Both sides say nothing happened. Reported as its own
-                // condition rather than as success, because a transfer that
-                // silently does nothing is the failure the conservation check
-                // exists to catch.
                 AddNativeAcknowledgement(
-                    request, "cancelled", "moved_without_moving", false, true);
-                g_lastNativeCommandResult = "moved_without_moving";
+                    request, "completed", move.result, true, true);
+            }
+            else if (result == "item_count_changed")
+            {
+                // Goods moved, but not the ones asked for. Never a success.
+                AddNativeAcknowledgement(
+                    request, "cancelled", move.result, true, true);
+            }
+            else
+            {
+                RejectNativeCommand(request, move.result);
                 return;
             }
-            if (shopTradeOpen && unitCost > 0 && payer != NULL && payee != NULL)
-            {
-                // Priced on what the destination actually gained, counted by
-                // the engine on both sides of the move.
-                //
-                // Measured twice live: a stack the shop displayed as 2 moved 3
-                // items, and the charge was 2. The source cannot be trusted for
-                // this -- a shopkeeper's inventory is a `ShopTraderInventory`,
-                // an aggregated view over several backing inventories, so its
-                // displayed stack under-reports what a removal will yield.
-                // Counting the source's loss reproduces the same lie. The
-                // destination is a plain `Inventory`, and `getNumItems` on it
-                // is the engine's own answer to how many arrived.
-                const int actuallyMoved =
-                    pricedGameData != NULL
-                        ? destinationInventory->getNumItems(pricedGameData) -
-                              destinationHeldBefore
-                        : 0;
-                const int charge =
-                    actuallyMoved > 0 ? unitCost * actuallyMoved : 0;
-                if (charge > 0)
-                {
-                    payer->takeMoney(charge);
-                    payee->takeMoney(-charge);
-                }
-            }
-            AddNativeAcknowledgement(
-                request, "completed", "item_transferred", true, true);
-            g_lastNativeCommandResult = "item_transferred";
+            g_lastNativeCommandResult = result;
             return;
         }
 
@@ -1448,10 +1985,27 @@
             g_lastNativeCommandTarget = target->getName();
             g_lastNativeCommandTargetId = request.targetId;
 
+            // The order being tracked may be mining this same deposit. If it is
+            // already letting go of the job, there is nothing left to take over.
+            // If not, and that order started the job, this command takes over
+            // ending it. A job left running by an order before that one stays
+            // whoever's it was: nothing is remembered that far back.
+            const bool trackedMinesHere =
+                g_activeNativeCommand.active &&
+                g_activeNativeCommand.isResourceProduction &&
+                g_activeNativeCommand.targetId == request.targetId;
+            const bool trackedIsLettingGo =
+                trackedMinesHere &&
+                g_activeNativeCommand.resourceTaskReleaseRequested;
             const bool acceptedOperatorAlreadyActive =
+                !trackedIsLettingGo &&
                 HasSelectedResourceOperator(
                     target,
                     request.selectedCharacterIds);
+            const bool jobWasStartedByTracked =
+                trackedMinesHere &&
+                acceptedOperatorAlreadyActive &&
+                g_activeNativeCommand.resourceTaskIssuedByCommand;
             if (isResourceProduction)
             {
                 int outputQuantity = 0;
@@ -1498,8 +2052,7 @@
                     : "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             // The whole authorized party, not just its primary. Submit accepts a
             // multi-character basis, but this path recorded only the primary and
@@ -1527,7 +2080,8 @@
             g_activeNativeCommand.resourceTaskObserved =
                 acceptedOperatorAlreadyActive;
             g_activeNativeCommand.resourceTaskIssuedByCommand =
-                isResourceProduction && !acceptedOperatorAlreadyActive;
+                isResourceProduction &&
+                (!acceptedOperatorAlreadyActive || jobWasStartedByTracked);
             g_activeNativeCommand.resourceTaskReleaseRequested = false;
             KenshiAgentTelemetry::ResetResourceTaskReleaseConfirmationWindow(
                 g_activeNativeCommand.resourceTaskReleaseWindow);
@@ -1623,8 +2177,7 @@
                 "issued",
                 true,
                 false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId =
                 selectedId;
@@ -1656,6 +2209,71 @@
             g_activeNativeCommand.destinationZ = destination.z;
             g_lastNativeCommandResult = "issued";
             g_lastNativeCommandTarget = target->getKnownName();
+            g_lastNativeCommandTargetId = request.targetId;
+            return;
+        }
+
+        if (isPlaceVisit)
+        {
+            Character* walker = selectedHandle.getCharacter();
+            if (walker == NULL || !walker->isValid())
+            {
+                RejectNativeCommand(request, "selection_mismatch");
+                return;
+            }
+            Building* place = FindExactPlace(walker, request.targetId);
+            if (place == NULL)
+            {
+                RejectNativeCommand(request, "target_lifetime_changed");
+                return;
+            }
+            bool everybodyInside = true;
+            for (unsigned int index = 0;
+                 index < selectedHandles.size();
+                 ++index)
+            {
+                Character* member = selectedHandles[index].getCharacter();
+                if (member == NULL || !member->isValid())
+                {
+                    RejectNativeCommand(request, "selection_mismatch");
+                    return;
+                }
+                if (!SameHandleIdentity(
+                        member->isIndoors(), place->getHandle()))
+                {
+                    everybodyInside = false;
+                }
+            }
+            if (everybodyInside)
+            {
+                RejectNativeCommand(request, "target_already_reached");
+                return;
+            }
+
+            const Ogre::Vector3 origin = walker->getPosition();
+            const bool openToWalkIn = IsPlaceOpenToWalkIn(place, walker);
+            const Ogre::Vector3 destination =
+                OrderSelectedToPlace(player, place, walker, openToWalkIn);
+            AddNativeAcknowledgement(request, "accepted", "issued", true, false);
+            BeginActiveNativeCommand(request);
+            g_activeNativeCommand.targetId = request.targetId;
+            g_activeNativeCommand.selectedCharacterId = selectedId;
+            g_activeNativeCommand.selectedCharacterIds =
+                request.selectedCharacterIds;
+            g_activeNativeCommand.targetHandle = place->getHandle();
+            g_activeNativeCommand.selectedHandle = selectedHandle;
+            g_activeNativeCommand.isWalk = true;
+            g_activeNativeCommand.hasFixedDestination = true;
+            g_activeNativeCommand.isPlaceVisit = true;
+            g_activeNativeCommand.placeOpenToWalkIn = openToWalkIn;
+            g_activeNativeCommand.targetKind = NATIVE_TARGET_NONE;
+            g_activeNativeCommand.expectedTask = NULL_TASK;
+            g_activeNativeCommand.originX = origin.x;
+            g_activeNativeCommand.originZ = origin.z;
+            g_activeNativeCommand.destinationX = destination.x;
+            g_activeNativeCommand.destinationZ = destination.z;
+            g_lastNativeCommandResult = "issued";
+            g_lastNativeCommandTarget = place->getName();
             g_lastNativeCommandTargetId = request.targetId;
             return;
         }
@@ -1693,8 +2311,7 @@
                 destination,
                 false);
             AddNativeAcknowledgement(request, "accepted", "issued", true, false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId = request.targetId;
             g_activeNativeCommand.selectedCharacterId = selectedId;
             g_activeNativeCommand.selectedCharacterIds =
@@ -1748,41 +2365,8 @@
 
             const Ogre::Vector3 origin = walker->getPosition();
             Ogre::Vector3 destination = origin;
-            bool foundDoor = false;
-            float bestDistanceSquared = 0.0f;
-            for (lektor<Building*>::iterator doorIt = building->doors.begin();
-                 doorIt != building->doors.end();
-                 ++doorIt)
-            {
-                Building* doorBuilding = *doorIt;
-                if (doorBuilding == NULL || !doorBuilding->isValid())
-                    continue;
-                DoorStuff* door = doorBuilding->getDoor();
-                if (door == NULL ||
-                    !door->isValid() ||
-                    door->isDisabled() ||
-                    door->isLocked())
-                {
-                    continue;
-                }
-                const Ogre::Vector3 candidate =
-                    door->getDoorPosOutside_extraFarOut(1.0f);
-                const float dx = candidate.x - origin.x;
-                const float dz = candidate.z - origin.z;
-                const float distanceSquared = dx * dx + dz * dz;
-                if (!foundDoor || distanceSquared < bestDistanceSquared)
-                {
-                    foundDoor = true;
-                    bestDistanceSquared = distanceSquared;
-                    // Component copies avoid Ogre's imported Vector3
-                    // assignment operator, which the KenshiLib import library
-                    // does not provide to this plug-in.
-                    destination.x = candidate.x;
-                    destination.y = candidate.y;
-                    destination.z = candidate.z;
-                }
-            }
-            if (!foundDoor)
+            if (!FindNearestDoorPoint(
+                    building, walker, origin, false, destination))
             {
                 RejectNativeCommand(request, "no_usable_exit");
                 return;
@@ -1795,8 +2379,7 @@
                 destination,
                 false);
             AddNativeAcknowledgement(request, "accepted", "issued", true, false);
-            g_activeNativeCommand.active = true;
-            g_activeNativeCommand.commandId = request.commandId;
+            BeginActiveNativeCommand(request);
             g_activeNativeCommand.targetId.clear();
             g_activeNativeCommand.destinationId.clear();
             g_activeNativeCommand.selectedCharacterId = selectedId;
@@ -1861,17 +2444,15 @@
         }
 
         const hand& targetHandle = target->getHandle();
-        Building* destinationIndoors = target->isIndoors().getBuilding();
-        // The same order a player issues by right-clicking: walk there, and
-        // enter the destination's building if it is inside one. Unlike
-        // PLAYER_TALK_TO it opens no conversation on arrival, which is what
-        // makes it usable for going somewhere rather than talking to someone.
-        player->newPlayerTaskSelectedCharacters(
+        // The same order a player issues by right-clicking. Unlike
+        // PLAYER_TALK_TO, MOVE_CUS_ORDERED opens no conversation on arrival,
+        // which is what makes it usable for going somewhere rather than
+        // talking to someone.
+        OrderSelectionToPerson(
+            player,
+            selectedHandles,
             (isMove || isSquadRegroup) ? MOVE_CUS_ORDERED : PLAYER_TALK_TO,
-            targetHandle,
-            destinationIndoors,
-            target->getPosition(),
-            false);
+            target);
 
         AddNativeAcknowledgement(
             request,
@@ -1879,8 +2460,7 @@
             "issued",
             true,
             false);
-        g_activeNativeCommand.active = true;
-        g_activeNativeCommand.commandId = request.commandId;
+        BeginActiveNativeCommand(request);
         g_activeNativeCommand.targetId = request.targetId;
         g_activeNativeCommand.selectedCharacterId =
             selectedId;

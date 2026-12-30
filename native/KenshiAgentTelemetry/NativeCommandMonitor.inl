@@ -142,7 +142,18 @@
                           gui, g_activeNativeCommand.destinationId)
                     : NULL;
             if (firstWindow == NULL || secondWindow == NULL)
+            {
+                // Kenshi may never open the pair, and says nothing when it
+                // does not.
+                if (GetTickCount() -
+                        g_activeNativeCommand.tradeWindowStartedTick >=
+                    10000)
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled", "trade_window_timeout");
+                }
                 return;
+            }
 
             // Open is not the same as reachable, and `showTradeWindow` does not
             // care: it draws whichever two hands it is given, from any distance.
@@ -255,8 +266,12 @@
                 // and mining already rely on. Kenshi holding the exact ordered
                 // task against the exact ordered person is the only evidence
                 // that the order took; nothing else here can say so.
-                if (HasExactContextGoal(
-                        walker,
+                if (AnySelectedHasExactContextGoal(
+                        selectedHandles,
+                        g_activeNativeCommand.expectedTask,
+                        current->getHandle()) ||
+                    AnySelectedWalkingInForOrder(
+                        selectedHandles,
                         g_activeNativeCommand.expectedTask,
                         current->getHandle()))
                 {
@@ -288,10 +303,58 @@
                         "target_lifetime_changed");
                     return;
                 }
-                if (HasExactContextGoal(
-                        walker,
+                if (AnySelectedHasExactContextGoal(
+                        selectedHandles,
+                        g_activeNativeCommand.expectedTask,
+                        current->getHandle()) ||
+                    AnySelectedWalkingInForOrder(
+                        selectedHandles,
                         g_activeNativeCommand.expectedTask,
                         current->getHandle()))
+                {
+                    FinishActiveNativeCommand(
+                        "completed",
+                        "context_task_started");
+                    return;
+                }
+            }
+            else if (g_activeNativeCommand.targetKind ==
+                     NATIVE_TARGET_WORLD_OBJECT)
+            {
+                RootObject* target =
+                    g_activeNativeCommand.targetHandle.getRootObject();
+                const bool instantGroundConsumptionOrder =
+                    g_activeNativeCommand.expectedTask == PICKUP ||
+                    g_activeNativeCommand.expectedTask == EAT_FOOD_ON_GROUND;
+                if (target == NULL || !target->isValid())
+                {
+                    if (instantGroundConsumptionOrder &&
+                        !(ou != NULL && ou->isPaused()))
+                    {
+                        FinishActiveNativeCommand(
+                            "completed",
+                            "context_task_started");
+                        return;
+                    }
+                    FinishActiveNativeCommand(
+                        "cancelled",
+                        "target_lifetime_changed");
+                    return;
+                }
+                if (StableEntityId(target->getHandle()) !=
+                    g_activeNativeCommand.targetId)
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled",
+                        "target_lifetime_changed");
+                    return;
+                }
+                const bool allowQueuedOrder = !(ou != NULL && ou->isPaused());
+                if (AnySelectedHasAdoptedObjectOrder(
+                        selectedHandles,
+                        g_activeNativeCommand.expectedTask,
+                        target->getHandle(),
+                        allowQueuedOrder))
                 {
                     FinishActiveNativeCommand(
                         "completed",
@@ -469,9 +532,16 @@
                     if (state == KenshiAgentTelemetry::
                             RESOURCE_PRODUCTION_TASK_ENDED)
                     {
+                        const std::string idleReason =
+                            ReachedMachineIdleReason(
+                                contextTarget,
+                                g_activeNativeCommand.expectedTask,
+                                selectedHandles);
                         FinishActiveNativeCommand(
                             "cancelled",
-                            "resource_task_ended_without_output");
+                            idleReason.empty()
+                                ? "resource_task_ended_without_output"
+                                : idleReason.c_str());
                         return;
                     }
                     if (resourceTaskActive)
@@ -537,11 +607,19 @@
                 // no order and no goal is not stuck: Kenshi took the order and
                 // let it go, and reporting that as `movement_stalled` sends the
                 // agent to look at pathing for a problem that was never there.
+                // A machine that cannot be worked is a third: whoever reached a
+                // full ore deposit is standing exactly where they were sent.
+                const std::string idleReason = ReachedMachineIdleReason(
+                    g_activeNativeCommand.targetHandle.getBuilding(),
+                    g_activeNativeCommand.expectedTask,
+                    selectedHandles);
                 FinishActiveNativeCommand(
                     "cancelled",
-                    HoldsNoOrderAtAll(walker)
-                        ? "order_not_retained"
-                        : "movement_stalled");
+                    !idleReason.empty()
+                        ? idleReason.c_str()
+                        : AllSelectedHoldNoOrderAtAll(selectedHandles)
+                            ? "order_not_retained"
+                            : "movement_stalled");
             }
             return;
         }
@@ -638,15 +716,19 @@
                     KenshiAgentTelemetry::NativeMovementPosition position;
                     position.x = memberPosition.x;
                     position.z = memberPosition.z;
+                    position.walking = IsStillWalking(member);
                     positions.push_back(position);
                 }
                 float stallX = here.x;
                 float stallZ = here.z;
                 const bool currentLegReached = KenshiAgentTelemetry::
-                    HasGroupReachedDestination(
+                    ObserveNativeGroupArrival(
+                        g_activeNativeCommand.stallWindow,
                         positions,
                         destinationX,
                         destinationZ,
+                        KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE,
+                        GetTickCount(),
                         stallX,
                         stallZ);
                 const KenshiAgentTelemetry::NativeMapTravelDecision decision =
@@ -658,12 +740,6 @@
                         g_activeNativeCommand.mapInteriorOrderIssued);
                 if (decision == KenshiAgentTelemetry::MAP_TRAVEL_COMPLETE)
                 {
-                    if (ou != NULL && !ou->isPaused())
-                    {
-                        // Long travel is one controller-owned option. Return
-                        // the newly usable town state deliberately to planning.
-                        ou->togglePause(true);
-                    }
                     FinishActiveNativeCommand(
                         "completed",
                         "map_destination_reached");
@@ -709,6 +785,116 @@
                     FinishActiveNativeCommand(
                         "cancelled",
                         "movement_stalled");
+                }
+                return;
+            }
+            if (g_activeNativeCommand.isPlaceVisit)
+            {
+                Building* place =
+                    g_activeNativeCommand.targetHandle.getBuilding();
+                if (place == NULL ||
+                    !place->isValid() ||
+                    StableEntityId(place->getHandle()) !=
+                        g_activeNativeCommand.targetId)
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled",
+                        "target_lifetime_changed");
+                    return;
+                }
+                std::vector<KenshiAgentTelemetry::NativeMovementPosition>
+                    positions;
+                for (unsigned int index = 0;
+                     index < selectedHandles.size();
+                     ++index)
+                {
+                    Character* member =
+                        selectedHandles[index].getCharacter();
+                    if (member == NULL || !member->isValid())
+                    {
+                        FinishActiveNativeCommand(
+                            "cancelled",
+                            "selection_mismatch");
+                        return;
+                    }
+                    const Ogre::Vector3 memberPosition =
+                        member->getPosition();
+                    KenshiAgentTelemetry::NativeMovementPosition position;
+                    position.x = memberPosition.x;
+                    position.z = memberPosition.z;
+                    position.walking = IsStillWalking(member);
+                    position.sameSideOfWall = SameHandleIdentity(
+                        member->isIndoors(), place->getHandle());
+                    positions.push_back(position);
+                }
+                // Shops lock up at night and open by day, and somebody may still
+                // be on the way when they do.
+                const bool openToWalkIn = IsPlaceOpenToWalkIn(place, walker);
+                if (openToWalkIn && !g_activeNativeCommand.placeOpenToWalkIn)
+                {
+                    // They were only sent as far as the door.
+                    const Ogre::Vector3 inside =
+                        OrderSelectedToPlace(player, place, walker, true);
+                    g_activeNativeCommand.destinationX = inside.x;
+                    g_activeNativeCommand.destinationZ = inside.z;
+                    KenshiAgentTelemetry::ResetNativeMovementStallWindow(
+                        g_activeNativeCommand.stallWindow);
+                }
+                else if (!openToWalkIn &&
+                         g_activeNativeCommand.placeOpenToWalkIn)
+                {
+                    // Nobody is sent back out: either side of the door will do.
+                    Ogre::Vector3 doorstep = here;
+                    if (FindNearestDoorPoint(
+                            place, walker, here, false, doorstep, true))
+                    {
+                        g_activeNativeCommand.destinationX = doorstep.x;
+                        g_activeNativeCommand.destinationZ = doorstep.z;
+                    }
+                }
+                g_activeNativeCommand.placeOpenToWalkIn = openToWalkIn;
+                destinationX = g_activeNativeCommand.destinationX;
+                destinationZ = g_activeNativeCommand.destinationZ;
+                std::vector<KenshiAgentTelemetry::NativeMovementPosition>
+                    atDoor = positions;
+                // Either side of a locked door is at the door.
+                for (unsigned int index = 0; index < atDoor.size(); ++index)
+                    atDoor[index].sameSideOfWall = true;
+                float stallX = here.x;
+                float stallZ = here.z;
+                const bool gathered = KenshiAgentTelemetry::
+                    ObserveNativeGroupArrival(
+                        g_activeNativeCommand.stallWindow,
+                        atDoor,
+                        destinationX,
+                        destinationZ,
+                        KenshiAgentTelemetry::WALK_TO_PERSON_REACH,
+                        GetTickCount(),
+                        stallX,
+                        stallZ);
+                const KenshiAgentTelemetry::NativePlaceVisit visit =
+                    KenshiAgentTelemetry::EvaluateNativePlaceVisit(
+                        g_activeNativeCommand.placeOpenToWalkIn,
+                        positions,
+                        gathered);
+                if (visit != KenshiAgentTelemetry::PLACE_VISIT_CONTINUE)
+                {
+                    FinishActiveNativeCommand(
+                        "completed",
+                        visit == KenshiAgentTelemetry::PLACE_VISIT_ENTERED
+                            ? "place_entered"
+                            : "place_door_reached");
+                    return;
+                }
+                if (KenshiAgentTelemetry::ObserveNativeMovementStall(
+                        g_activeNativeCommand.stallWindow,
+                        false,
+                        stallX,
+                        stallZ,
+                        GetTickCount()))
+                {
+                    FinishActiveNativeCommand(
+                        "cancelled", "movement_stalled");
                 }
                 return;
             }
@@ -761,56 +947,47 @@
             }
             else
             {
-                const float toleranceSquared =
-                    KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE *
-                    KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE;
-                if (selectedHandles.size() > 1)
+                std::vector<KenshiAgentTelemetry::NativeMovementPosition>
+                    positions;
+                const hand personIndoors = g_activeNativeCommand.
+                    targetHandle.getCharacter()->isIndoors();
+                for (unsigned int index = 0;
+                     index < selectedHandles.size();
+                     ++index)
                 {
-                    std::vector<KenshiAgentTelemetry::NativeMovementPosition>
-                        positions;
-                    for (unsigned int index = 0;
-                         index < selectedHandles.size();
-                         ++index)
+                    Character* member =
+                        selectedHandles[index].getCharacter();
+                    if (member == NULL || !member->isValid())
                     {
-                        Character* member =
-                            selectedHandles[index].getCharacter();
-                        if (member == NULL || !member->isValid())
-                        {
-                            FinishActiveNativeCommand(
-                                "cancelled",
-                                "selection_mismatch");
-                            return;
-                        }
-                        const Ogre::Vector3 memberPosition =
-                            member->getPosition();
-                        KenshiAgentTelemetry::NativeMovementPosition position;
-                        position.x = memberPosition.x;
-                        position.z = memberPosition.z;
-                        positions.push_back(position);
+                        FinishActiveNativeCommand(
+                            "cancelled",
+                            "selection_mismatch");
+                        return;
                     }
-                    arrived = KenshiAgentTelemetry::
-                        HasGroupReachedDestination(
-                            positions,
-                            destinationX,
-                            destinationZ,
-                            stallX,
-                            stallZ);
+                    const Ogre::Vector3 memberPosition =
+                        member->getPosition();
+                    KenshiAgentTelemetry::NativeMovementPosition position;
+                    position.x = memberPosition.x;
+                    position.z = memberPosition.z;
+                    position.walking =
+                        IsStillWalking(member) || HoldsPlayerOrder(member);
+                    position.sameSideOfWall = SameHandleIdentity(
+                        member->isIndoors(), personIndoors);
+                    positions.push_back(position);
                 }
-                else
-                {
-                    const float dx = here.x - destinationX;
-                    const float dz = here.z - destinationZ;
-                    arrived = dx * dx + dz * dz <= toleranceSquared;
-                }
+                arrived = KenshiAgentTelemetry::
+                    ObserveNativeGroupArrival(
+                        g_activeNativeCommand.stallWindow,
+                        positions,
+                        destinationX,
+                        destinationZ,
+                        KenshiAgentTelemetry::WALK_TO_PERSON_REACH,
+                        GetTickCount(),
+                        stallX,
+                        stallZ);
             }
             if (arrived)
             {
-                if (g_activeNativeCommand.isSquadRegroup &&
-                    ou != NULL &&
-                    !ou->isPaused())
-                {
-                    ou->togglePause(true);
-                }
                 FinishActiveNativeCommand(
                     "completed",
                     g_activeNativeCommand.isBuildingExit
@@ -856,6 +1033,26 @@
             FinishActiveNativeCommand(
                 "completed",
                 "exact_dialogue_target_open");
+            return;
+        }
+
+        // Whoever Kenshi sends over to talk need not be the one selected first,
+        // so nobody is stuck while any of them is still on the way.
+        if (AnySelectedWalkingToOrder(selectedHandles))
+        {
+            KenshiAgentTelemetry::ResetNativeMovementStallWindow(
+                g_activeNativeCommand.stallWindow);
+            return;
+        }
+        const Ogre::Vector3 standing = selected->getPosition();
+        if (KenshiAgentTelemetry::ObserveNativeMovementStall(
+                g_activeNativeCommand.stallWindow,
+                false,
+                standing.x,
+                standing.z,
+                GetTickCount()))
+        {
+            FinishActiveNativeCommand("cancelled", "movement_stalled");
         }
     }
 

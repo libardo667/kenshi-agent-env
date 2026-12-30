@@ -13,6 +13,7 @@ recall, affordance enumeration, or advisor state to describe itself.
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -20,6 +21,7 @@ from typing import Any
 from .affordances import (
     AffordanceEnumeration,
     enumerate_affordance_set,
+    partly_known_sources,
 )
 from .config import PlanningConfig
 from .continuity import ContinuityLedger
@@ -31,6 +33,7 @@ from .nutrition import (
     roster_nutrition_digest,
 )
 from .observation_budget import budget_observation_payload
+from .wounds import roster_wound_digest
 
 
 def planner_affordance_digest(
@@ -70,6 +73,14 @@ def planner_nutrition_digest(observation: Observation) -> dict[str, Any]:
         observation.telemetry.roster,
         observation.telemetry.selected_character_ids,
     )
+
+
+def planner_wound_digest(observation: Observation) -> dict[str, Any]:
+    """Explain the squad's wounds: what heals, what worsens, and who is out."""
+
+    if observation.telemetry is None:
+        return {}
+    return roster_wound_digest(observation.telemetry.roster)
 
 
 def _planner_json(value: Any) -> str:
@@ -165,6 +176,35 @@ def _project_open_windows(visible_controls: Any) -> list[dict[str, Any]]:
     return projected
 
 
+def _xz_coords(position: Any) -> tuple[float, float] | None:
+    if not isinstance(position, dict):
+        return None
+    x = position.get("x")
+    z = position.get("z")
+    if (
+        isinstance(x, (int, float))
+        and not isinstance(x, bool)
+        and isinstance(z, (int, float))
+        and not isinstance(z, bool)
+    ):
+        return float(x), float(z)
+    return None
+
+
+def _drop_repeated_machines(telemetry: dict[str, Any]) -> None:
+    """State each machine's reading once, and nothing for what is not a machine."""
+
+    already_shown: set[object] = set()
+    for listed in ("world_targets", "discovered_objects"):
+        for entry in telemetry.get(listed) or ():
+            if not isinstance(entry, dict) or "machine" not in entry:
+                continue
+            if entry["machine"] is None or entry.get("id") in already_shown:
+                del entry["machine"]
+            else:
+                already_shown.add(entry.get("id"))
+
+
 def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Remove deterministic runtime mechanics from the playing-model view."""
 
@@ -172,6 +212,49 @@ def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(telemetry, dict):
         return payload
     telemetry["capabilities"] = []
+    _drop_repeated_machines(telemetry)
+    roster = telemetry.get("roster")
+    if isinstance(roster, list):
+        primary_id = telemetry.get("primary_character_id")
+        selected_ids = set(telemetry.get("selected_character_ids") or ())
+        primary_coords: tuple[float, float] | None = None
+        for character in roster:
+            if isinstance(character, dict) and character.get("id") == primary_id:
+                primary_coords = _xz_coords(character.get("position"))
+                break
+        selected_coords: list[tuple[float, float]] = []
+        for character in roster:
+            if not isinstance(character, dict):
+                continue
+            # roster_wounds says all of this, with what it means.
+            character.pop("body_parts", None)
+            coords = _xz_coords(character.get("position"))
+            if primary_coords is not None and coords is not None:
+                character["distance_from_primary"] = (
+                    0.0
+                    if character.get("id") == primary_id
+                    else round(
+                        math.hypot(
+                            coords[0] - primary_coords[0],
+                            coords[1] - primary_coords[1],
+                        ),
+                        1,
+                    )
+                )
+            else:
+                character["distance_from_primary"] = None
+            if character.get("id") in selected_ids and coords is not None:
+                selected_coords.append(coords)
+        if len(selected_coords) >= 2:
+            max_spread = 0.0
+            for idx, (x1, z1) in enumerate(selected_coords):
+                for x2, z2 in selected_coords[idx + 1 :]:
+                    max_spread = max(max_spread, math.hypot(x1 - x2, z1 - z2))
+            telemetry["selection_max_spread_units"] = round(max_spread, 1)
+        elif len(selected_coords) == 1:
+            telemetry["selection_max_spread_units"] = 0.0
+        else:
+            telemetry["selection_max_spread_units"] = None
     ui = telemetry.get("ui")
     if isinstance(ui, dict) and ui.get("visible_controls") is not None:
         open_windows = _project_open_windows(ui.get("visible_controls"))
@@ -210,7 +293,9 @@ def render_planner_payload(
         observation,
         affordance_set=affordance_set,
     )
+    payload["partly_known"] = partly_known_sources(observation)
     payload["roster_nutrition"] = planner_nutrition_digest(observation)
+    payload["roster_wounds"] = planner_wound_digest(observation)
     payload = _project_planner_payload(payload)
     if max_chars is None and max_context_chars is None:
         return _planner_json(payload)
@@ -258,7 +343,6 @@ class PlannerContextAssembler:
             "recent_fieldbook_receipts": self._continuity.recent_fieldbook_receipts,
             "continuity_writes_degraded_reason": authority.writes_degraded_reason,
             "continuity_reads_degraded_reason": authority.reads_degraded_reason,
-            "advisor": self._advisor_availability(observation),
             "memory_search": self._continuity.pending_memory_search,
             "fieldbook_read": self._continuity.pending_fieldbook_read,
             "fieldbook_projects": [],
@@ -277,4 +361,7 @@ class PlannerContextAssembler:
             if authority.reads_degraded_reason is not None:
                 updates["continuity_reads_degraded_reason"] = authority.reads_degraded_reason
                 updates["continuity_writes_degraded_reason"] = authority.writes_degraded_reason
-        return observation.model_copy(update=updates)
+        decorated = observation.model_copy(update=updates)
+        return decorated.model_copy(
+            update={"advisor": self._advisor_availability(decorated)}
+        )

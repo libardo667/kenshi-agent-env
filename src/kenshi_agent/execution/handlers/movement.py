@@ -12,30 +12,44 @@ from ... import native_commands
 from ... import operation_definitions as operations
 from ...config import PlanningConfig
 from ...core.evidence import SemanticActionReceipt
+from ...core.lifecycle import MonitorDisposition
 from ...core.observation import Observation
 from ...core.operation import (
     Action,
+    AddSquadMemberToSelectionAction,
+    AssignCharacterToPlatoonAction,
+    ClearCharacterJobsAction,
     ExitCurrentBuildingAction,
+    GoToPlaceAction,
     MoveInDirectionAction,
     MoveToCharacterAction,
     PauseAction,
     PerformCharacterOrderAction,
+    PerformObjectOrderAction,
     RegroupWithSquadMemberAction,
+    RemoveSquadMemberFromSelectionAction,
     RespondToImmediateThreatAction,
+    SelectPlatoonAction,
     SelectSquadMemberExactAction,
     SetSpeedAction,
     ShiftIntoBodyAction,
+    SplitCharacterToNewPlatoonAction,
     SurveyLocalResourcesAction,
     ThreatResponseStrategy,
     TravelToMapDestinationAction,
 )
-from ...core.telemetry import ContextActionKind
+from ...core.telemetry import (
+    ContextActionKind,
+    NativeCommandAcknowledgement,
+    NativeWireCommand,
+)
 from ...core.transport import (
     ActionReceipt,
     CommandDispatchContext,
     Transition,
 )
 from ...input_boundary import ExecutionToken
+from ...native_results import explain_native_result
 from ...operation_definitions import BoundOperation
 from ...options import (
     NativeMovementAction,
@@ -60,10 +74,35 @@ from .kenshi_surface import KenshiControlSurface
 
 MovementOperation = Callable[..., Coroutine[Any, Any, Transition]]
 PROSPECT_SURVEY_TERMINAL_TIMEOUT_SECONDS = 35.0
+CHARACTER_ORDER_TERMINAL_TIMEOUT_SECONDS = 12.0
 
 
 class MovementMechanicsPort(Protocol):
     async def select_squad_member_exact(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def add_squad_member_to_selection(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def remove_squad_member_from_selection(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def select_platoon(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def assign_character_to_platoon(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def split_character_to_new_platoon(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def clear_character_jobs(
         self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
     ) -> Transition: ...
 
@@ -76,6 +115,10 @@ class MovementMechanicsPort(Protocol):
     ) -> Transition: ...
 
     async def travel_to_map_destination(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def go_to_place(
         self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
     ) -> Transition: ...
 
@@ -100,6 +143,10 @@ class MovementMechanicsPort(Protocol):
     ) -> Transition: ...
 
     async def perform_character_order(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition: ...
+
+    async def perform_object_order(
         self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
     ) -> Transition: ...
 
@@ -147,7 +194,7 @@ class AtomicMovementHandler:
                 reason=(
                     "Native action reached its definition-declared exact terminal."
                     if succeeded
-                    else "Native action lacked its definition-declared exact terminal."
+                    else _unconfirmed_ending(acknowledgement)
                 ),
             )
         accepted = transition.receipt.accepted or transition.receipt.executed
@@ -163,6 +210,19 @@ class AtomicMovementHandler:
         context: OperationContext,
     ) -> OperationResult:
         return _cancelled(active, context)
+
+
+def _unconfirmed_ending(
+    acknowledgement: NativeCommandAcknowledgement | None,
+) -> str:
+    """Say how the mod answered, not only that it was not the hoped-for answer."""
+
+    if acknowledgement is None:
+        return "The mod gave no final answer for this action."
+    return (
+        f"The mod answered {acknowledgement.status.value!r}: "
+        f"{acknowledgement.reason}.{explain_native_result(acknowledgement.reason)}"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,13 +283,18 @@ class ThreatResponseHandler:
             withdrawal_operation=self.withdrawal_operation,
             pause_operation=partial(self.pause_operation, PauseAction(paused=True)),
         )
-        return await run_prepared_option(
-            option,
-            observation,
-            context,
-            allow_concurrent=False,
-            finalize=option.finish,
-        )
+        try:
+            return await run_prepared_option(
+                option,
+                observation,
+                context,
+                allow_concurrent=False,
+                # It is the answer to a fight, and it watches the squad itself.
+                heed_squad_alarm=False,
+                finalize=option.finish,
+            )
+        finally:
+            context.world.squad.fight_was_answered(action.actor_id)
 
     async def cancel(
         self,
@@ -245,6 +310,7 @@ async def run_prepared_option(
     context: OperationContext,
     *,
     allow_concurrent: bool = True,
+    heed_squad_alarm: bool = True,
     finalize: MonitorFinalizer | None = None,
 ) -> OperationResult:
     try:
@@ -272,6 +338,7 @@ async def run_prepared_option(
         command=context.command,
         token=context.token,
         allow_concurrent_planning=allow_concurrent,
+        heed_squad_alarm=heed_squad_alarm,
         finalize=finalize,
         observation=observation,
     )
@@ -281,8 +348,24 @@ async def run_prepared_option(
 def monitored_operation_result(monitored: MonitoredOperationResult) -> OperationResult:
     succeeded = monitored.terminal.status is OptionStatus.SUCCEEDED
     interrupted = monitored.interrupted and monitored.staged_patch is not None
+    # Whether to stop the clock over the news is for whoever asks the agent.
+    handed_back = monitored.lifecycle is not None and monitored.lifecycle.monitor in {
+        MonitorDisposition.DETACHED_ON_SQUAD_ALARM,
+        MonitorDisposition.DETACHED_ON_NEW_OBJECTIVE,
+    }
+    transition = monitored.transition
+    if succeeded:
+        # The receipt was written when Kenshi took the order. What the agent reads
+        # next has to say how it ended; the kernel does the same for a failure.
+        transition = transition.model_copy(
+            update={
+                "receipt": transition.receipt.model_copy(
+                    update={"message": monitored.terminal.reason}
+                )
+            }
+        )
     return _transition_result(
-        monitored.transition,
+        transition,
         status=(
             OperationStatus.INTERRUPTED
             if interrupted
@@ -294,9 +377,11 @@ def monitored_operation_result(monitored: MonitoredOperationResult) -> Operation
         staged_patch=monitored.staged_patch,
         pause_before_replan=(
             not succeeded
+            and not handed_back
             and monitored.transition.observation.telemetry is not None
             and monitored.transition.observation.telemetry.game.paused is False
         ),
+        handed_back=handed_back,
     )
 
 
@@ -317,6 +402,7 @@ def _transition_result(
     reason: str,
     staged_patch: object | None = None,
     pause_before_replan: bool = False,
+    handed_back: bool = False,
 ) -> OperationResult:
     return OperationResult(
         status=status,
@@ -328,6 +414,7 @@ def _transition_result(
         monitoring_started=True,
         staged_patch=staged_patch,
         pause_before_replan=pause_before_replan,
+        handed_back=handed_back,
     )
 
 
@@ -351,6 +438,30 @@ def movement_handlers(
             port.select_squad_member_exact,
             verify_native_terminal=True,
         ),
+        "movement.add_squad_member_to_selection": AtomicMovementHandler(
+            port.add_squad_member_to_selection,
+            verify_native_terminal=True,
+        ),
+        "movement.remove_squad_member_from_selection": AtomicMovementHandler(
+            port.remove_squad_member_from_selection,
+            verify_native_terminal=True,
+        ),
+        "movement.select_platoon": AtomicMovementHandler(
+            port.select_platoon,
+            verify_native_terminal=True,
+        ),
+        "movement.assign_character_to_platoon": AtomicMovementHandler(
+            port.assign_character_to_platoon,
+            verify_native_terminal=True,
+        ),
+        "movement.split_character_to_new_platoon": AtomicMovementHandler(
+            port.split_character_to_new_platoon,
+            verify_native_terminal=True,
+        ),
+        "movement.clear_character_jobs": AtomicMovementHandler(
+            port.clear_character_jobs,
+            verify_native_terminal=True,
+        ),
         "movement.move_to_character": NativeMovementHandler(
             port.move_to_character, planning_config
         ),
@@ -359,6 +470,9 @@ def movement_handlers(
         ),
         "movement.travel_to_map_destination": NativeMovementHandler(
             port.travel_to_map_destination, planning_config
+        ),
+        "movement.go_to_place": NativeMovementHandler(
+            port.go_to_place, planning_config
         ),
         "movement.regroup_with_squad_member": NativeMovementHandler(
             port.regroup_with_squad_member, planning_config
@@ -375,6 +489,9 @@ def movement_handlers(
         ),
         "movement.perform_character_order": NativeMovementHandler(
             port.perform_character_order, planning_config
+        ),
+        "movement.perform_object_order": NativeMovementHandler(
+            port.perform_object_order, planning_config
         ),
         "movement.respond_to_immediate_threat": ThreatResponseHandler(
             port.respond_to_immediate_threat,
@@ -458,6 +575,63 @@ class KenshiMovementMechanics:
             # observed. Wait for that keyed command's terminal; do not race a
             # keyboard playback primitive against the next game update.
             await_terminal_without_playback=True,
+            deferred_terminal_timeout_seconds=CHARACTER_ORDER_TERMINAL_TIMEOUT_SECONDS,
+        )
+
+    async def perform_object_order(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action, command=command, token=token, receipt=self._execute_object_order_operation
+        )
+
+    async def _execute_object_order_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_object_order(
+            cast(PerformObjectOrderAction, action),
+            started,
+            await self._surface.require_command(command),
+        )
+
+    async def _execute_object_order(
+        self,
+        action: PerformObjectOrderAction,
+        started: datetime,
+        command: CommandDispatchContext,
+    ) -> ActionReceipt:
+        """Issue one Kenshi-advertised order against one exact world object."""
+
+        semantic = SemanticActionReceipt(
+            action_kind=action.kind,
+            contract_version=operations.PERFORM_OBJECT_ORDER_DEFINITION.version,
+            target_id=action.target_id,
+            resolved_label=action.order,
+            source_revision=command.based_on_revision,
+            revalidation=(
+                "Re-bound the exact non-character world object and asked Kenshi "
+                "again whether it still advertises this order on it; native code "
+                "owns the issued task and its terminal proof."
+            ),
+        )
+        return await self._surface.run_native_order(
+            action,
+            started,
+            command,
+            target_id=action.target_id,
+            pulse_seconds=self._surface.controls_config.native_movement_pulse_seconds,
+            require_vendor_role=False,
+            wire_fields=operations.wire_fields_for(action),
+            semantic=semantic,
+            continue_until_terminal=True,
+            wire_command=native_commands.NATIVE_OBJECT_ORDER_WIRE_COMMAND,
+            context_action=ContextActionKind(action.order),
+            require_dialogue_target=False,
+            task_started_reasons=(
+                operations.PERFORM_OBJECT_ORDER_DEFINITION.native_task_started_reasons
+            ),
+            await_terminal_without_playback=True,
+            deferred_terminal_timeout_seconds=CHARACTER_ORDER_TERMINAL_TIMEOUT_SECONDS,
         )
 
 
@@ -466,6 +640,66 @@ class KenshiMovementMechanics:
     ) -> Transition:
         return await self._surface.run_exact(
             action, command=command, token=token, receipt=self._execute_select_exact_operation
+        )
+
+    async def add_squad_member_to_selection(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action,
+            command=command,
+            token=token,
+            receipt=self._execute_add_squad_selection_operation,
+        )
+
+    async def remove_squad_member_from_selection(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action,
+            command=command,
+            token=token,
+            receipt=self._execute_remove_squad_selection_operation,
+        )
+
+    async def select_platoon(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action,
+            command=command,
+            token=token,
+            receipt=self._execute_select_platoon_operation,
+        )
+
+    async def assign_character_to_platoon(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action,
+            command=command,
+            token=token,
+            receipt=self._execute_assign_platoon_operation,
+        )
+
+    async def split_character_to_new_platoon(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action,
+            command=command,
+            token=token,
+            receipt=self._execute_split_platoon_operation,
+        )
+
+    async def clear_character_jobs(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action,
+            command=command,
+            token=token,
+            receipt=self._execute_clear_character_jobs_operation,
         )
 
     async def move_in_direction(
@@ -480,6 +714,13 @@ class KenshiMovementMechanics:
     ) -> Transition:
         return await self._surface.run_exact(
             action, command=command, token=token, receipt=self._execute_travel_operation
+        )
+
+    async def go_to_place(
+        self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
+    ) -> Transition:
+        return await self._surface.run_exact(
+            action, command=command, token=token, receipt=self._execute_place_operation
         )
 
     async def regroup_with_squad_member(
@@ -589,6 +830,136 @@ class KenshiMovementMechanics:
             await self._surface.require_command(command),
         )
 
+    async def _execute_atomic_squad_command(
+        self,
+        action: (
+            AddSquadMemberToSelectionAction
+            | RemoveSquadMemberFromSelectionAction
+            | SelectPlatoonAction
+            | AssignCharacterToPlatoonAction
+            | SplitCharacterToNewPlatoonAction
+            | ClearCharacterJobsAction
+        ),
+        started: datetime,
+        command: CommandDispatchContext,
+        *,
+        wire_command: NativeWireCommand,
+        contract_version: str,
+        revalidation: str,
+    ) -> ActionReceipt:
+        pulse_seconds = self._surface.controls_config.native_movement_pulse_seconds
+        semantic = SemanticActionReceipt(
+            action_kind=action.kind,
+            contract_version=contract_version,
+            target_id=action.target_id,
+            source_revision=command.based_on_revision,
+            revalidation=revalidation,
+        )
+        return await self._surface.run_native_order(
+            action,
+            started,
+            command,
+            target_id=action.target_id,
+            pulse_seconds=pulse_seconds,
+            require_vendor_role=False,
+            wire_fields=operations.wire_fields_for(action),
+            semantic=semantic,
+            wire_command=wire_command,
+            require_dialogue_target=False,
+            accepted_is_terminal_error=True,
+        )
+
+    async def _execute_add_squad_selection_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_atomic_squad_command(
+            cast(AddSquadMemberToSelectionAction, action),
+            started,
+            await self._surface.require_command(command),
+            wire_command=native_commands.NATIVE_ADD_SQUAD_SELECTION_WIRE_COMMAND,
+            contract_version=operations.ADD_SQUAD_MEMBER_TO_SELECTION_DEFINITION.version,
+            revalidation=(
+                "Re-bound the unselected living squad member and complete "
+                "selection basis; native code owns multi-selection addition."
+            ),
+        )
+
+    async def _execute_remove_squad_selection_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_atomic_squad_command(
+            cast(RemoveSquadMemberFromSelectionAction, action),
+            started,
+            await self._surface.require_command(command),
+            wire_command=native_commands.NATIVE_REMOVE_SQUAD_SELECTION_WIRE_COMMAND,
+            contract_version=operations.REMOVE_SQUAD_MEMBER_FROM_SELECTION_DEFINITION.version,
+            revalidation=(
+                "Re-bound the selected squad member within a multi-character "
+                "selection; native code owns removal and primary-selection repair."
+            ),
+        )
+
+    async def _execute_select_platoon_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_atomic_squad_command(
+            cast(SelectPlatoonAction, action),
+            started,
+            await self._surface.require_command(command),
+            wire_command=native_commands.NATIVE_SELECT_PLATOON_WIRE_COMMAND,
+            contract_version=operations.SELECT_PLATOON_DEFINITION.version,
+            revalidation=(
+                "Re-bound the exact player platoon and its living members; "
+                "native code owns active-tab switching and whole-platoon selection."
+            ),
+        )
+
+    async def _execute_assign_platoon_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_atomic_squad_command(
+            cast(AssignCharacterToPlatoonAction, action),
+            started,
+            await self._surface.require_command(command),
+            wire_command=native_commands.NATIVE_ASSIGN_PLATOON_WIRE_COMMAND,
+            contract_version=operations.ASSIGN_CHARACTER_TO_PLATOON_DEFINITION.version,
+            revalidation=(
+                "Re-bound the living squad member and distinct destination "
+                "platoon; native code owns platoon reassignment and handle repair."
+            ),
+        )
+
+    async def _execute_split_platoon_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_atomic_squad_command(
+            cast(SplitCharacterToNewPlatoonAction, action),
+            started,
+            await self._surface.require_command(command),
+            wire_command=native_commands.NATIVE_SPLIT_PLATOON_WIRE_COMMAND,
+            contract_version=operations.SPLIT_CHARACTER_TO_NEW_PLATOON_DEFINITION.version,
+            revalidation=(
+                "Re-bound the living squad member inside a multi-member platoon; "
+                "native code owns squad creation, container migration, and handle repair."
+            ),
+        )
+
+    async def _execute_clear_character_jobs_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_atomic_squad_command(
+            cast(ClearCharacterJobsAction, action),
+            started,
+            await self._surface.require_command(command),
+            wire_command=native_commands.NATIVE_CLEAR_CHARACTER_JOBS_WIRE_COMMAND,
+            contract_version=operations.CLEAR_CHARACTER_JOBS_DEFINITION.version,
+            revalidation=(
+                "Re-bound the living squad member holding clearable standing jobs "
+                "or non-slave permanent jobs; native code clears player jobs while "
+                "preserving _SLAVE_OBEDIENCE."
+            ),
+        )
+
     async def _execute_direction_operation(
         self, action: Action, started: datetime, command: CommandDispatchContext | None
     ) -> ActionReceipt:
@@ -603,6 +974,15 @@ class KenshiMovementMechanics:
     ) -> ActionReceipt:
         return await self._execute_map_travel(
             cast(TravelToMapDestinationAction, action),
+            started,
+            await self._surface.require_command(command),
+        )
+
+    async def _execute_place_operation(
+        self, action: Action, started: datetime, command: CommandDispatchContext | None
+    ) -> ActionReceipt:
+        return await self._execute_go_to_place(
+            cast(GoToPlaceAction, action),
             started,
             await self._surface.require_command(command),
         )
@@ -715,10 +1095,38 @@ class KenshiMovementMechanics:
             continue_until_terminal=True,
             wire_command=native_commands.NATIVE_MAP_TRAVEL_WIRE_COMMAND,
             require_dialogue_target=False,
-            # Long travel is the highest world-streaming-pressure phase. The
-            # runtime enforces 1x even if a previous stationary operation left
-            # the game running faster.
-            running_speed_gear=1,
+        )
+
+    async def _execute_go_to_place(
+        self,
+        action: GoToPlaceAction,
+        started: datetime,
+        command: CommandDispatchContext,
+    ) -> ActionReceipt:
+        """Issue one order to walk into an exact building."""
+
+        semantic = SemanticActionReceipt(
+            action_kind=action.kind,
+            contract_version=operations.GO_TO_PLACE_DEFINITION.version,
+            target_id=action.place_id,
+            source_revision=command.based_on_revision,
+            revalidation=(
+                "Found the exact building again; native code owns the door, the "
+                "route and when everybody is inside."
+            ),
+        )
+        return await self._surface.run_native_order(
+            action,
+            started,
+            command,
+            target_id=action.place_id,
+            pulse_seconds=self._surface.controls_config.native_movement_pulse_seconds,
+            require_vendor_role=False,
+            wire_fields=operations.wire_fields_for(action),
+            semantic=semantic,
+            continue_until_terminal=True,
+            wire_command=native_commands.NATIVE_GO_TO_PLACE_WIRE_COMMAND,
+            require_dialogue_target=False,
         )
 
     async def _execute_squad_regroup(
@@ -752,7 +1160,6 @@ class KenshiMovementMechanics:
             continue_until_terminal=True,
             wire_command=native_commands.NATIVE_SQUAD_REGROUP_WIRE_COMMAND,
             require_dialogue_target=False,
-            running_speed_gear=1,
             expected_actor_id=action.actor_id,
         )
 

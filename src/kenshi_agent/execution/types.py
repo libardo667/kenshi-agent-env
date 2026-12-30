@@ -123,6 +123,8 @@ class OperationResult:
     monitoring_started: bool = False
     staged_patch: object | None = None
     pause_before_replan: bool = False
+    handed_back: bool = False
+    """Cut short to ask the agent, with nothing wrong with the operation."""
 
     @property
     def succeeded(self) -> bool:

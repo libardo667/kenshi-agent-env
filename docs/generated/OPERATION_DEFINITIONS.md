@@ -12,19 +12,23 @@ Internal-only definitions are controller phases or runtime operations;
 they still bind through this registry but are not planner-visible offers.
 
 ```text
-definitions             27
-adapter operation kinds  27
-adapter routes           27
-adapters                 13
+definitions             35
+adapter operation kinds  35
+adapter routes           35
+adapters                 14
 ownership proof         PASS
 
 DEFINITIONS
   activate_ui_control                 resources.activate_ui_control                           ActivateUIControlAction [native_and_composite]
+  add_squad_member_to_selection       movement.add_squad_member_to_selection                  AddSquadMemberToSelectionAction [characters]
   approach_dialogue_target            dialogue.approach_dialogue_target                       ApproachDialogueTargetAction [dialogue_targets]
+  assign_character_to_platoon         movement.assign_character_to_platoon                    AssignCharacterToPlatoonAction [characters]
+  clear_character_jobs                movement.clear_character_jobs                           ClearCharacterJobsAction [characters]
   close_active_interface              resources.close_active_interface                        CloseActiveInterfaceAction [interface_exit]
   confirm_character_editor            resources.confirm_character_editor                      ConfirmCharacterEditorAction [character_editor]
   consult_advisor                     cognition.advisor                                       ConsultAdvisorAction [runtime]
   exit_current_building               movement.exit_current_building                          ExitCurrentBuildingAction [native_and_composite]
+  go_to_place                         movement.go_to_place                                    GoToPlaceAction [places]
   move_in_direction                   movement.move_in_direction                              MoveInDirectionAction [native_and_composite]
   move_to_character                   movement.move_to_character                              MoveToCharacterAction [characters]
   noop                                runtime.noop                                            NoopAction [runtime]
@@ -32,15 +36,19 @@ DEFINITIONS
   pause                               runtime.pause                                           PauseAction [runtime]
   perform_character_order             movement.perform_character_order                        PerformCharacterOrderAction [character_orders]
   perform_context_action              resources.perform_context_action                        PerformContextAction [context_orders]
+  perform_object_order                movement.perform_object_order                           PerformObjectOrderAction [context_orders]
   produce_resource_output             resources.produce_resource_output                       ProduceResourceOutputAction [native_and_composite]
   read_fieldbook                      cognition.fieldbook                                     ReadFieldbookAction [runtime]
   recall_memory                       cognition.memory                                        RecallMemoryAction [runtime]
   regroup_with_squad_member           movement.regroup_with_squad_member                      RegroupWithSquadMemberAction [characters]
+  remove_squad_member_from_selection  movement.remove_squad_member_from_selection             RemoveSquadMemberFromSelectionAction [characters]
   respond_to_immediate_threat         movement.respond_to_immediate_threat                    RespondToImmediateThreatAction [characters]
   select_dialogue_option              resources.select_dialogue_option                        SelectDialogueOptionAction [dialogue_options]
+  select_platoon                      movement.select_platoon                                 SelectPlatoonAction [characters]
   select_squad_member_exact           movement.select_squad_member_exact                      SelectSquadMemberExactAction [characters]
   set_speed                           runtime.set_speed                                       SetSpeedAction [runtime]
   shift_into_body                     movement.shift_into_body                                ShiftIntoBodyAction [body_shift]
+  split_character_to_new_platoon      movement.split_character_to_new_platoon                 SplitCharacterToNewPlatoonAction [characters]
   stop                                runtime.stop                                            StopAction [runtime]
   survey_local_resources              movement.survey_local_resources                         SurveyLocalResourcesAction [native_and_composite]
   transfer_item                       resources.transfer_item                                 TransferItemAction [item_transfers]
@@ -52,13 +60,14 @@ SOURCE-SPECIFIC COMPLETENESS BOUNDARIES
   dialogue_options: The producer exports the complete rendered reply list. Empty captions and captions beyond the 500-character exact-address contract are withheld.
   interface_exit: Native cleanup covers Prospecting, dialogue, message boxes, trade and inventory windows, and ordinary registered GUI windows.
   runtime: Only choices applicable to the current run state.
-  context_orders: Only squad-character first_aid is emitted here. Natural-resource operate is an indefinite standing job and is withheld in favor of the monitored produce_resource_output operation. Every other telemetry context action is withheld rather than routed through the retired pointer path.
+  context_orders: Emits standing natural-resource operate jobs (when complete engine operator state is exported), squad-character first_aid (when not superseded by probed character orders), and every probed context-menu order Kenshi advertises on non-character discovered world objects. Unprobed or unverified context actions are withheld rather than routed through the retired pointer path.
   body_shift: Native-assisted stable identity and nearby-character evidence; a body outside the reported radius cannot be offered and a hostile one is deliberately withheld.
-  character_orders: Bounded by the native probe budget: the nearest few people are asked what they afford, and the rest report that they were not asked.
+  character_orders: Bounded by the native probe budget: the nearest few people and player squadmates are asked what they afford, and the rest report that they were not asked.
   item_transfers: Uncapped across the currently exported open inventories. Native model capacity and simplified shop pricing are enforced at dispatch; Kenshi's richer trade and theft adjudication is not claimed.
-  trade_windows: Unknown or greater-than-30-unit distance is withheld before rendering. After a local open, Kenshi's exact trade-range predicate remains the terminal authority; nearby people remain subject to the stable owner cap.
+  trade_windows: Unknown or greater-than-30-unit distance is withheld before rendering. Uncapped and distance-sorted within each category; after a local open, Kenshi's exact trade-range predicate remains the terminal authority.
   dialogue_targets: Native-assisted stable identity and dialogue-role evidence.
   characters: Offers require the source-specific selection, identity, geometry, and safety facts.
   map: Only destinations with authoritative current travel applicability.
+  places: Buildings that everybody selected is already in are left out.
   native_and_composite: Only operations with a current binder and declared runtime completion boundary. Resource production stops at observed output; transferring that output remains a separate inventory operation.
 ```

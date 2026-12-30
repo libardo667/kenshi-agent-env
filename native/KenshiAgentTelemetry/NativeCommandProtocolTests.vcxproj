@@ -87,12 +87,15 @@
   <ItemGroup>
     <ClInclude Include="GameplayCapabilities.generated.h" />
     <ClInclude Include="InventoryScreenSemantics.h" />
+    <ClInclude Include="InventoryTransferSemantics.h" />
     <ClInclude Include="RuntimeContextMenuSemantics.h" />
     <ClInclude Include="NativeCommandProtocol.h" />
     <ClInclude Include="NativeCommandTiming.h" />
     <ClInclude Include="NativeMovementSemantics.h" />
+    <ClInclude Include="RequestFileWatch.h" />
     <ClInclude Include="ResourceProductionSemantics.h" />
     <ClInclude Include="WorldTargetProtocol.h" />
+    <ClInclude Include="WoundTelemetry.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

@@ -56,6 +56,29 @@
       "title": "ActivateUIControlAction",
       "type": "object"
     },
+    "AddSquadMemberToSelectionAction": {
+      "additionalProperties": false,
+      "description": "Add one exact squad member to the current native multi-selection.",
+      "properties": {
+        "kind": {
+          "const": "add_squad_member_to_selection",
+          "default": "add_squad_member_to_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "AddSquadMemberToSelectionAction",
+      "type": "object"
+    },
     "AdvisorBriefEvidence": {
       "additionalProperties": false,
       "description": "Advice, not world evidence. Rendered as such wherever it is stored.",
@@ -131,6 +154,7 @@
         "squad",
         "nearby_character",
         "map",
+        "place",
         "native_operation",
         "composite_operation"
       ],
@@ -246,6 +270,36 @@
       "title": "ApproachDialogueTargetAction",
       "type": "object"
     },
+    "AssignCharacterToPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Reassign one exact player character into an existing player platoon.",
+      "properties": {
+        "kind": {
+          "const": "assign_character_to_platoon",
+          "default": "assign_character_to_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "destination_platoon_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Destination Platoon Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "destination_platoon_id"
+      ],
+      "title": "AssignCharacterToPlatoonAction",
+      "type": "object"
+    },
     "BoundAffordance": {
       "additionalProperties": false,
       "description": "Runtime provenance retained after an exact affordance selection is compiled.",
@@ -358,6 +412,29 @@
         "path"
       ],
       "title": "CapabilityCondition",
+      "type": "object"
+    },
+    "ClearCharacterJobsAction": {
+      "additionalProperties": false,
+      "description": "Clear standing jobs and non-slave permanent jobs for one player character.",
+      "properties": {
+        "kind": {
+          "const": "clear_character_jobs",
+          "default": "clear_character_jobs",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "ClearCharacterJobsAction",
       "type": "object"
     },
     "ClickAction": {
@@ -747,6 +824,29 @@
       ],
       "title": "FieldbookProjectStatus",
       "type": "string"
+    },
+    "GoToPlaceAction": {
+      "additionalProperties": false,
+      "description": "Walk into one exact building nearby, or up to its door if it is locked.\n\nNative code finds the building again by its identity, picks the door and\ndecides when everybody selected is inside. The planner supplies no door,\ncoordinates or bearing.",
+      "properties": {
+        "kind": {
+          "const": "go_to_place",
+          "default": "go_to_place",
+          "title": "Kind",
+          "type": "string"
+        },
+        "place_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Place Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place_id"
+      ],
+      "title": "GoToPlaceAction",
+      "type": "object"
     },
     "HotkeyAction": {
       "additionalProperties": false,
@@ -1253,6 +1353,37 @@
       "title": "PerformContextAction",
       "type": "object"
     },
+    "PerformObjectOrderAction": {
+      "additionalProperties": false,
+      "description": "Issue one order Kenshi currently advertises on one exact world object.\n\nRoutes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`,\nand on the ore deposits `world_targets` lists from farther away (beds, chests,\nlocked doors, cages, campfires, crafting benches, turrets, training dummies,\nground items, etc.) through Kenshi's native `newPlayerTaskSelectedCharacters`\ndispatcher without hand-written verb fences.",
+      "properties": {
+        "kind": {
+          "const": "perform_object_order",
+          "default": "perform_object_order",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "order": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "order"
+      ],
+      "title": "PerformObjectOrderAction",
+      "type": "object"
+    },
     "PlanOutcomeEvidence": {
       "additionalProperties": false,
       "properties": {
@@ -1333,6 +1464,24 @@
               "$ref": "#/$defs/SelectSquadMemberExactAction"
             },
             {
+              "$ref": "#/$defs/AddSquadMemberToSelectionAction"
+            },
+            {
+              "$ref": "#/$defs/RemoveSquadMemberFromSelectionAction"
+            },
+            {
+              "$ref": "#/$defs/SelectPlatoonAction"
+            },
+            {
+              "$ref": "#/$defs/AssignCharacterToPlatoonAction"
+            },
+            {
+              "$ref": "#/$defs/SplitCharacterToNewPlatoonAction"
+            },
+            {
+              "$ref": "#/$defs/ClearCharacterJobsAction"
+            },
+            {
               "$ref": "#/$defs/ShiftIntoBodyAction"
             },
             {
@@ -1369,6 +1518,9 @@
               "$ref": "#/$defs/PerformCharacterOrderAction"
             },
             {
+              "$ref": "#/$defs/PerformObjectOrderAction"
+            },
+            {
               "$ref": "#/$defs/RespondToImmediateThreatAction"
             },
             {
@@ -1382,6 +1534,9 @@
             },
             {
               "$ref": "#/$defs/TravelToMapDestinationAction"
+            },
+            {
+              "$ref": "#/$defs/GoToPlaceAction"
             },
             {
               "$ref": "#/$defs/ExitCurrentBuildingAction"
@@ -1504,7 +1659,7 @@
         },
         "minimum_output_quantity": {
           "default": 1,
-          "maximum": 5,
+          "maximum": 10000,
           "minimum": 1,
           "title": "Minimum Output Quantity",
           "type": "integer"
@@ -1691,6 +1846,29 @@
         "memory_id"
       ],
       "title": "ReinforceMemoryOperation",
+      "type": "object"
+    },
+    "RemoveSquadMemberFromSelectionAction": {
+      "additionalProperties": false,
+      "description": "Remove one exact squad member from a multi-character native selection.",
+      "properties": {
+        "kind": {
+          "const": "remove_squad_member_from_selection",
+          "default": "remove_squad_member_from_selection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "RemoveSquadMemberFromSelectionAction",
       "type": "object"
     },
     "ResolveMemoryOperation": {
@@ -1950,6 +2128,29 @@
       "title": "SelectFieldbookProjectOperation",
       "type": "object"
     },
+    "SelectPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Activate one exact player platoon tab and select all of its living members.",
+      "properties": {
+        "kind": {
+          "const": "select_platoon",
+          "default": "select_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SelectPlatoonAction",
+      "type": "object"
+    },
     "SelectSquadMemberExactAction": {
       "additionalProperties": false,
       "description": "Select one exact squad member through native stable identity.",
@@ -2045,6 +2246,29 @@
         "target_id"
       ],
       "title": "ShiftIntoBodyAction",
+      "type": "object"
+    },
+    "SplitCharacterToNewPlatoonAction": {
+      "additionalProperties": false,
+      "description": "Split one exact player character from a multi-member platoon into a new platoon.",
+      "properties": {
+        "kind": {
+          "const": "split_character_to_new_platoon",
+          "default": "split_character_to_new_platoon",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "title": "SplitCharacterToNewPlatoonAction",
       "type": "object"
     },
     "StopAction": {
@@ -2204,7 +2428,7 @@
     },
     "TransferItemAction": {
       "additionalProperties": false,
-      "description": "Move one item between two open inventories, whatever owns them.\n\nLooting a body, buying from a shop, handing something to a squadmate and\nemptying a mining crate are one model-level move with different owners.\nThe plug-in removes the item from the source `Inventory` and tries to add it\nto the destination. When a shop trade is open, the project applies a\ndeliberately simplified price from `Item::getValueSingle`; it does not call\n`InventoryGUI::RClickAutoTrade` or inherit Kenshi's theft, faction-standing,\nstolen-goods, or haggling adjudication.\n\nThe slot is the address. `InventorySection::getItemAt(x, y)` resolves the\nsource item, so `(section_name, slot_x, slot_y)` names it to the model,\nunlike a cell label read off a widget, which names a picture of it.",
+      "description": "Move some of one kind of goods between two open inventories.\n\nLooting a body, buying from a shop, handing something to a squadmate and\nemptying a mining crate are one model-level move with different owners.\nThe plug-in removes the item from the source `Inventory` and tries to add it\nto the destination. When a shop trade is open, the project applies a\ndeliberately simplified price from `Item::getValueSingle`; it does not call\n`InventoryGUI::RClickAutoTrade` or inherit Kenshi's theft, faction-standing,\nstolen-goods, or haggling adjudication.\n\nThe slot is the address. `InventorySection::getItemAt(x, y)` resolves the\nsource item, so `(section_name, slot_x, slot_y)` names it to the model,\nunlike a cell label read off a widget, which names a picture of it.\n\n`quantity` may be more than that one slot holds. Kenshi gives some goods a\nslot each, so the rest come from other slots of the same section holding the\nsame goods.",
       "properties": {
         "kind": {
           "const": "transfer_item",
@@ -2247,6 +2471,16 @@
           "minLength": 1,
           "title": "Item Name",
           "type": "string"
+        },
+        "quantity": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "unit_price": {
+          "title": "Unit Price",
+          "type": "integer"
         }
       },
       "required": [
@@ -2255,7 +2489,9 @@
         "section_name",
         "slot_x",
         "slot_y",
-        "item_name"
+        "item_name",
+        "quantity",
+        "unit_price"
       ],
       "title": "TransferItemAction",
       "type": "object"

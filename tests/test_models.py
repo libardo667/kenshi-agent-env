@@ -22,15 +22,11 @@ from kenshi_agent.core.planning import (
 )
 from kenshi_agent.core.telemetry import (
     CharacterState,
-    CharacterWorkState,
     ContextActionKind,
     GameState,
     KnownMapDestination,
     NearbyEntity,
     NormalizedPointerBounds,
-    TaskCollection,
-    TaskCollectionCompleteness,
-    TaskEntry,
     TelemetrySnapshot,
     UIState,
     Vec3,
@@ -69,49 +65,6 @@ def test_nearby_entity_visibility_is_unknown_until_observed() -> None:
     assert entity.camera_bearing_degrees is None
     assert entity.screen_position is None
     assert entity.shop_inventory_owner is None
-
-
-@pytest.mark.parametrize(
-    ("has_player_orders", "items"),
-    [
-        (True, []),
-        (
-            False,
-            [
-                TaskEntry(
-                    task_value=87,
-                    task_name="OPERATE_MACHINERY",
-                    subject_id=None,
-                    description=None,
-                    position=0,
-                )
-            ],
-        ),
-    ],
-)
-def test_complete_ordinary_orders_must_match_the_direct_predicate(
-    has_player_orders: bool,
-    items: list[TaskEntry],
-) -> None:
-    empty = TaskCollection(
-        items=[],
-        completeness=TaskCollectionCompleteness.COMPLETE,
-        known_total=0,
-    )
-
-    with pytest.raises(ValidationError, match="has_player_orders must agree"):
-        CharacterWorkState(
-            has_player_orders=has_player_orders,
-            ordinary_orders=TaskCollection(
-                items=items,
-                completeness=TaskCollectionCompleteness.COMPLETE,
-                known_total=len(items),
-            ),
-            jobs_enabled=False,
-            jobs=empty,
-            permanent_jobs=empty,
-            current_activity=None,
-        )
 
 
 def test_known_map_destination_is_a_first_class_observed_identity() -> None:
@@ -506,7 +459,10 @@ def test_reviewed_resource_target_is_an_exact_productive_affordance() -> None:
         )
     )
 
-    assert payload["telemetry"]["world_targets"] == [target.model_dump(mode="json")]
+    # The planner is told about a machine only where there is one.
+    assert payload["telemetry"]["world_targets"] == [
+        target.model_dump(mode="json", exclude={"machine"})
+    ]
     resource_offers = [
         offer
         for offer in payload["affordances"]

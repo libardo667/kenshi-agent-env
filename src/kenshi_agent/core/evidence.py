@@ -102,6 +102,8 @@ class PlanDisposition(StrEnum):
     FAILED = "failed"
     ABANDONED = "abandoned"
     TERMINATED = "terminated"
+    HANDED_BACK = "handed_back"
+    """Cut short to ask the agent about something else. The plan was fine."""
 
 
 class PlanOutcome(StrictModel):

@@ -111,7 +111,8 @@ namespace KenshiAgentTelemetry
           dialogueOptionIndex(-1),
           pauseRequested(false),
           speedMultiplier(0.0),
-          quantity(0)
+          quantity(0),
+          unitPrice(0)
     {
     }
 
@@ -173,6 +174,20 @@ namespace KenshiAgentTelemetry
         return command == "pause" || command == "set_speed";
     }
 
+    // A survey borrows the clock and has a window of its own on the way, which
+    // the mod reads and closes. Dropping it halfway would leave that window to
+    // open over whatever came next. It is over within thirty seconds.
+    //
+    // Nothing else needs the next command to wait. An order replaces the one
+    // before it, exactly as a second right-click does.
+    bool NativeCommandMustWaitFor(
+        const std::string& trackedCommand,
+        const std::string& newCommand)
+    {
+        return trackedCommand == "survey_local_resources" &&
+               !NativeCommandControlsTime(newCommand);
+    }
+
     bool NativeCommandCarriesDirection(const std::string& command)
     {
         return command == "move_in_direction";
@@ -203,8 +218,15 @@ namespace KenshiAgentTelemetry
                command == "shift_body_platoon" ||
                command == "shift_into_body" ||
                command == "select_squad_member" ||
+               command == "add_squad_member_to_selection" ||
+               command == "remove_squad_member_from_selection" ||
+               command == "select_platoon" ||
+               command == "assign_character_to_platoon" ||
+               command == "split_character_to_new_platoon" ||
+               command == "clear_character_jobs" ||
                command == "regroup_with_squad_member" ||
                command == "travel_to_map_destination" ||
+               command == "go_to_place" ||
                command == "perform_context_action" ||
                // One order, on one nearby person, named by Kenshi's own task
                // vocabulary. Deliberately not a verb per gameplay action: the
@@ -212,6 +234,7 @@ namespace KenshiAgentTelemetry
                // looting, and first aid arrive through the same command rather
                // than as three hand-written whitelists.
                command == "perform_character_order" ||
+               command == "perform_object_order" ||
                command == "select_dialogue_option" ||
                command == "activate_ui_control" ||
                command == "produce_resource_output" ||
@@ -408,7 +431,9 @@ namespace KenshiAgentTelemetry
             "dialogue_option_text",
             "paused",
             "speed_multiplier",
-            "quantity"
+            "quantity",
+            "item_name",
+            "unit_price"
         };
         static const char* const revisionKeys[] = {
             "telemetry_sequence",
@@ -454,6 +479,8 @@ namespace KenshiAgentTelemetry
             request.speedMultiplier =
                 root.get<double>("speed_multiplier", 0.0);
             request.quantity = root.get<int>("quantity", 0);
+            request.itemName = root.get<std::string>("item_name", "");
+            request.unitPrice = root.get<int>("unit_price", 0);
             request.basedOnTelemetrySequence =
                 root.get<unsigned long long>(
                     "based_on_revision.telemetry_sequence",
@@ -476,7 +503,7 @@ namespace KenshiAgentTelemetry
                 request.targetId.size() > 200 ||
                 request.contextAction.size() > 80 ||
                 request.minimumOutputQuantity < 1 ||
-                request.minimumOutputQuantity > 5 ||
+                request.minimumOutputQuantity > 10000 ||
                 request.destinationId.size() > 200 ||
                 request.sectionName.size() > 80 ||
                 request.saveName.size() > 80 ||
@@ -652,9 +679,12 @@ namespace KenshiAgentTelemetry
                 rejectionReason = "malformed_request";
                 return false;
             }
-            if (request.quantity < 0 ||
-                request.quantity > 1000 ||
-                (request.command != "transfer_item" && request.quantity != 0))
+            // A transfer always says how many of what; nothing else has goods.
+            if (request.command == "transfer_item"
+                    ? request.quantity < 1 || request.itemName.empty() ||
+                          request.itemName.size() > 800
+                    : request.quantity != 0 || !request.itemName.empty() ||
+                          request.unitPrice != 0)
             {
                 rejectionReason = "malformed_request";
                 return false;
@@ -665,10 +695,20 @@ namespace KenshiAgentTelemetry
                 rejectionReason = "malformed_request";
                 return false;
             }
+            if (request.command == "assign_character_to_platoon" &&
+                (request.destinationId.empty() ||
+                 request.destinationId == request.targetId ||
+                 !request.sectionName.empty()))
+            {
+                rejectionReason = "malformed_request";
+                return false;
+            }
             const bool isContextAction =
                 request.command == "perform_context_action";
             const bool isCharacterOrder =
                 request.command == "perform_character_order";
+            const bool isObjectOrder =
+                request.command == "perform_object_order";
             // Kenshi's own TradeWindowType rides in the action field, so a
             // pairing always says which kind it is. This rule is stated here
             // and again in Python's `NATIVE_COMMANDS_NAMING_AN_ACTION`, and
@@ -688,7 +728,7 @@ namespace KenshiAgentTelemetry
                     return false;
                 }
             }
-            else if (isCharacterOrder || isTradeWindow)
+            else if (isCharacterOrder || isObjectOrder || isTradeWindow)
             {
                 // The order is named, not enumerated here: the plugin resolves
                 // it against Kenshi's task vocabulary and then asks Kenshi

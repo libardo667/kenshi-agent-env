@@ -337,8 +337,7 @@ def test_set_speed_unpause_requires_explicit_profile_authority() -> None:
     assert OperationPolicy(enabled).validate(action, paused) == action
 
 
-def test_direct_faster_live_playback_is_blocked_even_when_unpause_is_allowed() -> None:
-    action = SetSpeedAction(speed=3)
+def test_direct_faster_live_playback_is_allowed_for_all_gears_when_running() -> None:
     running = Observation(
         run_id="run",
         step_index=0,
@@ -348,10 +347,10 @@ def test_direct_faster_live_playback_is_blocked_even_when_unpause_is_allowed() -
             game=GameState(loaded=True, paused=False, speed_multiplier=1.0),
         ),
     )
-    enabled = safety_config().model_copy(update={"allow_live_unpause_actions": True})
-
-    with pytest.raises(SafetyViolation, match="Direct faster playback is blocked"):
-        OperationPolicy(enabled).validate(action, running)
+    policy = OperationPolicy(safety_config())
+    for gear in (1, 2, 3):
+        action = SetSpeedAction(speed=gear)
+        assert policy.validate(action, running) == action
 
 
 @pytest.mark.parametrize(

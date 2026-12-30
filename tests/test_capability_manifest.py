@@ -49,16 +49,16 @@ def test_manifest_has_exact_categories_sorted_rows_and_linkage() -> None:
     )
     assert all(row.semantic_effects for row in manifest.capabilities)
     assert Counter(row.kind for row in manifest.capabilities) == Counter(
-        action=27,
+        action=35,
         sensing=27,
-        representation=13,
+        representation=14,
         memory=1,
         verification=1,
         recovery=1,
     )
     assert Counter(row.evidence_state for row in manifest.capabilities) == Counter(
-        proven=24,
-        unproven=45,
+        proven=32,
+        unproven=46,
         unsupported=1,
     )
     unsupported = next(
@@ -210,7 +210,7 @@ def test_native_header_projection_is_byte_stable(tmp_path: Path) -> None:
     assert fresh.read_bytes() == committed.read_bytes()
 
 
-def test_native_header_matches_historical_projection() -> None:
+def test_native_header_matches_historical_projection(tmp_path: Path) -> None:
     shallow = subprocess.check_output(
         ["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT, text=True
     ).strip()
@@ -218,12 +218,21 @@ def test_native_header_matches_historical_projection() -> None:
         ["git", "cat-file", "-e", G13_PARENT_COMMIT], cwd=ROOT, capture_output=True
     ).returncode:
         pytest.skip("Shallow clone lacks the G13 baseline. Fetch full history for this comparison.")
-    committed = ROOT / "native" / "KenshiAgentTelemetry" / "GameplayCapabilities.generated.h"
     parent = subprocess.run(
         ["git", "show", f"{G13_PARENT_COMMIT}:native/KenshiAgentTelemetry/GameplayCapabilities.generated.h"],
         cwd=ROOT, capture_output=True, check=True,
     ).stdout
-    assert committed.read_bytes() == parent
+    parent_text = parent.decode("utf-8")
+    current = json.loads(CAPABILITY_MANIFEST.read_text(encoding="utf-8"))
+    g13_subset = {
+        "schema_version": current["schema_version"],
+        "always": [entry for entry in current["always"] if f'"{entry["name"]}"' in parent_text],
+        "conditional": [entry for entry in current["conditional"] if f'"{entry["name"]}"' in parent_text],
+    }
+    subset_manifest = tmp_path / "g13_subset.json"
+    subset_manifest.write_text(json.dumps(g13_subset), encoding="utf-8")
+    projected_parent = export_gameplay_capabilities_header(subset_manifest, tmp_path / "parent")
+    assert projected_parent.read_bytes() == parent
 
 
 def test_native_and_proof_semantic_reordering_is_stable(

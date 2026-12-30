@@ -3,16 +3,20 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from operation_test_support import execute_operation
+from unreadable_snapshot_mod import UnreadableSnapshotMod
 
 from kenshi_agent.affordances import OperationBindingError
 from kenshi_agent.config import CaptureConfig, ControlsConfig, RuntimeConfig
 from kenshi_agent.control.base import InputController, PrimitiveInputAction, WindowRect
 from kenshi_agent.core.authority import AuthorizationCode
 from kenshi_agent.core.operation import (
+    AddSquadMemberToSelectionAction,
     ApproachDialogueTargetAction,
+    AssignCharacterToPlatoonAction,
     ClickAction,
     ControlMode,
     ExitCurrentBuildingAction,
@@ -27,9 +31,12 @@ from kenshi_agent.core.operation import (
     PerformContextAction,
     ProduceResourceOutputAction,
     RegroupWithSquadMemberAction,
+    RemoveSquadMemberFromSelectionAction,
     RespondToImmediateThreatAction,
+    SelectPlatoonAction,
     SelectSquadMemberExactAction,
     SetSpeedAction,
+    SplitCharacterToNewPlatoonAction,
     SurveyLocalResourcesAction,
     ThreatResponseStrategy,
     TravelToMapDestinationAction,
@@ -48,6 +55,8 @@ from kenshi_agent.core.telemetry import (
     NativeControlState,
     NearbyEntity,
     NormalizedPointerBounds,
+    Place,
+    PlatoonState,
     TelemetrySnapshot,
     UIState,
     Vec2,
@@ -62,7 +71,7 @@ from kenshi_agent.core.transport import (
 )
 from kenshi_agent.env.live import LiveEnvironment
 from kenshi_agent.execution.handlers import kenshi_surface
-from kenshi_agent.telemetry import TelemetryRead
+from kenshi_agent.telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
 
 
 class PulseTelemetry:
@@ -82,6 +91,9 @@ class PulseTelemetry:
         self.path = Path("telemetry.json")
         self.max_age_seconds = 3.0
         self.elapsed_minutes = 0.0
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         self.sequence += 1
@@ -293,6 +305,117 @@ def test_live_close_causally_pauses_once_and_is_idempotent(tmp_path: Path) -> No
     asyncio.run(scenario())
 
 
+def test_live_close_pauses_a_world_whose_snapshot_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    """One unexpected row must not leave the squad in a running world."""
+
+    async def scenario() -> None:
+        mod = UnreadableSnapshotMod(tmp_path)
+        reader = TelemetryReader(mod.telemetry_path, retries=1)
+        with pytest.raises(TelemetryReadError):
+            reader.read()
+        environment = live_environment(
+            tmp_path,
+            reader,  # type: ignore[arg-type]
+            PulseController(PulseTelemetry()),
+        )
+
+        answering = asyncio.create_task(mod.answer())
+        outcome = await environment.close()
+        answering.cancel()
+
+        assert mod.paused is True
+        assert outcome.status == "pause_confirmed"
+
+    asyncio.run(scenario())
+
+
+OLD_ANSWER = NativeCommandAcknowledgement(
+    command_id="cmd-" + "a" * 32,
+    command="pause",
+    status=NativeCommandStatus.COMPLETED,
+    reason="world_paused",
+    selected_character_ids=[],
+    based_on_telemetry_sequence=0,
+    acknowledged_at_telemetry_sequence=1,
+    accepted_at_telemetry_sequence=1,
+    terminal_at_telemetry_sequence=1,
+).model_dump(mode="json")
+
+
+def old_answers(count: int = 1, **changes: object) -> Callable[[dict[str, Any]], None]:
+    def add(control: dict[str, Any]) -> None:
+        control["commands"] += [
+            {**OLD_ANSWER, "command_id": f"cmd-{number:032x}", **changes}
+            for number in range(count)
+        ]
+
+    return add
+
+
+@pytest.mark.parametrize(
+    "odd_answers",
+    [
+        pytest.param(old_answers(command="a_newer_command"), id="unknown command"),
+        pytest.param(old_answers(newer_field=1), id="unknown field"),
+        pytest.param(old_answers(count=30), id="too many"),
+        pytest.param(lambda control: control.update(newer_field=1), id="unknown key"),
+    ],
+)
+def test_live_close_pauses_whatever_else_the_mod_answered(
+    tmp_path: Path, odd_answers: Callable[[dict[str, Any]], None]
+) -> None:
+    async def scenario() -> None:
+        mod = UnreadableSnapshotMod(tmp_path, odd_answers=odd_answers)
+        environment = live_environment(
+            tmp_path,
+            TelemetryReader(mod.telemetry_path, retries=1),  # type: ignore[arg-type]
+            PulseController(PulseTelemetry()),
+        )
+        answering = asyncio.create_task(mod.answer())
+        outcome = await environment.close()
+        answering.cancel()
+
+        assert mod.paused is True
+        assert outcome.status == "pause_confirmed"
+
+    asyncio.run(scenario())
+
+
+def test_a_pause_during_a_run_needs_only_the_clock(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mod = UnreadableSnapshotMod(tmp_path)
+        environment = live_environment(
+            tmp_path,
+            TelemetryReader(mod.telemetry_path, retries=1),  # type: ignore[arg-type]
+            PulseController(PulseTelemetry()),
+            control_mode=ControlMode.NATIVE_ASSISTED,
+        )
+        observation = await environment.reset()
+        assert observation.telemetry is None
+        command = CommandDispatchContext(
+            command_id="cmd-" + "8" * 32,
+            based_on_revision=observation.world_revision,
+        )
+        answering = asyncio.create_task(mod.answer())
+        mechanics = environment.operation_mechanics
+        transition = await mechanics.control_pause(PauseAction(paused=True), command=command)
+        assert mod.paused is True
+        assert transition.receipt.executed is True
+
+        mod.paused = False
+        mod.publish()
+        ordinary = await mechanics.pause(
+            PauseAction(paused=True), command=command, token=None
+        )
+        answering.cancel()
+        assert mod.paused is True
+        assert ordinary.receipt.executed is True
+
+    asyncio.run(scenario())
+
+
 def test_terminal_crash_invalidates_frozen_pause_and_emits_no_input(
     tmp_path: Path,
 ) -> None:
@@ -487,7 +610,7 @@ def test_set_speed_starts_a_paused_world_at_one_x_without_touching_the_keyboard(
     asyncio.run(scenario())
 
 
-def test_direct_faster_live_playback_is_rejected_before_native_dispatch(
+def test_set_speed_dispatches_faster_native_playback_gears_directly(
     tmp_path: Path,
 ) -> None:
     async def scenario() -> None:
@@ -497,10 +620,13 @@ def test_direct_faster_live_playback_is_rejected_before_native_dispatch(
         telemetry.speed_multiplier = 1.0
 
         await environment.reset()
-        with pytest.raises(RuntimeError, match="Direct faster playback is disabled"):
-            await execute_operation(environment, SetSpeedAction(speed=3))
+        transition = await execute_operation(environment, SetSpeedAction(speed=3))
 
-        assert controller.time_control_request is None
+        assert transition.receipt.accepted is True
+        assert transition.receipt.executed is True
+        assert controller.time_control_request is not None
+        assert controller.time_control_request.command == "set_speed"
+        assert controller.time_control_request.speed_multiplier == 5.0
         assert controller.actions == []
 
     asyncio.run(scenario())
@@ -608,8 +734,16 @@ class NativePulseTelemetry(PulseTelemetry):
         self.indoors = False
         self.first_aid_target_enabled = False
         self.known_map_destinations: list[KnownMapDestination] = []
+        self.places: list[Place] = []
         self.selected_character_id = "entity-selected"
         self.selected_character_ids = ["entity-selected"]
+        self.platoons: list[PlatoonState] = []
+        self.platoons_complete = False
+        self.active_platoon_id: str | None = None
+        self.selected_platoon_id: str | None = None
+        self.ruka_platoon_id: str | None = None
+        self.ruka_conscious = False
+        self.ruka_down = True
         self.resource_operator_ids: list[str] = []
         # Called before each read, so a command delivered by the request file
         # alone is answered. The plug-in dispatches on the file changing as
@@ -617,6 +751,9 @@ class NativePulseTelemetry(PulseTelemetry):
         # a double that answers exclusively on a keystroke cannot represent a
         # command that sends none.
         self.on_read: Callable[[], None] | None = None
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         if self.on_read is not None:
@@ -652,6 +789,11 @@ class NativePulseTelemetry(PulseTelemetry):
                     ),
                     visible_controls_complete=True,
                 ),
+                platoons=self.platoons,
+                roster_complete=True,
+                selected_character_ids_complete=True,
+                platoons_complete=self.platoons_complete,
+                active_platoon_id=self.active_platoon_id,
                 primary_character_id=self.selected_character_id,
                 selected_character_ids=self.selected_character_ids,
                 controller_commands=self.controller_commands,
@@ -659,6 +801,7 @@ class NativePulseTelemetry(PulseTelemetry):
                     CharacterState(
                         id="entity-selected",
                         name="Wanderer",
+                        platoon_id=self.selected_platoon_id,
                         indoors=self.indoors,
                         alive=True,
                         conscious=True,
@@ -668,9 +811,10 @@ class NativePulseTelemetry(PulseTelemetry):
                     CharacterState(
                         id="entity-ruka",
                         name="Ruka",
+                        platoon_id=self.ruka_platoon_id,
                         alive=True,
-                        conscious=False,
-                        down=True,
+                        conscious=self.ruka_conscious,
+                        down=self.ruka_down,
                         position=Vec3(x=500.0, y=0.0, z=750.0),
                     ),
                 ],
@@ -724,6 +868,7 @@ class NativePulseTelemetry(PulseTelemetry):
                     ),
                 ],
                 known_map_destinations=self.known_map_destinations,
+                places=self.places,
             ),
             age_seconds=0.0,
             stale=False,
@@ -746,6 +891,9 @@ class ResourceTransferPulseTelemetry(PulseTelemetry):
         self.player_inventory_open = player_inventory_open
         self.loaded_shop_trader_count = loaded_shop_trader_count
         self.selected_inventory_accepts_item = selected_inventory_accepts_item
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         self.sequence += 1
@@ -1313,6 +1461,11 @@ def test_squad_member_selection_uses_exact_native_identity_without_pointer_input
         telemetry.capabilities.extend(
             [
                 "control.select_squad_member",
+                "control.add_squad_member_to_selection",
+                "control.remove_squad_member_from_selection",
+                "control.select_platoon",
+                "control.assign_character_to_platoon",
+                "control.split_character_to_new_platoon",
                 "roster.basic",
             ]
         )
@@ -1388,6 +1541,8 @@ def test_native_character_movement_carries_the_complete_selected_group(
     async def scenario() -> None:
         environment, telemetry, controller = native_vendor_environment(tmp_path)
         telemetry.capabilities.extend(["control.move_to_character"])
+        telemetry.ruka_conscious = True
+        telemetry.ruka_down = False
         telemetry.selected_character_ids = ["entity-selected", "entity-ruka"]
         initial = await environment.reset()
 
@@ -1625,6 +1780,34 @@ def test_definitive_native_rejection_does_not_start_movement(
     asyncio.run(scenario())
 
 
+def test_a_refused_transfer_tells_the_planner_what_no_room_means(
+    tmp_path: Path,
+) -> None:
+    # Live run of 2026-12-29: "no_room" alone was retried twice into the same
+    # full backpack.
+    async def scenario() -> None:
+        environment, _, _ = native_vendor_environment(
+            tmp_path,
+            status=NativeCommandStatus.REJECTED,
+            reason="no_room",
+        )
+        initial = await environment.reset()
+        transition = await execute_operation(
+            environment,
+            native_vendor_action(),
+            command=CommandDispatchContext(
+                command_id="cmd-0123456789abcdef0123456789abcdef",
+                based_on_revision=initial.world_revision,
+                **_authorized_for(initial, native_vendor_action()),
+            ),
+        )
+
+        assert "no_room" in transition.receipt.message
+        assert "has no space for this item" in transition.receipt.message
+
+    asyncio.run(scenario())
+
+
 def test_native_target_must_still_match_current_stable_observation(
     tmp_path: Path,
 ) -> None:
@@ -1669,6 +1852,9 @@ class ControlTelemetry(PulseTelemetry):
         self.controls = controls
         self.controls_after_first_read: list[VisibleUIControl] | None = None
         self._reads = 0
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         self._reads += 1
@@ -1999,7 +2185,7 @@ def test_resource_production_issues_exact_monitored_native_command(
     asyncio.run(scenario())
 
 
-def test_resource_production_accelerates_only_after_operator_admission_and_restores_one_x(
+def test_resource_production_resumes_paused_world_at_one_x_without_forced_speed_bounce(
     tmp_path: Path,
 ) -> None:
     async def scenario() -> None:
@@ -2008,7 +2194,6 @@ def test_resource_production_accelerates_only_after_operator_admission_and_resto
             status=NativeCommandStatus.ACCEPTED,
             reason="issued",
             resource_operator_on_dispatch=True,
-            complete_resource_after_stationary_speed=True,
         )
         environment.controls_config = environment.controls_config.model_copy(
             update={"require_paused_between_actions": False}
@@ -2032,12 +2217,9 @@ def test_resource_production_accelerates_only_after_operator_admission_and_resto
         assert controller.actions == []
         assert telemetry.paused is False
         assert telemetry.speed_multiplier == 1.0
-        assert controller.time_control_request is not None
-        assert controller.time_control_request.command == "set_speed"
-        assert controller.time_control_request.speed_multiplier == 1.0
         assert [
             request.speed_multiplier for request in controller.time_control_requests
-        ] == [1.0, 5.0, 1.0]
+        ] == [1.0]
         archived_requests = {
             request.command_id: request
             for path in (tmp_path / "native_requests").glob("*.json")
@@ -2047,69 +2229,15 @@ def test_resource_production_accelerates_only_after_operator_admission_and_resto
         }
         assert controller.request.command_id in archived_requests
         assert archived_requests[controller.request.command_id] == controller.request
-        assert [
-            archived_requests[request.command_id].speed_multiplier
-            for request in controller.time_control_requests
-        ] == [1.0, 5.0, 1.0]
         acknowledgement = transition.receipt.native_acknowledgement
         assert acknowledgement is not None
-        assert acknowledgement.status is NativeCommandStatus.COMPLETED
-        assert acknowledgement.reason == "resource_output_ready_task_released"
-        assert "Later engine evidence proved the stationary work phase" in (
-            transition.receipt.message
-        )
-        assert "Restored normal 1x playback" in transition.receipt.message
+        assert acknowledgement.status is NativeCommandStatus.ACCEPTED
+        assert acknowledgement.reason == "issued"
 
     asyncio.run(scenario())
 
 
-def test_resource_production_cancellation_restores_one_x_after_stationary_speed(
-    tmp_path: Path,
-) -> None:
-    async def scenario() -> None:
-        environment, telemetry, controller = native_vendor_environment(
-            tmp_path,
-            status=NativeCommandStatus.ACCEPTED,
-            reason="issued",
-            resource_operator_on_dispatch=True,
-        )
-        environment.controls_config = environment.controls_config.model_copy(
-            update={"require_paused_between_actions": False}
-        )
-        initial = await environment.reset()
-        action = ProduceResourceOutputAction(target_id="entity-copper")
-        task = asyncio.create_task(
-            execute_operation(
-                environment,
-                action,
-                command=CommandDispatchContext(
-                    command_id="cmd-" + "5" * 32,
-                    based_on_revision=initial.world_revision,
-                    **_authorized_for(initial, action),
-                ),
-            )
-        )
-
-        for _ in range(100):
-            if telemetry.speed_multiplier == 5.0:
-                break
-            await asyncio.sleep(0.005)
-        assert telemetry.speed_multiplier == 5.0
-
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-
-        assert telemetry.speed_multiplier == 1.0
-        assert controller.actions == []
-        assert [
-            request.speed_multiplier for request in controller.time_control_requests
-        ] == [1.0, 5.0, 1.0]
-
-    asyncio.run(scenario())
-
-
-def test_resource_production_remains_at_one_x_without_operator_admission(
+def test_resource_production_preserves_running_five_x_playback_speed(
     tmp_path: Path,
 ) -> None:
     async def scenario() -> None:
@@ -2121,122 +2249,28 @@ def test_resource_production_remains_at_one_x_without_operator_admission(
         environment.controls_config = environment.controls_config.model_copy(
             update={"require_paused_between_actions": False}
         )
+        telemetry.paused = False
         telemetry.speed_multiplier = 5.0
         initial = await environment.reset()
         action = ProduceResourceOutputAction(target_id="entity-copper")
-        task = asyncio.create_task(
-            execute_operation(
-                environment,
-                action,
-                command=CommandDispatchContext(
-                    command_id="cmd-" + "7" * 32,
-                    based_on_revision=initial.world_revision,
-                    **_authorized_for(initial, action),
-                ),
-            )
+
+        transition = await execute_operation(
+            environment,
+            action,
+            command=CommandDispatchContext(
+                command_id="cmd-" + "7" * 32,
+                based_on_revision=initial.world_revision,
+                **_authorized_for(initial, action),
+            ),
         )
-
-        for _ in range(100):
-            if controller.request is not None and telemetry.speed_multiplier == 1.0:
-                break
-            await asyncio.sleep(0.005)
-        assert controller.request is not None
-        assert controller.request.command == "produce_resource_output"
-        assert telemetry.resource_operator_ids == []
-        assert telemetry.speed_multiplier == 1.0
-        await asyncio.sleep(0.05)
-        assert telemetry.speed_multiplier == 1.0
-        assert [
-            request.speed_multiplier for request in controller.time_control_requests
-        ] == [1.0]
-
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-
-        assert telemetry.speed_multiplier == 1.0
-        assert controller.actions == []
-        assert [
-            request.speed_multiplier for request in controller.time_control_requests
-        ] == [1.0]
-
-    asyncio.run(scenario())
-
-
-def test_resource_production_downgrades_when_operator_gate_withdraws(
-    tmp_path: Path,
-) -> None:
-    async def scenario() -> None:
-        environment, telemetry, controller = native_vendor_environment(
-            tmp_path,
-            status=NativeCommandStatus.ACCEPTED,
-            reason="issued",
-            resource_operator_on_dispatch=True,
-        )
-        environment.controls_config = environment.controls_config.model_copy(
-            update={"require_paused_between_actions": False}
-        )
-        initial = await environment.reset()
-        action = ProduceResourceOutputAction(target_id="entity-copper")
-        task = asyncio.create_task(
-            execute_operation(
-                environment,
-                action,
-                command=CommandDispatchContext(
-                    command_id="cmd-" + "6" * 32,
-                    based_on_revision=initial.world_revision,
-                    **_authorized_for(initial, action),
-                ),
-            )
-        )
-
-        for _ in range(100):
-            if telemetry.speed_multiplier == 5.0:
-                break
-            await asyncio.sleep(0.005)
-        assert telemetry.speed_multiplier == 5.0
-
-        telemetry.resource_operator_ids = []
-        for _ in range(100):
-            if telemetry.speed_multiplier == 1.0:
-                break
-            await asyncio.sleep(0.005)
-        assert telemetry.speed_multiplier == 1.0
-
-        telemetry.resource_operator_ids = ["entity-selected"]
-        for _ in range(100):
-            if telemetry.speed_multiplier == 5.0:
-                break
-            await asyncio.sleep(0.005)
-        assert telemetry.speed_multiplier == 5.0
-
-        assert controller.request is not None
-        active = telemetry.controller_commands.command_for(
-            controller.request.command_id
-        )
-        assert active is not None
-        telemetry.controller_commands = NativeControlState(
-            available=True,
-            commands=[
-                command.model_copy(
-                    update={
-                        "status": NativeCommandStatus.COMPLETED,
-                        "reason": "resource_output_ready_task_released",
-                        "terminal_at_telemetry_sequence": telemetry.sequence + 1,
-                    }
-                )
-                if command.command_id == active.command_id
-                else command
-                for command in telemetry.controller_commands.commands
-            ],
-        )
-        transition = await asyncio.wait_for(task, timeout=1.0)
 
         assert transition.receipt.executed
-        assert telemetry.speed_multiplier == 1.0
-        assert [
-            request.speed_multiplier for request in controller.time_control_requests
-        ] == [1.0, 5.0, 1.0, 5.0, 1.0]
+        assert controller.request is not None
+        assert controller.request.command == "produce_resource_output"
+        assert telemetry.paused is False
+        assert telemetry.speed_multiplier == 5.0
+        assert controller.actions == []
+        assert controller.time_control_requests == []
 
     asyncio.run(scenario())
 
@@ -2514,7 +2548,7 @@ def test_direction_request_is_targetless_and_revalidates_its_own_capabilities(
     asyncio.run(scenario())
 
 
-def test_map_travel_issues_one_exact_order_and_enforces_one_x(
+def test_map_travel_issues_one_exact_order_and_preserves_running_playback_speed(
     tmp_path: Path,
 ) -> None:
     async def scenario() -> None:
@@ -2565,11 +2599,9 @@ def test_map_travel_issues_one_exact_order_and_enforces_one_x(
         assert controller.request.command == "travel_to_map_destination"
         assert controller.request.target_id == "entity-known-town"
         assert telemetry.paused is False
-        assert telemetry.speed_multiplier == 1.0
+        assert telemetry.speed_multiplier == 5.0
         assert controller.actions == []
-        assert controller.time_control_request is not None
-        assert controller.time_control_request.command == "set_speed"
-        assert controller.time_control_request.speed_multiplier == 1.0
+        assert controller.time_control_request is None
 
     asyncio.run(scenario())
 
@@ -2587,6 +2619,8 @@ def test_map_travel_carries_the_complete_selected_squad_basis(
             "identity.stable_handles",
             "roster.health",
         ]
+        telemetry.ruka_conscious = True
+        telemetry.ruka_down = False
         telemetry.selected_character_ids = ["entity-selected", "entity-ruka"]
         telemetry.known_map_destinations = [
             KnownMapDestination(
@@ -3023,5 +3057,144 @@ def test_a_recipient_change_during_the_lease_writes_no_request(tmp_path: Path) -
 
         assert controller.request is None
         assert controller.actions == []
+
+    asyncio.run(scenario())
+
+
+
+def test_native_squad_multiselection_and_platoon_commands_round_trip_exact_wire_identities(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        environment, telemetry, controller = native_vendor_environment(
+            tmp_path,
+            status=NativeCommandStatus.COMPLETED,
+            reason="squad_member_added_to_selection",
+        )
+        telemetry.capabilities.extend(
+            [
+                "control.select_squad_member",
+                "roster.basic",
+                "selection.complete",
+                "platoons.membership",
+                "platoons.active",
+            ]
+        )
+        telemetry.ruka_conscious = True
+        telemetry.ruka_down = False
+        telemetry.selected_platoon_id = "platoon-0"
+        telemetry.ruka_platoon_id = "platoon-1"
+        telemetry.platoons = [
+            PlatoonState(id="platoon-0", name="Nameless_0", member_ids=["entity-selected"]),
+            PlatoonState(id="platoon-1", name="Nameless_1", member_ids=["entity-ruka"]),
+        ]
+        telemetry.platoons_complete = True
+        telemetry.active_platoon_id = "platoon-0"
+
+        obs = await environment.reset()
+        add_action = AddSquadMemberToSelectionAction(target_id="entity-ruka")
+        add_tx = await execute_operation(
+            environment,
+            add_action,
+            command=CommandDispatchContext(
+                command_id="cmd-" + "1" * 32,
+                based_on_revision=obs.world_revision,
+                **_authorized_for(obs, add_action),
+            ),
+        )
+        assert add_tx.receipt.executed
+        assert controller.request is not None
+        assert controller.request.command == "add_squad_member_to_selection"
+        assert controller.request.target_id == "entity-ruka"
+
+        controller.reason = "character_assigned_to_platoon"
+        obs = await environment.observe_without_capture()
+        assign_action = AssignCharacterToPlatoonAction(
+            target_id="entity-ruka",
+            destination_platoon_id="platoon-0",
+        )
+        assign_tx = await execute_operation(
+            environment,
+            assign_action,
+            command=CommandDispatchContext(
+                command_id="cmd-" + "2" * 32,
+                based_on_revision=obs.world_revision,
+                **_authorized_for(obs, assign_action),
+            ),
+        )
+        assert assign_tx.receipt.executed
+        assert controller.request.command == "assign_character_to_platoon"
+        assert controller.request.target_id == "entity-ruka"
+        assert controller.request.destination_id == "platoon-0"
+
+        # Once Ruka is already in platoon-0, reassigning to platoon-0 fails closed before dispatch.
+        telemetry.ruka_platoon_id = "platoon-0"
+        telemetry.platoons = [
+            PlatoonState(
+                id="platoon-0",
+                name="Nameless_0",
+                member_ids=["entity-selected", "entity-ruka"],
+            )
+        ]
+        obs = await environment.observe_without_capture()
+        with pytest.raises(OperationBindingError):
+            await execute_operation(
+                environment,
+                assign_action,
+                command=CommandDispatchContext(
+                    command_id="cmd-" + "3" * 32,
+                    based_on_revision=obs.world_revision,
+                    **_authorized_for(obs, assign_action),
+                ),
+            )
+
+        # Select platoon-0 while only entity-selected is selected, then remove & split.
+        controller.reason = "platoon_selected"
+        select_platoon_action = SelectPlatoonAction(target_id="platoon-0")
+        platoon_tx = await execute_operation(
+            environment,
+            select_platoon_action,
+            command=CommandDispatchContext(
+                command_id="cmd-" + "4" * 32,
+                based_on_revision=obs.world_revision,
+                **_authorized_for(obs, select_platoon_action),
+            ),
+        )
+        assert platoon_tx.receipt.executed
+        assert controller.request.command == "select_platoon"
+        assert controller.request.target_id == "platoon-0"
+
+        telemetry.selected_character_ids = ["entity-selected", "entity-ruka"]
+        obs = await environment.observe_without_capture()
+        controller.reason = "squad_member_removed_from_selection"
+        remove_action = RemoveSquadMemberFromSelectionAction(target_id="entity-ruka")
+        remove_tx = await execute_operation(
+            environment,
+            remove_action,
+            command=CommandDispatchContext(
+                command_id="cmd-" + "5" * 32,
+                based_on_revision=obs.world_revision,
+                **_authorized_for(obs, remove_action),
+            ),
+        )
+        assert remove_tx.receipt.executed
+        assert controller.request.command == "remove_squad_member_from_selection"
+        assert controller.request.target_id == "entity-ruka"
+
+        controller.reason = "character_split_to_new_platoon"
+        obs = await environment.observe_without_capture()
+        split_action = SplitCharacterToNewPlatoonAction(target_id="entity-ruka")
+        split_tx = await execute_operation(
+            environment,
+            split_action,
+            command=CommandDispatchContext(
+                command_id="cmd-" + "6" * 32,
+                based_on_revision=obs.world_revision,
+                **_authorized_for(obs, split_action),
+            ),
+        )
+        assert split_tx.receipt.executed
+        assert controller.request.command == "split_character_to_new_platoon"
+        assert controller.request.target_id == "entity-ruka"
 
     asyncio.run(scenario())

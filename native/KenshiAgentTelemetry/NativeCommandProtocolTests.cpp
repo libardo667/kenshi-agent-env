@@ -5,6 +5,7 @@
 #include <exception>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -14,11 +15,14 @@
 #include "NativeCommandProtocol.cpp"
 #include "NativeCommandTiming.cpp"
 #include "NativeMovementSemantics.cpp"
+#include "RequestFileWatch.h"
 #include "ResourceProductionSemantics.h"
 #include "WorldTargetProtocol.cpp"
 #include "GameplayCapabilities.generated.h"
 #include "InventoryScreenSemantics.h"
+#include "InventoryTransferSemantics.h"
 #include "RuntimeContextMenuSemantics.h"
+#include "WoundTelemetry.h"
 
 namespace
 {
@@ -435,6 +439,587 @@ namespace
         return 0;
     }
 
+    const int FAKE_KIND = 0;
+    const int OTHER_FAKE_KIND = 0;
+
+    struct FakeItem
+    {
+        explicit FakeItem(int count, int value = 100)
+            : quantity(count), price(value), type(1), name("Raw Iron"),
+              kind(&FAKE_KIND)
+        {
+        }
+        bool isValid() const { return true; }
+        std::string getName() const { return name; }
+        int getItemType() const { return type; }
+        const int* getGameData() const { return kind; }
+        int getValueSingle(bool isPlayer) const
+        {
+            return isPlayer ? price / 4 : price;
+        }
+        int quantity;
+        int price;
+        int type;
+        std::string name;
+        const int* kind;
+    };
+
+    struct FakeSection
+    {
+        struct SectionItem { FakeItem* item; };
+
+        explicit FakeSection(FakeItem* held)
+        {
+            SectionItem entry;
+            entry.item = held;
+            items.push_back(entry);
+        }
+        const std::vector<SectionItem>& getItems() const { return items; }
+
+        std::vector<SectionItem> items;
+    };
+
+    // One pack and one worn slot, in an inventory that keeps Kenshi's own
+    // conventions for adding and removing, as read from the running game.
+    struct FakeInventory
+    {
+        FakeInventory(int count, int capacity)
+            : stack(count), worn(0), taken(0), room(capacity), realStock(count),
+              dropped(0), misplaced(false), keeps(false), invents(false),
+              wearsWhatItGets(false), money(0), pack(&stack), body(&worn)
+        {
+            sectionsInSearchOrder.push_back(&body);
+            sectionsInSearchOrder.push_back(NULL);
+            sectionsInSearchOrder.push_back(&pack);
+        }
+
+        // A shop's window follows its keeper's real stock only through this.
+        void _sectionUpdateItemCallback(FakeItem* item, int before)
+        {
+            realStock += item->quantity - before;
+        }
+
+        FakeItem* removeItemDontDestroy_returnsItem(
+            FakeItem* item, int howMany, bool returnCopyIfSomeLeft)
+        {
+            if (misplaced)
+                return returnCopyIfSomeLeft ? item : NULL;
+            if (keeps)
+            {
+                taken.quantity = howMany;
+                return &taken;
+            }
+            if (howMany >= item->quantity)
+            {
+                taken.quantity = item->quantity;
+                item->quantity = 0;
+                realStock -= taken.quantity;
+                return &taken;
+            }
+            item->quantity -= howMany;
+            taken.quantity = howMany;
+            return returnCopyIfSomeLeft ? &taken : NULL;
+        }
+
+        FakeSection* getSection(const std::string& name)
+        {
+            return name == "pack" ? &pack : NULL;
+        }
+
+        int getMoney() const { return money; }
+        void takeMoney(int amount) { money -= amount; }
+        bool hasRoomForItem(const int*) { return stack.quantity < room; }
+
+        bool tryAddItem(FakeItem* item, int quantity)
+        {
+            if (wearsWhatItGets)
+            {
+                worn.quantity += quantity + item->quantity - 1;
+                item->quantity = 0;
+                return true;
+            }
+            const int before = stack.quantity;
+            const int wanted = quantity + item->quantity - 1;
+            const int space = room - before;
+            const int placed = wanted < space ? wanted : space;
+            stack.quantity += placed + (invents ? 1 : 0);
+            _sectionUpdateItemCallback(&stack, before);
+            item->quantity = wanted - placed;
+            return item->quantity == 0;
+        }
+
+        bool addItem(FakeItem* item, int quantity, bool dropOnFail, bool)
+        {
+            if (tryAddItem(item, quantity))
+                return true;
+            if (dropOnFail)
+                dropped += item->quantity;
+            return false;
+        }
+
+        FakeItem stack;
+        FakeItem worn;
+        FakeItem taken;
+        int room;
+        int realStock;
+        int dropped;
+        bool misplaced;
+        bool keeps;
+        bool invents;
+        bool wearsWhatItGets;
+        int money;
+        FakeSection pack;
+        FakeSection body;
+        std::vector<FakeSection*> sectionsInSearchOrder;
+
+    private:
+        // The sections point into this object.
+        FakeInventory(const FakeInventory&);
+        FakeInventory& operator=(const FakeInventory&);
+    };
+
+    // Runs the watch over the write stamp each frame sees, and says which
+    // frame, counting from 1, first reported a new request. 0 is never.
+    int FrameThatSawARequest(
+        unsigned long long atStart,
+        const unsigned long long* frames,
+        int count)
+    {
+        KenshiAgentTelemetry::RequestFileWatch watch;
+        watch.Arm(atStart);
+        int seen = 0;
+        for (int frame = 0; frame < count; ++frame)
+        {
+            if (!watch.Changed(frames[frame]))
+                continue;
+            if (seen != 0)
+                return -1;
+            seen = frame + 1;
+        }
+        return seen;
+    }
+
+    int TestRequestsAreNeverTakenForLeftovers()
+    {
+        const int frameCount = 8;
+        // Whether or not an earlier session left a file, and however soon the
+        // answer to the first telemetry arrives, it is seen once, on the frame
+        // after its stamp first held still.
+        for (int leftover = 0; leftover < 2; ++leftover)
+        {
+            const unsigned long long atStart = leftover == 0 ? 0 : 100;
+            for (int written = 0; written < frameCount - 1; ++written)
+            {
+                unsigned long long frames[frameCount];
+                for (int frame = 0; frame < frameCount; ++frame)
+                    frames[frame] = frame < written ? atStart : 200;
+                const int seen =
+                    FrameThatSawARequest(atStart, frames, frameCount);
+                if (seen != written + 2)
+                {
+                    std::ostringstream detail;
+                    detail << "a request written before frame " << written + 1
+                           << (leftover == 0 ? " with no" : " over a")
+                           << " leftover file was seen on frame " << seen;
+                    return Fail(detail.str());
+                }
+            }
+
+            unsigned long long untouched[frameCount];
+            for (int frame = 0; frame < frameCount; ++frame)
+                untouched[frame] = atStart;
+            if (FrameThatSawARequest(atStart, untouched, frameCount) != 0)
+                return Fail("a request left by an earlier session was replayed");
+        }
+
+        // Replaced while it was still settling: read once, when it stops.
+        const unsigned long long rewritten[] = { 100, 200, 201, 202, 202, 202 };
+        if (FrameThatSawARequest(100, rewritten, 6) != 5)
+            return Fail("a request was read while it was still being written");
+
+        // One request after another, and a moment with no file between them.
+        KenshiAgentTelemetry::RequestFileWatch watch;
+        if (watch.Changed(50) || watch.Changed(50))
+            return Fail("a watch that was never armed reported a request");
+        watch.Arm(100);
+        const unsigned long long session[] = { 200, 200, 0, 200, 300, 300, 300 };
+        const bool expected[] = { false, true, false, false, false, true, false };
+        for (int frame = 0; frame < 7; ++frame)
+        {
+            if (watch.Changed(session[frame]) != expected[frame])
+                return Fail("requests in one session were not seen once each");
+        }
+        return 0;
+    }
+
+    int TestItemsAreConservedByTransfers()
+    {
+        const int& kind = FAKE_KIND;
+        // Every stack, request and amount of room up to a few items.
+        for (int held = 1; held <= 6; ++held)
+        for (int asked = 1; asked <= held; ++asked)
+        for (int space = 0; space <= 7; ++space)
+        {
+            FakeInventory source(held, 6);
+            FakeInventory destination(2, 2 + space);
+            const KenshiAgentTelemetry::ItemMove move =
+                KenshiAgentTelemetry::MoveItems(
+                    source, destination, &source.stack, &kind, asked);
+            const int expected = asked < space ? asked : space;
+            const char* result = expected == asked
+                ? "item_transferred"
+                : expected > 0 ? "item_partly_transferred"
+                               : "destination_refused_item";
+            if (source.stack.quantity != held - expected ||
+                source.realStock != held - expected ||
+                destination.stack.quantity != 2 + expected ||
+                destination.realStock != 2 + expected ||
+                source.dropped != 0 || move.arrived != expected ||
+                std::string(move.result) != result)
+            {
+                std::ostringstream detail;
+                detail << "moving " << asked << " of " << held
+                       << " into room for " << space << " left "
+                       << source.stack.quantity << " (really "
+                       << source.realStock << ") and gave "
+                       << destination.stack.quantity - 2 << " ("
+                       << move.result << ")";
+                return Fail(detail.str());
+            }
+        }
+
+        // An item that is not where it claims to be is left alone.
+        for (int asked = 2; asked <= 5; asked += 3)
+        {
+            FakeInventory source(5, 5);
+            FakeInventory destination(0, 20);
+            source.misplaced = true;
+            const std::string result = KenshiAgentTelemetry::MoveItems(
+                source, destination, &source.stack, &kind, asked).result;
+            if (result != "source_would_not_release_item" ||
+                source.stack.quantity != 5 || destination.stack.quantity != 0)
+            {
+                return Fail("an item that was never taken was handed over");
+            }
+        }
+
+        // What somebody wears is as much theirs as what they carry: taken off
+        // to be handed over, or put straight on by whoever receives it.
+        for (int spare = 0; spare <= 2; ++spare)
+        for (int putsItOn = 0; putsItOn <= 1; ++putsItOn)
+        {
+            FakeInventory source(spare, 5);
+            FakeInventory destination(spare, 5);
+            source.worn.quantity = 1;
+            destination.wearsWhatItGets = putsItOn == 1;
+            const KenshiAgentTelemetry::ItemMove move =
+                KenshiAgentTelemetry::MoveItems(
+                    source, destination, &source.worn, &kind, 1);
+            if (std::string(move.result) != "item_transferred" ||
+                move.arrived != 1 || source.worn.quantity != 0 ||
+                source.stack.quantity != spare ||
+                destination.stack.quantity + destination.worn.quantity !=
+                    spare + 1)
+            {
+                return Fail(
+                    std::string("handing over something worn ended as ") +
+                    move.result);
+            }
+        }
+
+        // Something else in the same inventory is not part of the count.
+        {
+            FakeInventory holder(3, 5);
+            holder.worn.quantity = 4;
+            holder.worn.kind = &OTHER_FAKE_KIND;
+            if (KenshiAgentTelemetry::CountItems(holder, &kind) != 3)
+                return Fail("another kind of item was counted");
+        }
+
+        // Whichever side is wrong, it is not a transfer.
+        for (int wrong = 0; wrong < 3; ++wrong)
+        {
+            FakeInventory source(5, 5);
+            FakeInventory destination(0, wrong == 2 ? 3 : 20);
+            destination.invents = wrong == 0;
+            source.keeps = wrong == 1;
+            // Has no space to take the rest back, so it is dropped.
+            if (wrong == 2)
+                source.room = 0;
+            if (std::string(KenshiAgentTelemetry::MoveItems(
+                    source, destination, &source.stack, &kind, 5).result) !=
+                "item_count_changed")
+            {
+                return Fail("counts that do not add up passed as a transfer");
+            }
+        }
+        return 0;
+    }
+
+    // Kenshi gives some goods a slot each, so a number is made up from slots.
+    int TestGoodsAreGatheredFromEverySlotThatHoldsThem()
+    {
+        using namespace KenshiAgentTelemetry;
+        for (int differs = 0; differs < 3; ++differs)
+        for (int first = 0; first <= 2; ++first)
+        for (int second = 1; second <= 2; ++second)
+        for (int third = 0; third <= 2; ++third)
+        for (int asked = 1; asked <= first + second + third; ++asked)
+        for (int space = 0; space <= 7; ++space)
+        {
+            FakeInventory source(first, 20);
+            FakeInventory destination(1, 1 + space);
+            // Between them lies one thing that differs in a single fact.
+            FakeItem other(3);
+            if (differs == 0)
+                other.price = 60;
+            else if (differs == 1)
+                other.name = "Iron Plates";
+            else
+                other.type = 2;
+            FakeItem named(second);
+            FakeItem last(third);
+            FakeItem* const others[] = { &other, &named, &last };
+            for (int slot = 0; slot < 3; ++slot)
+            {
+                FakeSection::SectionItem entry;
+                entry.item = others[slot];
+                source.pack.items.push_back(entry);
+            }
+            const Goods goods(named);
+            if (CountGoods(source.pack, goods) != first + second + third)
+                return Fail("goods in several slots were not counted together");
+            const ItemMove move = MoveGoods(
+                source, destination, "pack", &named, goods, asked);
+            const int expected = asked < space ? asked : space;
+            const char* result = expected == asked
+                ? "item_transferred"
+                : expected > 0 ? "item_partly_transferred"
+                               : "destination_refused_item";
+            const int left =
+                source.stack.quantity + named.quantity + last.quantity;
+            // The slot that was named goes first.
+            const int fromNamed = second < expected ? second : expected;
+            const bool namedFirst = space < asked ||
+                named.quantity == second - fromNamed;
+            if (move.arrived != expected ||
+                destination.stack.quantity != 1 + expected ||
+                left != first + second + third - expected ||
+                other.quantity != 3 || source.dropped != 0 || !namedFirst ||
+                std::string(move.result) != result)
+            {
+                std::ostringstream detail;
+                detail << "moving " << asked << " from slots of " << first
+                       << ", " << second << " and " << third
+                       << " into room for " << space << " gave "
+                       << move.arrived << " and left " << left << " ("
+                       << move.result << ")";
+                return Fail(detail.str());
+            }
+        }
+
+        // What reads the same is the same, also when Kenshi keeps two records
+        // of it: the agent sees one choice of two, and must get two.
+        {
+            FakeInventory shop(1, 20);
+            FakeInventory buyer(0, 20);
+            FakeItem twin(1);
+            twin.kind = &OTHER_FAKE_KIND;
+            FakeSection::SectionItem entry;
+            entry.item = &twin;
+            shop.pack.items.push_back(entry);
+            const Goods goods(shop.stack);
+            if (CountGoods(shop.pack, goods) != 2)
+                return Fail("goods that read the same were counted apart");
+        }
+
+        // Counts that do not add up are never called a partial success.
+        FakeInventory source(1, 20);
+        FakeInventory destination(0, 20);
+        destination.invents = true;
+        FakeItem named(1);
+        FakeSection::SectionItem entry;
+        entry.item = &named;
+        source.pack.items.push_back(entry);
+        if (std::string(MoveGoods(
+                source, destination, "pack", &named,
+                Goods(named), 2).result) != "item_count_changed")
+        {
+            return Fail("invented goods passed as a transfer");
+        }
+        return 0;
+    }
+
+    // Nothing is moved or charged that was not shown, whoever is the shop.
+    int TestAnOrderIsCarriedOutAsShownOrNotAtAll()
+    {
+        using namespace KenshiAgentTelemetry;
+        const int BUYING = 1;
+        const int SELLING = 2;
+        const int shownPrices[] = { 0, 25, 100 };
+        const int purses[] = { 0, 74, 75, 299, 300 };
+        for (int trade = 0; trade <= 2; ++trade)
+        for (int renamed = 0; renamed <= 1; ++renamed)
+        for (int shown = 0; shown < 3; ++shown)
+        for (int purse = 0; purse < 5; ++purse)
+        for (int space = 0; space <= 4; ++space)
+        for (int asked = 1; asked <= 5; ++asked)
+        {
+            FakeInventory giver(4, 20);
+            FakeInventory receiver(1, 1 + space);
+            giver.money = 1000;
+            receiver.money = purses[purse];
+            const ItemMove move = MoveAsShown(
+                giver, receiver, "pack", &giver.stack,
+                trade == BUYING, trade == SELLING,
+                renamed ? "Iron Plates" : "Raw Iron",
+                shownPrices[shown], asked);
+
+            // One is worth 100, for which a shop pays 25.
+            const int price = trade == BUYING ? 100 : trade == SELLING ? 25 : 0;
+            const char* result = "item_transferred";
+            if (renamed)
+                result = "goods_changed";
+            else if (shownPrices[shown] != price)
+                result = "price_changed";
+            else if (asked > 4)
+                result = "not_that_many";
+            else if (price * asked > purses[purse])
+                result = "cant_afford";
+            else if (space == 0)
+                result = "no_room";
+            else if (space < asked)
+                result = "item_partly_transferred";
+            const bool moves = !renamed && shownPrices[shown] == price &&
+                asked <= 4 && price * asked <= purses[purse];
+            const int arrived = !moves ? 0 : asked < space ? asked : space;
+            if (std::string(move.result) != result ||
+                move.arrived != arrived ||
+                giver.stack.quantity != 4 - arrived ||
+                receiver.stack.quantity != 1 + arrived ||
+                receiver.money != purses[purse] - price * arrived ||
+                giver.money != 1000 + price * arrived)
+            {
+                std::ostringstream detail;
+                detail << "asked for " << asked << " at " << shownPrices[shown]
+                       << " in trade " << trade << " with "
+                       << purses[purse] << " cats and room for " << space
+                       << ": " << move.arrived << " arrived, "
+                       << receiver.money << " cats left (" << move.result
+                       << ", not " << result << ")";
+                return Fail(detail.str());
+            }
+        }
+        return 0;
+    }
+
+    struct FakePerson
+    {
+        FakePerson() : valid(true), player(false), out(false), dead(false) {}
+        bool isValid() const { return valid; }
+        bool isPlayerCharacter() const { return player; }
+        bool isUnconcious() const { return out; }
+        bool isDead() const { return dead; }
+        bool valid, player, out, dead;
+    };
+
+    struct FakeOwner
+    {
+        explicit FakeOwner(const int* what) : building(what) {}
+        const int* getBuilding() const { return building; }
+        const int* building;
+    };
+
+    // As in Kenshi, a money trade marks both windows, and either mark counts.
+    struct FakeWindow
+    {
+        FakeWindow(FakePerson* who, bool money) : person(who), forMoney(money) {}
+        FakePerson* getCallbackCharacter() { return person; }
+        static bool TradingForMoney(FakeWindow* one, FakeWindow* other)
+        {
+            return one->forMoney || other->forMoney;
+        }
+        FakePerson* person;
+        bool forMoney;
+    };
+
+    // Money passes only between the squad and somebody awake who trades for it.
+    int TestOnlyAPersonWhoTradesForMoneyIsPaid()
+    {
+        using namespace KenshiAgentTelemetry;
+        for (int bits = 0; bits < 256; ++bits)
+        {
+            const bool crate = (bits & 1) != 0;
+            const bool trade = (bits & 2) != 0;
+            FakePerson keeper;
+            keeper.out = (bits & 4) != 0;
+            keeper.dead = (bits & 8) != 0;
+            keeper.player = (bits & 16) != 0;
+            keeper.valid = (bits & 32) == 0;
+            FakePerson customer;
+            customer.player = (bits & 64) == 0;
+            // The squad's side can be a building too: its own storage.
+            const bool storage = (bits & 128) != 0;
+            // A crate's window names the shop's keeper, and carries no mark of
+            // its own; the customer's keeps the mark of the trade beside it.
+            FakeWindow theirs(&keeper, trade && !crate);
+            FakeWindow ours(&customer, trade);
+            const int building = 0;
+            const FakeOwner theirOwner(crate ? &building : NULL);
+            const FakeOwner ourOwner(storage ? &building : NULL);
+            const bool paid = IsBoughtAndSold(
+                &theirs,
+                PersonBehind<FakePerson>(theirOwner, theirs),
+                &ours,
+                PersonBehind<FakePerson>(ourOwner, ours),
+                &FakeWindow::TradingForMoney);
+            // Only the second bit may be set.
+            if (paid != (bits == 2))
+            {
+                std::ostringstream detail;
+                detail << "payment was " << (paid ? "" : "not ")
+                       << "asked in trade case " << bits;
+                return Fail(detail.str());
+            }
+        }
+        return 0;
+    }
+
+    struct FakeBodyPart
+    {
+        float flesh, fleshStun, bandaging, juryRigging, wearDamage;
+        float _maxHealth, age, HPMult;
+        bool fatal, robot, selfHealing;
+        bool isRobotic() const { return robot; }
+    };
+
+    struct FakeMedical
+    {
+        float knockoutTimer;
+        bool sub50KO;
+        float pointOfNoReturn() const { return -12.0f; }
+    };
+
+    int TestWoundFacts()
+    {
+        const FakeBodyPart stomach = {
+            20.0f, 35.0f, 8.0f, 3.0f, 10.0f, 200.0f, 0.5f, 1.5f,
+            true, false, true};
+        const FakeMedical medical = {42.0f, true};
+        std::ostringstream json;
+        KenshiAgentTelemetry::AppendWoundFacts(json, stomach);
+        KenshiAgentTelemetry::AppendKnockoutFacts(json, medical);
+        const std::string expected =
+            "\"current_hp\":20,\"max_hp\":140,\"stun_damage\":35,"
+            "\"treated_hp\":8,\"splinted_hp\":3,\"wear_damage\":10,"
+            "\"vital\":true,\"robotic\":false,\"self_healing\":true,"
+            "\"knockout_seconds\":42,\"knockout_point\":-12,"
+            "\"held_down_by_wounds\":true,";
+        if (json.str() != expected)
+            return Fail("wound facts read " + json.str());
+        return 0;
+    }
+
     int TestRuntimeContextMenuSemantics()
     {
         using namespace KenshiAgentTelemetry;
@@ -751,6 +1336,334 @@ namespace
         }
         if (farthestX != 100.0f || farthestZ != 0.0f)
             return Fail("group travel stall ownership lost its distant member");
+
+        return 0;
+    }
+
+    // Walks people along one line to where they will stand, a frame every
+    // 100 ms, each starting after `idleFrames`. Answers how far away the last
+    // of them was when the group was called arrived, or -1 for never.
+    float FarthestAtGroupArrival(
+        std::vector<float> at,
+        const std::vector<float>& stand,
+        int idleFrames,
+        int heldUpFrame,
+        bool lastNeverStops,
+        float reach = KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE,
+        bool sameSideOfWall = true,
+        size_t shutOutFrom = static_cast<size_t>(-1))
+    {
+        using namespace KenshiAgentTelemetry;
+        NativeMovementStallWindow window;
+        ResetNativeMovementStallWindow(window);
+        for (int frame = 1; frame <= 95; ++frame)
+        {
+            std::vector<NativeMovementPosition> positions(at.size());
+            float farthest = 0.0f;
+            for (size_t member = 0; member < at.size(); ++member)
+            {
+                const bool heldUp =
+                    frame >= heldUpFrame && frame < heldUpFrame + 5;
+                bool walking = false;
+                if (frame > idleFrames && !heldUp && at[member] > stand[member])
+                {
+                    at[member] -= 5.0f;
+                    if (at[member] < stand[member])
+                        at[member] = stand[member];
+                    walking = at[member] > stand[member];
+                }
+                if (lastNeverStops && member + 1 == at.size())
+                    walking = true;
+                positions[member].x = at[member];
+                positions[member].walking = walking;
+                positions[member].sameSideOfWall =
+                    sameSideOfWall && member < shutOutFrom;
+                if (at[member] > farthest)
+                    farthest = at[member];
+            }
+            float farthestX = 0.0f;
+            float farthestZ = 0.0f;
+            if (ObserveNativeGroupArrival(
+                    window,
+                    positions,
+                    0.0f,
+                    0.0f,
+                    reach,
+                    static_cast<unsigned long>(frame) * 100UL,
+                    farthestX,
+                    farthestZ))
+            {
+                return farthest;
+            }
+        }
+        return -1.0f;
+    }
+
+    int TestNativeGroupArrival()
+    {
+        using KenshiAgentTelemetry::WALK_TO_PERSON_REACH;
+        // How far from The Hub's centre three people stood after walking there.
+        std::vector<float> stand;
+        stand.push_back(2.0f);
+        stand.push_back(7.0f);
+        stand.push_back(14.0f);
+
+        // Wherever they start, however slowly they set off, and whether or not
+        // something holds them up for half a second on the way.
+        for (int start = 14; start <= 94; start += 4)
+        for (int idle = 0; idle <= 15; idle += 5)
+        for (int heldUp = 1; heldUp <= 21; heldUp += 2)
+        {
+            std::vector<float> from;
+            for (int member = 0; member < 3; ++member)
+                from.push_back(static_cast<float>(start + 2 * member));
+            const float farthest =
+                FarthestAtGroupArrival(from, stand, idle, heldUp, false);
+            if (farthest != 14.0f)
+            {
+                std::ostringstream detail;
+                detail << "three people from " << start << " away, setting off "
+                       << "after " << idle << " frames and held up at frame "
+                       << heldUp << ", arrived with the last " << farthest
+                       << " away";
+                return Fail(detail.str());
+            }
+        }
+
+        if (FarthestAtGroupArrival(stand, stand, 0, 0, false) != 14.0f)
+            return Fail("a group already standing there never arrived");
+        if (FarthestAtGroupArrival(stand, stand, 0, 0, true) != -1.0f)
+            return Fail("a group arrived with somebody still walking up");
+        std::vector<float> stuck(stand);
+        stuck[2] = 40.0f;
+        if (FarthestAtGroupArrival(stuck, stuck, 0, 0, false) != -1.0f)
+            return Fail("somebody stuck beyond their group was called arrived");
+        std::vector<float> outside(3, 30.0f);
+        if (FarthestAtGroupArrival(outside, outside, 0, 0, false) != -1.0f)
+            return Fail("a group arrived where none of them got to");
+        const std::vector<float> alone(1, 14.0f);
+        if (FarthestAtGroupArrival(alone, alone, 0, 0, false) != -1.0f)
+            return Fail("one person was given the space of a group");
+
+        // Across a shop counter: 19 units from the Hub's barman is as near as
+        // Kenshi brings anybody, however long they take to set off.
+        for (int idle = 0; idle <= 15; idle += 5)
+        for (int people = 1; people <= 3; ++people)
+        {
+            std::vector<float> counter;
+            for (int member = 0; member < people; ++member)
+                counter.push_back(19.0f + 8.0f * static_cast<float>(member));
+            const std::vector<float> from(people, 90.0f);
+            if (FarthestAtGroupArrival(
+                    from, counter, idle, 0, false, WALK_TO_PERSON_REACH) !=
+                counter.back())
+            {
+                return Fail("people at the counter never reached the barman");
+            }
+        }
+        for (int away = 13; away <= 155; away += 6)
+        {
+            const std::vector<float> wall(1, static_cast<float>(away));
+            if (FarthestAtGroupArrival(
+                    wall, wall, 0, 0, false, WALK_TO_PERSON_REACH, false) !=
+                -1.0f)
+            {
+                return Fail("somebody outside the bar reached the barman");
+            }
+        }
+        // One of them at the counter does not speak for those shut outside.
+        for (int people = 2; people <= 6; ++people)
+        for (int away = 13; away <= 24 + 12 * (people - 1); away += 6)
+        {
+            std::vector<float> split(people, static_cast<float>(away));
+            split[0] = 10.0f;
+            if (FarthestAtGroupArrival(
+                    split, split, 0, 0, false, WALK_TO_PERSON_REACH) < 0.0f)
+            {
+                return Fail("a group that was all inside never arrived");
+            }
+            if (FarthestAtGroupArrival(
+                    split, split, 0, 0, false, WALK_TO_PERSON_REACH, true, 1) !=
+                -1.0f)
+            {
+                return Fail("people shut outside arrived with the one inside");
+            }
+        }
+        return 0;
+    }
+
+    // One party outside and inside a building spanning x 0 to 100, whose door
+    // is at x=100 and whose keeper is at x=20. Everybody carries out the first
+    // of their queued orders, as Kenshi has them do.
+    struct FakeParty
+    {
+        enum Order { WALK_IN, TALK };
+
+        struct Member
+        {
+            Member(float at, float stride)
+                : x(at), speed(stride), talkingSince(-1), talkedOutside(false),
+                  furthest(at) {}
+            float x;
+            float speed;
+            std::vector<Order> orders;
+            int talkingSince;
+            bool talkedOutside;
+            float furthest;
+        };
+
+        std::vector<Member> members;
+        bool takesOrders;
+
+        FakeParty() : takesOrders(true) {}
+
+        unsigned int Size() const
+        {
+            return static_cast<unsigned int>(members.size());
+        }
+        bool IsInside(unsigned int index) const
+        {
+            return members[index].x <= 100.0f;
+        }
+        bool TookOrder(unsigned int index) const
+        {
+            return !members[index].orders.empty();
+        }
+        void OrderEveryone()
+        {
+            for (size_t index = 0; index < members.size(); ++index)
+                members[index].orders.assign(takesOrders ? 1 : 0, TALK);
+        }
+        void WalkInThenOrder(unsigned int index)
+        {
+            members[index].orders.assign(1, WALK_IN);
+            members[index].orders.push_back(TALK);
+        }
+        void Frame(int frame)
+        {
+            for (size_t index = 0; index < members.size(); ++index)
+            {
+                Member& member = members[index];
+                if (member.orders.empty())
+                    continue;
+                if (member.orders.front() == TALK)
+                {
+                    if (member.talkingSince < 0)
+                    {
+                        member.talkingSince = frame;
+                        member.talkedOutside = !IsInside(
+                            static_cast<unsigned int>(index));
+                    }
+                    continue;
+                }
+                member.x -= member.speed;
+                if (member.x <= 100.0f)
+                {
+                    member.x = 100.0f;
+                    member.orders.erase(member.orders.begin());
+                }
+                if (member.x > member.furthest)
+                    member.furthest = member.x;
+            }
+        }
+    };
+
+    int TestNativeOrderThroughDoor()
+    {
+        // Somebody beside the keeper, somebody far off, somebody who cannot
+        // move, in every order they might be listed in.
+        for (int first = 0; first < 3; ++first)
+        for (int second = 0; second < 3; ++second)
+        {
+            if (first == second)
+                continue;
+            const int listed[] = { first, second, 3 - first - second };
+            FakeParty party;
+            for (int index = 0; index < 3; ++index)
+            {
+                party.members.push_back(
+                    listed[index] == 0 ? FakeParty::Member(25.0f, 5.0f)
+                    : listed[index] == 1 ? FakeParty::Member(1000.0f, 5.0f)
+                    : FakeParty::Member(400.0f, 0.0f));
+            }
+            KenshiAgentTelemetry::OrderPartyThroughDoor(party);
+            for (int frame = 0; frame < 600; ++frame)
+                party.Frame(frame);
+            for (int index = 0; index < 3; ++index)
+            {
+                const FakeParty::Member& member = party.members[index];
+                if (listed[index] == 0 &&
+                    (member.talkingSince != 0 || member.furthest != 25.0f))
+                {
+                    return Fail("somebody beside the keeper was called away");
+                }
+                if (listed[index] == 1 &&
+                    (member.talkingSince < 0 || member.talkedOutside))
+                {
+                    return Fail("somebody outside was not brought in first");
+                }
+                if (listed[index] == 2 && member.talkingSince >= 0)
+                    return Fail("somebody stuck outside skipped the door");
+            }
+        }
+        // Kenshi made something else of the order, so there is none to queue.
+        FakeParty jobs;
+        jobs.takesOrders = false;
+        jobs.members.push_back(FakeParty::Member(1000.0f, 5.0f));
+        KenshiAgentTelemetry::OrderPartyThroughDoor(jobs);
+        if (!jobs.members[0].orders.empty())
+            return Fail("an order Kenshi did not take was queued behind a door");
+        return 0;
+    }
+
+    // Every party of up to three, each inside or outside and gathered or not.
+    int TestNativePlaceVisit()
+    {
+        using KenshiAgentTelemetry::EvaluateNativePlaceVisit;
+        using KenshiAgentTelemetry::NativeMovementPosition;
+        for (unsigned int size = 0; size <= 3; ++size)
+        {
+            for (unsigned int inside = 0; inside < (1u << size); ++inside)
+            {
+                std::vector<NativeMovementPosition> party;
+                for (unsigned int index = 0; index < size; ++index)
+                {
+                    NativeMovementPosition person;
+                    person.x = 0.0f;
+                    person.z = 0.0f;
+                    person.walking = false;
+                    person.sameSideOfWall = (inside & (1u << index)) != 0;
+                    party.push_back(person);
+                }
+                const bool everybodyInside =
+                    size > 0 && inside == (1u << size) - 1;
+                for (int flags = 0; flags < 4; ++flags)
+                {
+                    const bool open = (flags & 1) != 0;
+                    const bool gathered = (flags & 2) != 0;
+                    const KenshiAgentTelemetry::NativePlaceVisit visit =
+                        EvaluateNativePlaceVisit(open, party, gathered);
+                    if ((visit == KenshiAgentTelemetry::PLACE_VISIT_ENTERED) !=
+                        everybodyInside)
+                    {
+                        return Fail(
+                            "being inside was not judged by everybody inside");
+                    }
+                    if (visit == KenshiAgentTelemetry::PLACE_VISIT_AT_DOOR &&
+                        (open || !gathered))
+                    {
+                        return Fail(
+                            "a visit ended outside a door that opens, or "
+                            "before everybody got there");
+                    }
+                    if (!open && gathered &&
+                        visit == KenshiAgentTelemetry::PLACE_VISIT_CONTINUE)
+                    {
+                        return Fail("a visit to a locked building never ends");
+                    }
+                }
+            }
+        }
         return 0;
     }
 
@@ -1162,6 +2075,97 @@ namespace
                 "a current world-target screen position was not serialized");
         }
 
+        if (serialized.find("\"machine\":null") == std::string::npos)
+            return Fail("something that is not a machine claimed to be one");
+
+        KenshiAgentTelemetry::MachineSnapshot deposit;
+        deposit.present = true;
+        deposit.function = "natural_mine";
+        deposit.needsOperating = true;
+        deposit.needsWorkNow = true;
+        deposit.operatorCapacity = 3;
+        deposit.currentOperatorsComplete = true;
+        deposit.produces = true;
+        deposit.productionState =
+            KenshiAgentTelemetry::MACHINE_PRODUCTION_FULL;
+        deposit.outputItem = "Raw Iron";
+        deposit.outputQuantity = 5;
+        deposit.outputCapacity = 5;
+        deposit.outputFull = true;
+        KenshiAgentTelemetry::MachineSnapshot::Input input;
+        input.item = "Water";
+        input.amount = 1.5;
+        input.capacity = 4;
+        deposit.inputs.push_back(input);
+        std::ostringstream machineJson;
+        KenshiAgentTelemetry::AppendMachine(machineJson, deposit);
+        if (machineJson.str() !=
+            "\"machine\":{\"function\":\"natural_mine\","
+            "\"needs_operating\":true,\"needs_work_now\":false,"
+            "\"operator_capacity\":3,\"current_operator_ids\":[],"
+            "\"current_operators_complete\":true,\"power_wanted\":0,"
+            "\"power_on\":false,\"has_power\":false,"
+            "\"production\":{\"state\":\"full\","
+            "\"output_item\":\"Raw Iron\",\"output_quantity\":5,"
+            "\"output_capacity\":5,\"output_full\":true,"
+            "\"output_empty\":false,\"inputs_empty\":false,\"inputs\":[{\"item\":\"Water\","
+            "\"amount\":1.5,\"capacity\":4}]}}")
+        {
+            return Fail("a full ore deposit was not reported as Kenshi has it");
+        }
+
+        using KenshiAgentTelemetry::MachineIdleReason;
+        // `deposit` is full and has an input loaded.
+        if (std::string(MachineIdleReason(true, deposit)) !=
+            "machine_output_full")
+        {
+            return Fail("a full machine was not blamed for idle workers");
+        }
+        if (!std::string(MachineIdleReason(false, deposit)).empty())
+        {
+            return Fail(
+                "a failed order to empty a full machine was told to empty it");
+        }
+        KenshiAgentTelemetry::MachineSnapshot idle = deposit;
+        idle.outputFull = false;
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine just emptied was still called full");
+        idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine with work to do was blamed for a stall");
+        idle.productionState =
+            KenshiAgentTelemetry::MACHINE_PRODUCTION_IMPOSSIBLE;
+        if (std::string(MachineIdleReason(true, idle)) !=
+            "machine_cannot_produce")
+        {
+            return Fail("a machine that cannot produce was not reported");
+        }
+        // Kenshi's recorded state lags behind the inputs in both directions.
+        idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_STARVED;
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine just supplied was still called starved");
+        idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
+        idle.inputs[0].amount = 0.0;
+        idle.inputsEmpty = true;
+        if (std::string(MachineIdleReason(true, idle)) !=
+            "machine_inputs_empty")
+        {
+            return Fail("a machine out of an input was not reported");
+        }
+        std::ostringstream emptyJson;
+        KenshiAgentTelemetry::AppendMachine(emptyJson, idle);
+        if (emptyJson.str().find("\"inputs_empty\":true") == std::string::npos)
+            return Fail("a missing input was not reported as Kenshi has it");
+        idle.inputs.clear();
+        if (!std::string(MachineIdleReason(true, idle)).empty())
+            return Fail("a machine that takes no inputs was called starved");
+
+        idle.powerWanted = std::numeric_limits<double>::quiet_NaN();
+        std::ostringstream oddJson;
+        KenshiAgentTelemetry::AppendMachine(oddJson, idle);
+        if (oddJson.str().find("\"power_wanted\":0,") == std::string::npos)
+            return Fail("a number JSON cannot hold reached the snapshot");
+
         if (!KenshiAgentTelemetry::IsWorldTargetScanAtCapacity(128, 128) ||
             KenshiAgentTelemetry::IsWorldTargetScanAtCapacity(127, 128))
         {
@@ -1276,6 +2280,25 @@ int main(int argc, char** argv)
     const int inventoryScreenResult = TestInventoryScreenSemantics();
     if (inventoryScreenResult != 0)
         return inventoryScreenResult;
+    const int requestWatchResult = TestRequestsAreNeverTakenForLeftovers();
+    if (requestWatchResult != 0)
+        return requestWatchResult;
+    const int gatheringResult =
+        TestGoodsAreGatheredFromEverySlotThatHoldsThem();
+    if (gatheringResult != 0)
+        return gatheringResult;
+    const int asShownResult = TestAnOrderIsCarriedOutAsShownOrNotAtAll();
+    if (asShownResult != 0)
+        return asShownResult;
+    const int paymentResult = TestOnlyAPersonWhoTradesForMoneyIsPaid();
+    if (paymentResult != 0)
+        return paymentResult;
+    const int itemTransferResult = TestItemsAreConservedByTransfers();
+    if (itemTransferResult != 0)
+        return itemTransferResult;
+    const int woundFactsResult = TestWoundFacts();
+    if (woundFactsResult != 0)
+        return woundFactsResult;
     const int runtimeContextMenuResult = TestRuntimeContextMenuSemantics();
     if (runtimeContextMenuResult != 0)
         return runtimeContextMenuResult;
@@ -1295,6 +2318,15 @@ int main(int argc, char** argv)
     const int groupCompletionResult = TestNativeGroupCharacterCompletion();
     if (groupCompletionResult != 0)
         return groupCompletionResult;
+    const int groupArrivalResult = TestNativeGroupArrival();
+    if (groupArrivalResult != 0)
+        return groupArrivalResult;
+    const int throughDoorResult = TestNativeOrderThroughDoor();
+    if (throughDoorResult != 0)
+        return throughDoorResult;
+    const int placeVisitResult = TestNativePlaceVisit();
+    if (placeVisitResult != 0)
+        return placeVisitResult;
     const int mapTravelResult = TestNativeMapTravelEntry();
     if (mapTravelResult != 0)
         return mapTravelResult;
@@ -1404,6 +2436,26 @@ int main(int argc, char** argv)
         mapTravel.distanceUnits != 0.0)
     {
         return Fail("map travel did not retain its exact known destination");
+    }
+
+    KenshiAgentTelemetry::NativeCommandRequest placeVisit;
+    const std::string placeVisitPayload =
+        ReadFile(prefix + "valid_go_to_place_request.json");
+    if (placeVisitPayload.empty())
+        return Fail("could not read valid_go_to_place_request.json");
+    if (!KenshiAgentTelemetry::ParseNativeCommandRequest(
+            placeVisitPayload,
+            placeVisit,
+            rejectionReason))
+    {
+        return Fail(
+            "valid place request was rejected as " + rejectionReason);
+    }
+    if (placeVisit.command != "go_to_place" ||
+        placeVisit.selectedCharacterIds.size() != 2 ||
+        placeVisit.targetId != "entity-bar")
+    {
+        return Fail("a place request did not keep its building");
     }
 
     KenshiAgentTelemetry::NativeCommandRequest squadRegroup;
@@ -1823,6 +2875,20 @@ int main(int argc, char** argv)
     outputItem.quantity = 1;
     outputItem.itemType = 23;
     naturalResource.outputInventory.push_back(outputItem);
+    // As the live mod sends it: every ore deposit is a machine.
+    naturalResource.machine.present = true;
+    naturalResource.machine.function = "natural_mine";
+    naturalResource.machine.needsOperating = true;
+    naturalResource.machine.needsWorkNow = true;
+    naturalResource.machine.operatorCapacity = 2;
+    naturalResource.machine.currentOperatorsComplete = true;
+    naturalResource.machine.currentOperatorIds.push_back("character-paste");
+    naturalResource.machine.produces = true;
+    naturalResource.machine.productionState =
+        KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
+    naturalResource.machine.outputItem = "Raw Copper";
+    naturalResource.machine.outputQuantity = 1;
+    naturalResource.machine.outputCapacity = 5;
     const std::string naturalResourceSerialized =
         KenshiAgentTelemetry::SerializeNaturalResourceTarget(
             naturalResource);
@@ -1936,6 +3002,39 @@ int main(int argc, char** argv)
     }
     if (rejectionReason != "malformed_request")
         return Fail("invalid direction did not fail as malformed_request");
+
+    // A transfer says how many, however many that is. Nothing else does.
+    const struct { const char* file; const char* quantity; bool accepted; }
+        quantities[] = {
+            { "valid_transfer_item_request.json", "2", true },
+            { "valid_transfer_item_request.json", "2000000", true },
+            { "valid_transfer_item_request.json", "0", false },
+            { "valid_transfer_item_request.json", "-1", false },
+            { "valid_pause_request.json", "0", true },
+            { "valid_pause_request.json", "1", false },
+        };
+    for (size_t index = 0; index < sizeof(quantities) / sizeof(quantities[0]); ++index)
+    {
+        std::string payload = ReadFile(prefix + quantities[index].file);
+        const std::string key = "\"quantity\": ";
+        const size_t start = payload.find(key);
+        if (start == std::string::npos)
+            return Fail(std::string("no quantity in ") + quantities[index].file);
+        const size_t digits = start + key.size();
+        payload.replace(
+            digits,
+            payload.find_first_not_of("-0123456789", digits) - digits,
+            quantities[index].quantity);
+        KenshiAgentTelemetry::NativeCommandRequest counted;
+        if (KenshiAgentTelemetry::ParseNativeCommandRequest(
+                payload, counted, rejectionReason) !=
+            quantities[index].accepted)
+        {
+            return Fail(
+                std::string("a quantity of ") + quantities[index].quantity +
+                " in " + quantities[index].file + " was judged wrongly");
+        }
+    }
 
     const std::string acknowledgementPayload =
         ReadFile(prefix + "valid_direction_acknowledgement.json");
@@ -2055,6 +3154,239 @@ int main(int argc, char** argv)
     {
         return Fail(
             "serialized title acknowledgement invented a selected recipient");
+    }
+
+    const char* const singleTargetSquadCommands[] = {
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs"
+    };
+    const char* const wireTailEmptyDest =
+        "\"context_action\":\"\","
+        "\"bearing_degrees\":0.0,"
+        "\"distance_units\":0.0,"
+        "\"minimum_output_quantity\":1,"
+        "\"destination_id\":\"\","
+        "\"section_name\":\"\","
+        "\"save_name\":\"\","
+        "\"game_start_id\":\"\","
+        "\"slot_x\":0,"
+        "\"slot_y\":0,"
+        "\"dialogue_option_index\":-1,"
+        "\"dialogue_option_text\":\"\","
+        "\"paused\":false,"
+        "\"speed_multiplier\":0.0,"
+        "\"quantity\":0,"
+        "\"item_name\":\"\","
+        "\"unit_price\":0}";
+    for (unsigned int idx = 0; idx < 5; ++idx)
+    {
+        std::ostringstream squadPayload;
+        squadPayload << "{"
+            << "\"schema_version\":\"1.6\","
+            << "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc" << idx << "\","
+            << "\"command\":\"" << singleTargetSquadCommands[idx] << "\","
+            << "\"control_mode\":\"native_assisted\","
+            << "\"identity_session_id\":\"session-test\","
+            << "\"based_on_revision\":{"
+            << "\"telemetry_sequence\":40,"
+            << "\"capability_epoch\":1,"
+            << "\"observed_at_monotonic\":12.5,"
+            << "\"frame_sequence\":100},"
+            << "\"selected_character_ids\":[\"entity-zill\",\"entity-slowline\"],"
+            << "\"target_id\":\"entity-ruka\","
+            << wireTailEmptyDest;
+        KenshiAgentTelemetry::NativeCommandRequest parsedSquad;
+        if (!KenshiAgentTelemetry::ParseNativeCommandRequest(
+                squadPayload.str(),
+                parsedSquad,
+                rejectionReason) ||
+            parsedSquad.command != singleTargetSquadCommands[idx] ||
+            parsedSquad.targetId != "entity-ruka")
+        {
+            return Fail(
+                std::string("failed to parse valid ") +
+                singleTargetSquadCommands[idx]);
+        }
+    }
+
+    const std::string validAssignPayload =
+        "{"
+        "\"schema_version\":\"1.6\","
+        "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc4\","
+        "\"command\":\"assign_character_to_platoon\","
+        "\"control_mode\":\"native_assisted\","
+        "\"identity_session_id\":\"session-test\","
+        "\"based_on_revision\":{"
+        "\"telemetry_sequence\":40,"
+        "\"capability_epoch\":1,"
+        "\"observed_at_monotonic\":12.5,"
+        "\"frame_sequence\":100},"
+        "\"selected_character_ids\":[\"entity-zill\"],"
+        "\"target_id\":\"entity-ruka\","
+        "\"context_action\":\"\","
+        "\"bearing_degrees\":0.0,"
+        "\"distance_units\":0.0,"
+        "\"minimum_output_quantity\":1,"
+        "\"destination_id\":\"platoon-Nameless_0\","
+        "\"section_name\":\"\","
+        "\"save_name\":\"\","
+        "\"game_start_id\":\"\","
+        "\"slot_x\":0,"
+        "\"slot_y\":0,"
+        "\"dialogue_option_index\":-1,"
+        "\"dialogue_option_text\":\"\","
+        "\"paused\":false,"
+        "\"speed_multiplier\":0.0,"
+        "\"quantity\":0,"
+        "\"item_name\":\"\","
+        "\"unit_price\":0}";
+    KenshiAgentTelemetry::NativeCommandRequest parsedAssign;
+    if (!KenshiAgentTelemetry::ParseNativeCommandRequest(
+            validAssignPayload,
+            parsedAssign,
+            rejectionReason) ||
+        parsedAssign.destinationId != "platoon-Nameless_0")
+    {
+        return Fail("failed to parse valid assign_character_to_platoon");
+    }
+
+    const std::string missingDestAssignPayload =
+        std::string("{") +
+        "\"schema_version\":\"1.6\","
+        "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc5\","
+        "\"command\":\"assign_character_to_platoon\","
+        "\"control_mode\":\"native_assisted\","
+        "\"identity_session_id\":\"session-test\","
+        "\"based_on_revision\":{"
+        "\"telemetry_sequence\":40,"
+        "\"capability_epoch\":1,"
+        "\"observed_at_monotonic\":12.5,"
+        "\"frame_sequence\":100},"
+        "\"selected_character_ids\":[\"entity-zill\"],"
+        "\"target_id\":\"entity-ruka\"," +
+        wireTailEmptyDest;
+    KenshiAgentTelemetry::NativeCommandRequest invalidAssign;
+    if (KenshiAgentTelemetry::ParseNativeCommandRequest(
+            missingDestAssignPayload,
+            invalidAssign,
+            rejectionReason) ||
+        rejectionReason != "malformed_request")
+    {
+        return Fail(
+            "assign_character_to_platoon without destination_id was accepted");
+    }
+
+    const char* const squadFixtureFiles[] = {
+        "valid_add_squad_selection_request.json",
+        "valid_remove_squad_selection_request.json",
+        "valid_select_platoon_request.json",
+        "valid_assign_platoon_request.json",
+        "valid_split_platoon_request.json",
+        "valid_clear_character_jobs_request.json",
+        "valid_object_order_request.json"
+    };
+    const char* const squadFixtureCommands[] = {
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "assign_character_to_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs",
+        "perform_object_order"
+    };
+    for (unsigned int fIdx = 0; fIdx < 7; ++fIdx)
+    {
+        const std::string fixturePayload =
+            ReadFile(prefix + squadFixtureFiles[fIdx]);
+        KenshiAgentTelemetry::NativeCommandRequest parsedFixture;
+        if (fixturePayload.empty() ||
+            !KenshiAgentTelemetry::ParseNativeCommandRequest(
+                fixturePayload,
+                parsedFixture,
+                rejectionReason) ||
+            parsedFixture.command != squadFixtureCommands[fIdx])
+        {
+            return Fail(
+                std::string("failed to parse golden fixture ") +
+                squadFixtureFiles[fIdx]);
+        }
+    }
+
+    const std::string emptyActionObjectOrderPayload =
+        std::string("{") +
+        "\"schema_version\":\"1.6\","
+        "\"command_id\":\"cmd-ccccccccccccccccccccccccccccccc6\","
+        "\"command\":\"perform_object_order\","
+        "\"control_mode\":\"native_assisted\","
+        "\"identity_session_id\":\"session-test\","
+        "\"based_on_revision\":{"
+        "\"telemetry_sequence\":40,"
+        "\"capability_epoch\":1,"
+        "\"observed_at_monotonic\":12.5,"
+        "\"frame_sequence\":100},"
+        "\"selected_character_ids\":[\"entity-zill\"],"
+        "\"target_id\":\"entity-bar-bed-01\"," +
+        wireTailEmptyDest;
+    KenshiAgentTelemetry::NativeCommandRequest invalidObjectOrder;
+    if (KenshiAgentTelemetry::ParseNativeCommandRequest(
+            emptyActionObjectOrderPayload,
+            invalidObjectOrder,
+            rejectionReason) ||
+        rejectionReason != "malformed_request")
+    {
+        return Fail(
+            "perform_object_order without context_action was accepted");
+    }
+
+    // A new command never waits for an order that is being carried out. Only a
+    // survey holds others back, and never the clock it is waiting for.
+    const char* const everyTrackedCommand[] = {
+        "approach_confirmed_vendor",
+        "move_to_character",
+        "regroup_with_squad_member",
+        "move_in_direction",
+        "travel_to_map_destination",
+        "go_to_place",
+        "exit_current_building",
+        "perform_context_action",
+        "perform_character_order",
+        "perform_object_order",
+        "produce_resource_output",
+        "open_trade_window",
+        "select_dialogue_option",
+        "confirm_character_editor",
+        "survey_local_resources"
+    };
+    const unsigned int trackedCount =
+        sizeof(everyTrackedCommand) / sizeof(everyTrackedCommand[0]);
+    for (unsigned int tracked = 0; tracked < trackedCount; ++tracked)
+    {
+        const std::string trackedCommand = everyTrackedCommand[tracked];
+        if (!KenshiAgentTelemetry::IsKnownNativeCommand(trackedCommand))
+            return Fail("not a native command: " + trackedCommand);
+        for (unsigned int next = 0; next < trackedCount; ++next)
+        {
+            const bool waits = KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                trackedCommand,
+                everyTrackedCommand[next]);
+            if (waits != (trackedCommand == "survey_local_resources"))
+            {
+                return Fail(
+                    std::string(everyTrackedCommand[next]) +
+                    (waits ? " waits for " : " does not wait for ") +
+                    trackedCommand);
+            }
+        }
+        if (KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                trackedCommand, "pause") ||
+            KenshiAgentTelemetry::NativeCommandMustWaitFor(
+                trackedCommand, "set_speed"))
+        {
+            return Fail("the clock waits for " + trackedCommand);
+        }
     }
 
     std::cout

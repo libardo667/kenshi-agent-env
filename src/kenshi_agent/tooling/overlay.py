@@ -151,21 +151,40 @@ class WindowRect:
     def height(self) -> int:
         return self.bottom - self.top
 
+    def intersects(self, other: WindowRect) -> bool:
+        return (
+            self.left < other.right
+            and self.right > other.left
+            and self.top < other.bottom
+            and self.bottom > other.top
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class CompanionLayout:
     viewer: WindowRect
     resized_anchor: WindowRect | None = None
+    requires_overlay_fallback: bool = False
 
 
 def companion_layout(
     anchor: WindowRect,
     work_area: WindowRect,
     *,
+    game_window: WindowRect | None = None,
     preferred_width: int = 380,
     gap: int = 8,
 ) -> CompanionLayout:
-    """Place a narrow viewer beside a terminal, splitting it only when needed."""
+    """Place the companion viewer without occluding Kenshi or the terminal."""
+
+    if game_window is not None and game_window.intersects(work_area):
+        return _single_display_companion_layout(
+            anchor,
+            work_area,
+            game_window=game_window,
+            preferred_width=preferred_width,
+            gap=gap,
+        )
 
     width = min(preferred_width, max(280, work_area.width // 3))
     if work_area.right - anchor.right >= width + gap:
@@ -204,6 +223,172 @@ def companion_layout(
             anchor.bottom,
         ),
         resized_anchor=resized,
+    )
+
+
+def _single_display_companion_layout(
+    anchor: WindowRect,
+    work_area: WindowRect,
+    *,
+    game_window: WindowRect,
+    preferred_width: int,
+    gap: int,
+) -> CompanionLayout:
+    """Tile viewer and terminal into unobstructed bands around Kenshi on one monitor."""
+
+    game = WindowRect(
+        max(work_area.left, game_window.left),
+        max(work_area.top, game_window.top),
+        min(work_area.right, game_window.right),
+        min(work_area.bottom, game_window.bottom),
+    )
+    min_column_width = 280
+    min_strip_height = 200
+    min_terminal_width = 480
+    right_free = work_area.right - game.right
+    left_free = game.left - work_area.left
+    bottom_free = work_area.bottom - game.bottom
+    top_free = game.top - work_area.top
+
+    if right_free >= min_column_width + gap:
+        viewer_width = min(right_free - gap, max(preferred_width, 640))
+        viewer = WindowRect(
+            game.right + gap,
+            work_area.top,
+            game.right + gap + viewer_width,
+            work_area.bottom,
+        )
+        resized_anchor: WindowRect | None = None
+        if anchor.intersects(game) or anchor.intersects(viewer):
+            if (
+                bottom_free >= min_strip_height + gap
+                and viewer.left - gap - work_area.left >= min_terminal_width
+            ):
+                resized_anchor = WindowRect(
+                    work_area.left,
+                    game.bottom + gap,
+                    viewer.left - gap,
+                    work_area.bottom,
+                )
+            elif work_area.right - viewer.right >= min_terminal_width + gap:
+                resized_anchor = WindowRect(
+                    viewer.right + gap,
+                    work_area.top,
+                    work_area.right,
+                    work_area.bottom,
+                )
+            elif (
+                top_free >= min_strip_height + gap
+                and viewer.left - gap - work_area.left >= min_terminal_width
+            ):
+                resized_anchor = WindowRect(
+                    work_area.left,
+                    work_area.top,
+                    viewer.left - gap,
+                    game.top - gap,
+                )
+        return CompanionLayout(viewer=viewer, resized_anchor=resized_anchor)
+
+    if left_free >= min_column_width + gap:
+        viewer_width = min(left_free - gap, max(preferred_width, 640))
+        viewer = WindowRect(
+            game.left - gap - viewer_width,
+            work_area.top,
+            game.left - gap,
+            work_area.bottom,
+        )
+        resized_anchor = None
+        if anchor.intersects(game) or anchor.intersects(viewer):
+            if (
+                bottom_free >= min_strip_height + gap
+                and work_area.right - (viewer.right + gap) >= min_terminal_width
+            ):
+                resized_anchor = WindowRect(
+                    viewer.right + gap,
+                    game.bottom + gap,
+                    work_area.right,
+                    work_area.bottom,
+                )
+            elif viewer.left - work_area.left >= min_terminal_width + gap:
+                resized_anchor = WindowRect(
+                    work_area.left,
+                    work_area.top,
+                    viewer.left - gap,
+                    work_area.bottom,
+                )
+            elif (
+                top_free >= min_strip_height + gap
+                and work_area.right - (viewer.right + gap) >= min_terminal_width
+            ):
+                resized_anchor = WindowRect(
+                    viewer.right + gap,
+                    work_area.top,
+                    work_area.right,
+                    game.top - gap,
+                )
+        return CompanionLayout(viewer=viewer, resized_anchor=resized_anchor)
+
+    if bottom_free >= min_strip_height + gap:
+        strip_top = game.bottom + gap
+        viewer_width = min(
+            max(preferred_width, 480),
+            max(min_column_width, work_area.width // 3),
+        )
+        viewer = WindowRect(
+            work_area.right - viewer_width,
+            strip_top,
+            work_area.right,
+            work_area.bottom,
+        )
+        resized_anchor = None
+        if (
+            anchor.intersects(game) or anchor.intersects(viewer)
+        ) and viewer.left - gap - work_area.left >= 360:
+            resized_anchor = WindowRect(
+                work_area.left,
+                strip_top,
+                viewer.left - gap,
+                work_area.bottom,
+            )
+        return CompanionLayout(viewer=viewer, resized_anchor=resized_anchor)
+
+    if top_free >= min_strip_height + gap:
+        strip_bottom = game.top - gap
+        viewer_width = min(
+            max(preferred_width, 480),
+            max(min_column_width, work_area.width // 3),
+        )
+        viewer = WindowRect(
+            work_area.right - viewer_width,
+            work_area.top,
+            work_area.right,
+            strip_bottom,
+        )
+        resized_anchor = None
+        if (
+            anchor.intersects(game) or anchor.intersects(viewer)
+        ) and viewer.left - gap - work_area.left >= 360:
+            resized_anchor = WindowRect(
+                work_area.left,
+                work_area.top,
+                viewer.left - gap,
+                strip_bottom,
+            )
+        return CompanionLayout(viewer=viewer, resized_anchor=resized_anchor)
+
+    fallback_w = min(620, max(min_column_width, work_area.width - 48))
+    fallback_h = min(520, max(min_strip_height, work_area.height - 96))
+    right = max(work_area.left + fallback_w, work_area.right - 24)
+    left = max(work_area.left, right - fallback_w)
+    top = min(
+        max(work_area.top, work_area.top + 48),
+        max(work_area.top, work_area.bottom - fallback_h),
+    )
+    bottom = min(work_area.bottom, top + fallback_h)
+    return CompanionLayout(
+        viewer=WindowRect(left, top, right, bottom),
+        resized_anchor=None,
+        requires_overlay_fallback=True,
     )
 
 
@@ -479,19 +664,60 @@ def event_category(record: dict[str, Any]) -> str:
     return category
 
 
+class LineTail:
+    """Read whole new lines from a file another process is still writing."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._offset = 0
+
+    def read(self) -> list[str]:
+        if not self._path.exists():
+            return []
+        lines: list[str] = []
+        with self._path.open("rb") as handle:
+            handle.seek(self._offset)
+            for line in handle:
+                if not line.endswith(b"\n"):
+                    break
+                self._offset += len(line)
+                lines.append(line.decode("utf-8", errors="replace"))
+        return lines
+
+
+def format_launch_line(line: str) -> tuple[str, bool] | None:
+    """Render one launch message, and whether the game's window now exists."""
+
+    try:
+        record = json.loads(line)
+        text = f"STARTING | {float(record['elapsed_seconds']):.0f}s | {record['message']}"
+        return text, record.get("game_window_ready") is True
+    except (AttributeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        return None
+
+
 def show_overlay(
     log_path: Path,
     *,
+    launch_log_path: Path | None = None,
     title: str = "Kenshi Agent",
     opacity: float = 0.82,
     auto_close_seconds: float = 0.0,
     layout: OverlayLayout = "companion",
     owner_pid: int | None = None,
+    window_title_contains: str = "Kenshi 1.0.",
 ) -> None:
     if not 0.25 <= opacity <= 1.0:
         raise ValueError("opacity must be between 0.25 and 1.0")
     if layout not in {"companion", "overlay"}:
         raise ValueError("layout must be 'companion' or 'overlay'")
+
+    if sys.platform == "win32":
+        import ctypes
+
+        from ..control.win32 import enable_per_monitor_dpi_awareness
+
+        enable_per_monitor_dpi_awareness(ctypes.WinDLL("user32", use_last_error=True))
 
     import tkinter as tk
     from tkinter import font as tkfont
@@ -501,10 +727,11 @@ def show_overlay(
         root.withdraw()
     root.title(title)
     root.configure(bg="#101216")
-    root.attributes("-topmost", layout == "overlay")
-    root.attributes("-alpha", opacity if layout == "overlay" else 1.0)
+    effective_overlay = layout == "overlay"
+    root.attributes("-topmost", effective_overlay)
+    root.attributes("-alpha", opacity if effective_overlay else 1.0)
     root.update_idletasks()
-    if layout == "overlay" and not _exclude_from_capture(root.winfo_id()):
+    if effective_overlay and not _exclude_from_capture(root.winfo_id()):
         root.destroy()
         raise RuntimeError(
             "Windows could not exclude the decision overlay from screenshots; "
@@ -519,19 +746,81 @@ def show_overlay(
         x = max(0, root.winfo_screenwidth() - width - 24)
         root.geometry(f"{width}x{height}+{x}+48")
     else:
-        restore_anchor = _dock_beside_windows_terminal(root)
-        # The companion is intentionally not topmost, but it must enter the
-        # normal window stack above the terminal it just split. Without this
-        # one-time lift Windows can resize Terminal while leaving the new Tk
-        # window hidden behind it. Kenshi will still cover both when focused.
-        root.deiconify()
-        root.lift()
+        restore_anchor, used_overlay_fallback = _dock_beside_windows_terminal(
+            root,
+            window_title_contains=window_title_contains,
+        )
+        if used_overlay_fallback:
+            effective_overlay = True
+            root.attributes("-topmost", True)
+            root.attributes("-alpha", opacity)
+            root.deiconify()
+            root.update_idletasks()
+            if not _exclude_from_capture(root.winfo_id()):
+                restore_anchor()
+                root.destroy()
+                raise RuntimeError(
+                    "Windows could not exclude the decision overlay from screenshots; "
+                    "the viewer was closed so it cannot contaminate model input."
+                )
+        else:
+            # The companion is intentionally not topmost, but it must enter the
+            # normal window stack above the terminal it just split. Without this
+            # one-time lift Windows can resize Terminal while leaving the new Tk
+            # window hidden behind it. Kenshi will still cover both when focused.
+            root.deiconify()
+            root.lift()
+
+    def make_click_through() -> None:
+        # Applied last, once the window is fully built, positioned and mapped.
+        # Applying it before Tk finishes arranging the toplevel left the bit set on
+        # a window Tk then re-framed, so the style read back correctly while the
+        # overlay carried on swallowing clicks.
+        root.update_idletasks()
+        if not _make_click_through(root.winfo_id()):
+            restore_anchor()
+            root.destroy()
+            raise RuntimeError(
+                "Windows could not make the decision overlay click-through; the "
+                "viewer was closed so it cannot swallow input meant for Kenshi."
+            )
+
+    def dock_beside_the_game() -> None:
+        """Place the window again, now that Kenshi has one to sit beside.
+
+        A launch opens this window before Kenshi exists, so its first position
+        was chosen without knowing where the game would be.
+        """
+
+        nonlocal restore_anchor, effective_overlay
+        if effective_overlay:
+            return
+        restore_anchor()
+        restore_anchor, covers_game = _dock_beside_windows_terminal(
+            root,
+            window_title_contains=window_title_contains,
+        )
+        if not covers_game:
+            root.lift()
+            return
+        effective_overlay = True
+        root.attributes("-topmost", True)
+        root.attributes("-alpha", opacity)
+        root.update_idletasks()
+        if not _exclude_from_capture(root.winfo_id()):
+            restore_anchor()
+            root.destroy()
+            raise RuntimeError(
+                "Windows could not exclude the decision overlay from screenshots; "
+                "the viewer was closed so it cannot contaminate model input."
+            )
+        make_click_through()
 
     heading = tk.Label(
         root,
         text=(
             "KENSHI AGENT  |  LIVE DECISIONS"
-            if layout == "overlay"
+            if effective_overlay
             else "KENSHI AGENT  |  COMPANION FEED"
         ),
         anchor="w",
@@ -559,7 +848,8 @@ def show_overlay(
     )
     text.pack(fill="both", expand=True)
 
-    offset = 0
+    log = LineTail(log_path)
+    launch_log = LineTail(launch_log_path) if launch_log_path is not None else None
     close_scheduled = False
     feed_state = OverlayFeedState()
     progress_tag = "_coalesced_option_progress"
@@ -596,62 +886,62 @@ def show_overlay(
         text.configure(state="disabled")
         append(value, category, replaceable_progress=True)
 
-    append("Waiting for the agent run to begin...", "thinking")
+    append(
+        "Starting Kenshi for the agent..."
+        if launch_log is not None
+        else "Waiting for the agent run to begin...",
+        "thinking",
+    )
 
     def poll() -> None:
-        nonlocal offset, close_scheduled
+        nonlocal close_scheduled
         if owner_pid is not None and not owner_process_is_alive(owner_pid):
             root.destroy()
             return
-        if log_path.exists():
-            with log_path.open("r", encoding="utf-8") as handle:
-                handle.seek(offset)
-                while line := handle.readline():
-                    offset = handle.tell()
-                    try:
-                        record = json.loads(line)
-                        record = feed_state.annotate_turn(record)
-                        rendered = format_event(record)
-                    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-                        continue
-                    if rendered is not None:
-                        category = event_category(record)
-                        operation = feed_state.operation(record, rendered)
-                        if operation == "append":
-                            append(
-                                rendered,
-                                category,
-                                replaceable_progress=(
-                                    record.get("event_type") == "option_progress"
-                                ),
-                            )
-                        elif operation == "replace":
-                            replace_progress(rendered, category)
-                    banner = ownership_banner(record)
-                    if banner is not None:
-                        banner_text, banner_colour = banner
-                        heading.configure(text=banner_text, bg=banner_colour)
-                    if (
-                        record.get("event_type") == "run_finished"
-                        and auto_close_seconds > 0
-                        and not close_scheduled
-                    ):
-                        close_scheduled = True
-                        root.after(int(auto_close_seconds * 1000), root.destroy)
+        if launch_log is not None:
+            for line in launch_log.read():
+                stage = format_launch_line(line)
+                if stage is None:
+                    continue
+                message, game_window_ready = stage
+                append(message, "thinking")
+                if game_window_ready:
+                    dock_beside_the_game()
+        for line in log.read():
+            try:
+                record = json.loads(line)
+                record = feed_state.annotate_turn(record)
+                rendered = format_event(record)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                continue
+            if rendered is not None:
+                category = event_category(record)
+                operation = feed_state.operation(record, rendered)
+                if operation == "append":
+                    append(
+                        rendered,
+                        category,
+                        replaceable_progress=(
+                            record.get("event_type") == "option_progress"
+                        ),
+                    )
+                elif operation == "replace":
+                    replace_progress(rendered, category)
+            banner = ownership_banner(record)
+            if banner is not None:
+                banner_text, banner_colour = banner
+                heading.configure(text=banner_text, bg=banner_colour)
+            if (
+                record.get("event_type") == "run_finished"
+                and auto_close_seconds > 0
+                and not close_scheduled
+            ):
+                close_scheduled = True
+                root.after(int(auto_close_seconds * 1000), root.destroy)
         root.after(150, poll)
 
-    if layout == "overlay":
-        # Applied last, once the window is fully built, positioned and mapped.
-        # Applying it before Tk finishes arranging the toplevel left the bit set on
-        # a window Tk then re-framed, so the style read back correctly while the
-        # overlay carried on swallowing clicks.
-        root.update_idletasks()
-        if not _make_click_through(root.winfo_id()):
-            root.destroy()
-            raise RuntimeError(
-                "Windows could not make the decision overlay click-through; the "
-                "viewer was closed so it cannot swallow input meant for Kenshi."
-            )
+    if effective_overlay:
+        make_click_through()
 
     root.after(50, poll)
     try:
@@ -660,15 +950,27 @@ def show_overlay(
         restore_anchor()
 
 
-def _dock_beside_windows_terminal(root: Any) -> Callable[[], None]:
-    """Dock beside Windows Terminal and restore any temporary split on exit."""
+
+def _hwnd_int(handle: Any) -> int:
+    """Normalize either a boxed ctypes HWND or an unboxed int/None return."""
+
+    raw = handle.value if hasattr(handle, "value") else handle
+    return int(raw or 0)
+
+
+def _dock_beside_windows_terminal(
+    root: Any,
+    *,
+    window_title_contains: str = "Kenshi 1.0.",
+) -> tuple[Callable[[], None], bool]:
+    """Dock beside Kenshi and Windows Terminal, restoring any split on exit."""
 
     fallback_width = 380
     fallback_height = max(520, root.winfo_screenheight() - 96)
     fallback_x = max(0, root.winfo_screenwidth() - fallback_width - 24)
     root.geometry(f"{fallback_width}x{fallback_height}+{fallback_x}+48")
     if sys.platform != "win32":
-        return lambda: None
+        return (lambda: None, False)
 
     import ctypes
     from ctypes import wintypes
@@ -692,11 +994,18 @@ def _dock_beside_windows_terminal(root: Any) -> Callable[[], None]:
         ]
 
     terminal_windows: list[int] = []
+    game_windows: list[int] = []
     enum_callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
     user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
     user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.GetClassNameW.restype = ctypes.c_int
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user32.GetWindowTextLengthW.restype = ctypes.c_int
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowTextW.restype = ctypes.c_int
     user32.EnumWindows.argtypes = [enum_callback_type, wintypes.LPARAM]
     user32.EnumWindows.restype = wintypes.BOOL
     user32.GetForegroundWindow.restype = wintypes.HWND
@@ -726,42 +1035,78 @@ def _dock_beside_windows_terminal(root: Any) -> Callable[[], None]:
     ]
     user32.SetWindowPos.restype = wintypes.BOOL
 
+    own_window: Any = wintypes.HWND(root.winfo_id())
+    while parent := user32.GetParent(own_window):
+        own_window = parent
+    own_hwnd = _hwnd_int(own_window)
+    title_needle = window_title_contains.strip()
+
     @enum_callback_type
-    def collect_terminal(window: int, _: int) -> bool:
-        if not user32.IsWindowVisible(window):
+    def collect_windows(window: Any, _: int) -> bool:
+        win_hwnd = _hwnd_int(window)
+        if not user32.IsWindowVisible(win_hwnd) or win_hwnd == own_hwnd:
+            return True
+        if user32.IsIconic(win_hwnd):
             return True
         class_name = ctypes.create_unicode_buffer(256)
-        user32.GetClassNameW(window, class_name, len(class_name))
+        user32.GetClassNameW(win_hwnd, class_name, len(class_name))
         if class_name.value == "CASCADIA_HOSTING_WINDOW_CLASS":
-            terminal_windows.append(int(window))
+            terminal_windows.append(win_hwnd)
+            return True
+        if title_needle:
+            length = int(user32.GetWindowTextLengthW(win_hwnd))
+            if length > 0:
+                title_buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(win_hwnd, title_buf, length + 1)
+                if title_needle in title_buf.value:
+                    game_windows.append(win_hwnd)
         return True
 
-    user32.EnumWindows(collect_terminal, 0)
-    if not terminal_windows:
-        return lambda: None
+    user32.EnumWindows(collect_windows, 0)
+    if not terminal_windows and not game_windows:
+        return (lambda: None, False)
 
-    foreground = int(user32.GetForegroundWindow())
-    terminal = foreground if foreground in terminal_windows else terminal_windows[0]
-    rect = Rect()
-    if not user32.GetWindowRect(terminal, ctypes.byref(rect)):
-        return lambda: None
-    monitor = user32.MonitorFromWindow(terminal, 2)
+    foreground = _hwnd_int(user32.GetForegroundWindow())
+    terminal: int | None = None
+    original: WindowRect | None = None
+    monitor: Any = None
+    if terminal_windows:
+        terminal = foreground if foreground in terminal_windows else terminal_windows[0]
+        rect = Rect()
+        if not user32.GetWindowRect(terminal, ctypes.byref(rect)):
+            return (lambda: None, False)
+        original = WindowRect(rect.left, rect.top, rect.right, rect.bottom)
+        monitor = user32.MonitorFromWindow(terminal, 2)
+    else:
+        monitor = user32.MonitorFromWindow(game_windows[0], 2)
+
     monitor_info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
     if not user32.GetMonitorInfoW(monitor, ctypes.byref(monitor_info)):
-        return lambda: None
+        return (lambda: None, False)
 
-    original = WindowRect(rect.left, rect.top, rect.right, rect.bottom)
     work = WindowRect(
         monitor_info.work.left,
         monitor_info.work.top,
         monitor_info.work.right,
         monitor_info.work.bottom,
     )
-    split = companion_layout(original, work)
-    was_maximized = bool(user32.IsZoomed(terminal))
+    game_rect: WindowRect | None = None
+    for game_hwnd in game_windows:
+        if user32.MonitorFromWindow(game_hwnd, 2) != monitor:
+            continue
+        g_rect = Rect()
+        if user32.GetWindowRect(game_hwnd, ctypes.byref(g_rect)):
+            candidate = WindowRect(g_rect.left, g_rect.top, g_rect.right, g_rect.bottom)
+            if candidate.width > 0 and candidate.height > 0:
+                game_rect = candidate
+                break
+
+    anchor = original if original is not None else work
+    split = companion_layout(anchor, work, game_window=game_rect)
+    was_maximized = bool(terminal is not None and user32.IsZoomed(terminal))
     swp_no_zorder = 0x0004
     swp_no_activate = 0x0010
-    if split.resized_anchor is not None:
+    if terminal is not None and split.resized_anchor is not None:
         if was_maximized:
             user32.ShowWindow(terminal, 9)
         resized = split.resized_anchor
@@ -784,12 +1129,12 @@ def _dock_beside_windows_terminal(root: Any) -> Callable[[], None]:
     root.update_idletasks()
     root.deiconify()
     root.update_idletasks()
-    companion_window = wintypes.HWND(root.winfo_id())
+    companion_window: Any = wintypes.HWND(root.winfo_id())
     while parent := user32.GetParent(companion_window):
         companion_window = parent
     swp_show_window = 0x0040
     user32.SetWindowPos(
-        companion_window,
+        _hwnd_int(companion_window),
         0,
         viewer.left,
         viewer.top,
@@ -802,7 +1147,12 @@ def _dock_beside_windows_terminal(root: Any) -> Callable[[], None]:
 
     def restore() -> None:
         nonlocal restored
-        if restored or split.resized_anchor is None:
+        if (
+            restored
+            or terminal is None
+            or original is None
+            or split.resized_anchor is None
+        ):
             return
         restored = True
         if was_maximized:
@@ -818,7 +1168,7 @@ def _dock_beside_windows_terminal(root: Any) -> Callable[[], None]:
             swp_no_zorder | swp_no_activate,
         )
 
-    return restore
+    return (restore, split.requires_overlay_fallback)
 
 
 def _make_click_through(window_id: int) -> bool:
@@ -922,19 +1272,32 @@ def _exclude_from_capture(window_id: int) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m kenshi_agent.tooling.overlay")
     parser.add_argument("--log", required=True)
+    parser.add_argument(
+        "--launch-log",
+        help="Progress of the launch this window was opened for.",
+    )
     parser.add_argument("--title", default="Kenshi Agent")
     parser.add_argument("--opacity", type=float, default=0.82)
     parser.add_argument("--auto-close-seconds", type=float, default=0.0)
     parser.add_argument("--owner-pid", type=int)
     parser.add_argument("--layout", choices=["companion", "overlay"], default="companion")
+    parser.add_argument(
+        "--window-title-contains",
+        default="Kenshi 1.0.",
+        help="Substring matching the Kenshi game window on single-display setups.",
+    )
     args = parser.parse_args(argv)
     show_overlay(
         Path(args.log).expanduser().resolve(),
+        launch_log_path=(
+            Path(args.launch_log).expanduser().resolve() if args.launch_log else None
+        ),
         title=args.title,
         opacity=args.opacity,
         auto_close_seconds=args.auto_close_seconds,
         layout=args.layout,
         owner_pid=args.owner_pid,
+        window_title_contains=args.window_title_contains,
     )
     return 0
 

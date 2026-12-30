@@ -78,6 +78,8 @@ namespace KenshiAgentTelemetry
         window.lastProgressAtMs = 0UL;
         window.lastProgressX = 0.0f;
         window.lastProgressZ = 0.0f;
+        window.gathered = false;
+        window.gatheredAtMs = 0UL;
     }
 
     bool ObserveNativeMovementStall(
@@ -231,6 +233,64 @@ namespace KenshiAgentTelemetry
         return allReached;
     }
 
+    bool ObserveNativeGroupArrival(
+        NativeMovementStallWindow& window,
+        const std::vector<NativeMovementPosition>& positions,
+        float destinationX,
+        float destinationZ,
+        float reach,
+        unsigned long nowMs,
+        float& farthestX,
+        float& farthestZ)
+    {
+        if (positions.empty())
+            return false;
+        if (HasGroupReachedDestination(
+                positions,
+                destinationX,
+                destinationZ,
+                farthestX,
+                farthestZ))
+        {
+            return true;
+        }
+        const float standingTolerance =
+            reach + WALK_DESTINATION_TOLERANCE *
+                static_cast<float>(positions.size() - 1);
+        bool somebodyThere = false;
+        bool gathered = true;
+        for (unsigned int index = 0; index < positions.size(); ++index)
+        {
+            const float dx = positions[index].x - destinationX;
+            const float dz = positions[index].z - destinationZ;
+            const float distanceSquared = dx * dx + dz * dz;
+            const bool onTheirSide =
+                positions[index].sameSideOfWall ||
+                distanceSquared <=
+                    WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE;
+            if (onTheirSide && distanceSquared <= reach * reach)
+                somebodyThere = true;
+            // Somebody shut outside is not with the group, however near.
+            if (positions[index].walking || !onTheirSide ||
+                distanceSquared > standingTolerance * standingTolerance)
+            {
+                gathered = false;
+            }
+        }
+        if (!somebodyThere || !gathered)
+        {
+            window.gathered = false;
+            return false;
+        }
+        if (!window.gathered)
+        {
+            window.gathered = true;
+            window.gatheredAtMs = nowMs;
+            return false;
+        }
+        return nowMs - window.gatheredAtMs >= NATIVE_GROUP_SETTLE_MS;
+    }
+
     bool IsNativeMapDestinationPresentlyReached(
         bool currentTownIdentityMatches,
         bool destinationHasGates,
@@ -238,6 +298,24 @@ namespace KenshiAgentTelemetry
     {
         return currentTownIdentityMatches &&
                (!destinationHasGates || insideTownWalls);
+    }
+
+    NativePlaceVisit EvaluateNativePlaceVisit(
+        bool openToWalkIn,
+        const std::vector<NativeMovementPosition>& positions,
+        bool gatheredAtDestination)
+    {
+        bool everybodyInside = !positions.empty();
+        for (unsigned int index = 0; index < positions.size(); ++index)
+        {
+            if (!positions[index].sameSideOfWall)
+                everybodyInside = false;
+        }
+        if (everybodyInside)
+            return PLACE_VISIT_ENTERED;
+        return !openToWalkIn && gatheredAtDestination
+            ? PLACE_VISIT_AT_DOOR
+            : PLACE_VISIT_CONTINUE;
     }
 
     NativeMapTravelDecision EvaluateNativeMapTravel(

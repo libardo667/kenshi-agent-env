@@ -40,6 +40,8 @@ from .telemetry import (
 )
 from .world import WorldStateRevision
 
+NOOP_STRIKE_FEEDBACK_PREFIX = "Observe-only strike "
+
 
 def _json_model(value: BaseModel) -> dict[str, Any]:
     """Project a model through its canonical JSON representation."""
@@ -133,13 +135,17 @@ class Observation(StrictModel):
             item.id
             for collection in (
                 telemetry.roster,
+                telemetry.platoons,
                 telemetry.nearby_entities,
                 telemetry.world_targets,
                 telemetry.known_map_destinations,
+                telemetry.places,
             )
             for item in collection
             if item.id
         }
+        if telemetry.active_platoon_id:
+            target_ids.add(telemetry.active_platoon_id)
         if telemetry.ui.dialogue_target_id:
             target_ids.add(telemetry.ui.dialogue_target_id)
         return target_ids
@@ -255,6 +261,9 @@ class Observation(StrictModel):
                 "distance": target.distance,
                 "context_actions": [action.value for action in target.context_actions],
                 "mining_resource_level": target.mining_resource_level,
+                "machine": (
+                    _json_model(target.machine) if target.machine is not None else None
+                ),
                 **(
                     {
                         "operator_capacity": target.operator_capacity,
@@ -416,6 +425,7 @@ class Observation(StrictModel):
                         "owner_name": inventory.owner_name,
                         "owner_kind": inventory.owner_kind,
                         "player_owned": inventory.player_owned,
+                        "asks_payment": inventory.asks_payment,
                         "money": inventory.money,
                         "item_count": sum(
                             len(section.items) for section in inventory.sections
@@ -458,6 +468,36 @@ class Observation(StrictModel):
                 if selected is not None
                 else None
             ),
+            # Everybody, not only who is selected: two people passed out in one
+            # run and its record could not say when or from what.
+            "squad": [
+                {
+                    "id": member.id,
+                    "name": member.name,
+                    "alive": member.alive,
+                    "conscious": member.conscious,
+                    "down": member.down,
+                    "in_combat": member.in_combat,
+                    "in_bed": member.in_bed,
+                    "current_goal": member.current_goal,
+                    "blood": member.blood,
+                    "knockout_seconds": member.knockout_seconds,
+                    "knockout_point": member.knockout_point,
+                    "held_down_by_wounds": member.held_down_by_wounds,
+                    "hurt_parts": [
+                        _json_model(part)
+                        for part in member.body_parts
+                        if part.missing is True
+                        or part.stun_damage
+                        or (
+                            part.current_hp is not None
+                            and part.max_hp is not None
+                            and part.current_hp < part.max_hp
+                        )
+                    ],
+                }
+                for member in telemetry.roster
+            ],
             # Every work channel for each selected character. The nested
             # collections are already bounded, so preserve their exact
             # completeness, nullable totals, targets, and positions in the run

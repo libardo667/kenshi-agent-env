@@ -64,10 +64,14 @@ namespace KenshiAgentTelemetry
         // without resuming, so the controller had to press twice.
         bool pauseRequested;
         double speedMultiplier;
-        // How many of a stack to move. Zero means the whole stack, which is
-        // what a transfer always silently did: one buy took every Meatwrap the
-        // shop had, and nothing in the request said so.
+        // How many of the same goods a transfer moves, never implied: one buy
+        // used to take every Meatwrap the shop had, and nothing in the request
+        // said so. Zero for every other command.
         int quantity;
+        // What was shown for the goods in that slot: their name and the price
+        // of one, 0 when they are not paid for.
+        std::string itemName;
+        int unitPrice;
     };
 
     struct NativeCommandAcknowledgement
@@ -122,6 +126,10 @@ namespace KenshiAgentTelemetry
     bool NativeCommandControlsTime(const std::string& command);
     bool NativeCommandDrivesTitleScreen(const std::string& command);
     bool NativeCommandClosesWindows(const std::string& command);
+    // Whether a new command has to be refused until the tracked one is over.
+    bool NativeCommandMustWaitFor(
+        const std::string& trackedCommand,
+        const std::string& newCommand);
 
     bool IsValidCommandId(const std::string& value);
 

@@ -21,6 +21,7 @@ from .final_safe_state import (
     FinalSafeStateOutcome,
 )
 from .memory import MemoryStore, RecallBudget
+from .objective_inbox import ObjectiveInbox
 from .operation_authority import OperationAuthority
 from .operation_execution import OperationExecutionFactory
 from .outcome_recorder import OutcomeRecorder
@@ -69,6 +70,7 @@ class AgentRuntime:
         action_outcome_limit: int = 12,
         control_mode: ControlMode = ControlMode.INTERFACE_ONLY,
         reporter: ConsoleDecisionReporter | None = None,
+        objective_inbox: ObjectiveInbox | None = None,
         planning_config: PlanningConfig | None = None,
         planning_clock: PlanningClock | None = None,
         observation_clock: PlanningClock | None = None,
@@ -198,6 +200,7 @@ class AgentRuntime:
             logger=logger,
             control_mode=control_mode,
             reporter=reporter,
+            objective_inbox=objective_inbox,
             planning_config=self.planning_config,
             planning_clock=self.planning_clock,
             observation_clock=self.observation_clock,

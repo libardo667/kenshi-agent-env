@@ -19,6 +19,7 @@ from kenshi_agent.advisor import (
     GuideCorpus,
     OpenRouterStrategyAdvisor,
     advisor_world_payload,
+    repeated_action_signal,
 )
 from kenshi_agent.config import (
     AdvisorConfig,
@@ -30,11 +31,20 @@ from kenshi_agent.core.advisor import AdvisorRecommendation
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import (
     Action,
+    ActivateUIControlAction,
     AdvisorFocus,
     ConsultAdvisorAction,
     ControlMode,
     IdempotencyPolicy,
+    MoveInDirectionAction,
+    NoopAction,
+    OpenTradeWindowAction,
+    PauseAction,
+    SelectDialogueOptionAction,
+    SetSpeedAction,
     StopAction,
+    TransferItemAction,
+    TravelToMapDestinationAction,
     WaitAction,
 )
 from kenshi_agent.core.planning import (
@@ -525,6 +535,27 @@ def test_session_answers_with_validated_source_attribution_and_suppresses_repeat
     asyncio.run(scenario())
 
 
+def test_advice_about_a_replaced_objective_is_put_away_and_new_advice_suggested() -> None:
+    async def scenario() -> None:
+        corpus = GuideCorpus.load(ROOT / "knowledge" / "kenshi_strategy_v1.yaml")
+        session = AdvisorSession(advisor_config(cooldown_steps=0), corpus, FakeStrategyAdvisor())
+        mining = observation().model_copy(update={"objective": "Mine copper"})
+        action = ConsultAdvisorAction(focus=AdvisorFocus.NEXT_GOAL, question="What next?")
+        await session.consult(action, mining)
+        assert session.availability(mining).latest_brief is not None
+        assert session.availability(mining).suggested is False
+
+        shopping = mining.model_copy(update={"objective": "Buy food"})
+        available = session.availability(shopping)
+        assert available.latest_brief is None
+        assert available.suggested is True
+        await session.consult(action, shopping)
+        assert session.availability(shopping).latest_brief is not None
+        assert session.availability(shopping).suggested is False
+
+    asyncio.run(scenario())
+
+
 def test_unknown_advisor_source_fails_closed() -> None:
     async def scenario() -> None:
         corpus = GuideCorpus.load(ROOT / "knowledge" / "kenshi_strategy_v1.yaml")
@@ -927,5 +958,150 @@ def test_runtime_never_shortens_the_configured_advisor_timeout(
         assert result.receipt.advisor is not None
         assert result.receipt.advisor.status.value == "pending"
         assert session.latest_brief is not None
+
+    asyncio.run(scenario())
+
+
+def _sell(item_name: str, slot_x: int) -> Action:
+    return TransferItemAction(
+        source_owner_id="ruka",
+        destination_owner_id="barman",
+        section_name="main",
+        slot_x=slot_x,
+        slot_y=0,
+        item_name=item_name,
+        unit_price=0,
+        quantity=1,
+    )
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [
+        [PauseAction(paused=True), PauseAction(paused=False)] * 2,
+        [TravelToMapDestinationAction(destination_id=f"town-{n}") for n in range(3)],
+        [SetSpeedAction(speed=gear) for gear in (1, 2, 3)],
+        [
+            MoveInDirectionAction(
+                bearing_degrees=bearing, distance_units=100, expected_effect="x"
+            )
+            for bearing in (0, 90, 180)
+        ],
+        [
+            SelectDialogueOptionAction(
+                dialogue_target_id="barman", option_index=n, option_text=f"line {n}"
+            )
+            for n in range(3)
+        ],
+        [
+            OpenTradeWindowAction(first_owner_id="ruka", second_owner_id=f"shop-{n}")
+            for n in range(3)
+        ],
+        [ActivateUIControlAction(widget_name=f"button-{n}") for n in range(3)],
+        [_sell(name, 0) for name in ("Raw Iron", "Copper", "Spiked Helmet")],
+    ],
+    ids=lambda actions: actions[0].kind,
+)
+def test_doing_different_things_is_not_repeating(actions: list[Action]) -> None:
+    outcomes = [SimpleNamespace(action=action) for action in actions]
+
+    assert repeated_action_signal(outcomes, threshold=3) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [
+        [PauseAction(paused=False)] * 3,
+        [TravelToMapDestinationAction(destination_id="town-1")] * 3,
+        [WaitAction(seconds=seconds) for seconds in (1, 2, 3)],
+        [NoopAction(reason=f"Thinking {n}.") for n in range(3)],
+        [_sell("Raw Iron", slot_x) for slot_x in range(3)],
+        [
+            MoveInDirectionAction(
+                bearing_degrees=90, distance_units=distance, expected_effect=f"{distance}"
+            )
+            for distance in (100, 110, 120)
+        ],
+    ],
+    ids=lambda actions: actions[0].kind,
+)
+def test_the_same_thing_in_other_words_or_amounts_is_repeating(
+    actions: list[Action],
+) -> None:
+    outcomes = [SimpleNamespace(action=action) for action in actions]
+
+    assert repeated_action_signal(outcomes, threshold=3) is not None  # type: ignore[arg-type]
+
+
+def test_advisor_service_auto_consults_when_suggested_and_emits_one_shot_nudge(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        corpus = GuideCorpus.load(ROOT / "knowledge" / "kenshi_strategy_v1.yaml")
+        fake_client = FakeStrategyAdvisor()
+        session = AdvisorSession(
+            advisor_config(
+                cooldown_steps=0,
+                cadence_steps=5,
+                auto_consult_when_suggested=True,
+            ),
+            corpus,
+            fake_client,
+        )
+        logger = SessionLogger(tmp_path / "events.jsonl", "advisor-auto-consult")
+        runtime = AgentRuntime(
+            run_id="advisor-auto-consult",
+            environment=MockEnvironment(
+                MockConfig(random_events=False),
+                tmp_path,
+                "advisor-auto-consult",
+            ),
+            planner=ConsultThenStopPlanner(),
+            advisor=session,
+            policy=OperationPolicy(
+                SafetyConfig(
+                    supervisor_enabled=False,
+                    allow_action_kinds=["consult_advisor", "stop"],
+                    max_actions_per_minute=500,
+                ),
+            ),
+            reflexes=ReflexEngine(),
+            logger=logger,
+            memory=None,
+            memory_limit=0,
+            minimum_memory_salience=0.0,
+        )
+        try:
+            early = runtime.planner_context.decorate(observation(step_index=2))
+            assert early.advisor.suggested is False
+            unchanged = await runtime.advisor_service.maybe_auto_consult(early)
+            assert runtime.advisor_service._task is None
+            assert unchanged.advisor.request_pending is False
+
+            due = runtime.planner_context.decorate(observation(step_index=5))
+            assert due.advisor.suggested is True
+            queued = await runtime.advisor_service.maybe_auto_consult(due)
+            assert queued.advisor.request_pending is True
+            assert queued.advisor.may_request is False
+            task = runtime.advisor_service._task
+            assert task is not None
+            await task
+
+            notice = runtime.advisor_service.consume_unseen_auto_brief_notice(None)
+            assert notice is not None
+            assert "Acquire edible food." in notice
+            assert runtime.advisor_service.consume_unseen_auto_brief_notice(None) is None
+            assert fake_client.calls == 1
+        finally:
+            logger.close()
+
+        events = [
+            json.loads(line)["event_type"]
+            for line in (tmp_path / "events.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert "advisor_request_queued" in events
+        assert "advisor_result" in events
+        assert "action_receipt" not in events
 
     asyncio.run(scenario())

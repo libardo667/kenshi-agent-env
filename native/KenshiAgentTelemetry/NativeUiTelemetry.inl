@@ -658,17 +658,53 @@
         return withinRange(window, static_cast<RootObject*>(other), false);
     }
 
-    // The one id an open inventory's owner is advertised under.
-    //
-    // Both the telemetry that offers a window and the command that acts on one
-    // must derive the id here, or they are naming different things with the
-    // same string.
-    std::string OpenInventoryOwnerId(const hand& owner)
+    typedef bool (*TradingForMoneyFunction)(InventoryGUI*, InventoryGUI*);
+
+    // Protected like the range predicate, and reached the same way.
+    struct InventoryMoneyTradeReach : public InventoryGUI
     {
-        Character* ownerCharacter = owner.getCharacter();
-        if (ownerCharacter != NULL && ownerCharacter->isValid())
-            return StableEntityId(ownerCharacter);
-        return StableEntityId(owner);
+        static TradingForMoneyFunction ResolveTradingForMoney()
+        {
+            return reinterpret_cast<TradingForMoneyFunction>(
+                KenshiLib::GetRealAddress(
+                    &InventoryMoneyTradeReach::isTradingForMoney));
+        }
+
+    private:
+        ~InventoryMoneyTradeReach();
+    };
+
+    // Whether the squad buys from and sells to whoever this window belongs to.
+    // The same rule charges for a transfer, so what an offer says it costs and
+    // what it costs cannot differ.
+    bool InventoryWindowAsksPayment(
+        ForgottenGUI* gui,
+        const hand& owner,
+        InventoryGUI* window)
+    {
+        Character* keeper =
+            KenshiAgentTelemetry::PersonBehind<Character>(owner, *window);
+        if (keeper == NULL)
+            return false;
+        for (ogre_unordered_map<hand, InventoryGUI*>::type::const_iterator it =
+                 gui->inventoryWindowsOpen.begin();
+             it != gui->inventoryWindowsOpen.end();
+             ++it)
+        {
+            InventoryGUI* other = it->second;
+            if (other == NULL || other == window || !other->isVisible() ||
+                other->getInventory() == NULL)
+                continue;
+            if (KenshiAgentTelemetry::IsBoughtAndSold(
+                    window,
+                    keeper,
+                    other,
+                    KenshiAgentTelemetry::PersonBehind<Character>(
+                        it->first, *other),
+                    InventoryMoneyTradeReach::ResolveTradingForMoney()))
+                return true;
+        }
+        return false;
     }
 
     // An open inventory window, found the way it was advertised: by walking the
@@ -796,12 +832,13 @@
                 json << "\"owner_kind\":\"" << ownerKind << "\",";
                 // Whether this side is the player's own is the fact that
                 // decides which direction a transfer even means, and it is the
-                // engine's answer rather than a guess from faction or squad.
+                // engine's answer rather than a guess from faction or squad. A
+                // backpack's window answers with whoever carries it.
+                Character* const person =
+                    KenshiAgentTelemetry::PersonBehind<Character>(
+                        owner, *window);
                 json << "\"player_owned\":"
-                     << JsonBool(
-                            ownerCharacter != NULL &&
-                            ownerCharacter->isValid() &&
-                            ownerCharacter->isPlayerCharacter())
+                     << JsonBool(person != NULL && person->isPlayerCharacter())
                      << ",";
                 json << "\"money\":" << inventory->getMoney() << ",";
                 json << "\"total_weight\":" << inventory->getTotalWeight() << ",";
@@ -813,6 +850,9 @@
                     InventoryWindowIsWithinTradeRange(window, selected, rangeKnown);
                 json << "\"within_trade_range\":"
                      << (rangeKnown ? JsonBool(withinRange) : "null") << ",";
+                json << "\"asks_payment\":"
+                     << JsonBool(InventoryWindowAsksPayment(gui, owner, window))
+                     << ",";
                 // The exact model sections and items exposed by this window.
                 json << "\"sections\":[";
                 bool firstSection = true;

@@ -24,7 +24,7 @@ from .core.affordance import (
     AffordanceWithheldCategory,
 )
 from .core.authority import AuthorizationCode
-from .core.observation import Observation
+from .core.observation import NOOP_STRIKE_FEEDBACK_PREFIX, Observation
 from .core.operation import (
     ControlMode,
     GameBinding,
@@ -34,16 +34,30 @@ from .core.telemetry import (
     TRADE_WINDOW_AUTHORING_DISTANCE,
     CharacterState,
     ContextActionKind,
+    DiscoveredObject,
+    InventorySectionView,
+    InventorySlotItem,
+    MachineState,
     NearbyEntity,
+    TaskEntry,
+    TelemetrySnapshot,
     WorldTarget,
+    inventory_owner_distance_from_primary,
     inventory_owner_is_within_trade_authoring_distance,
     map_destination_travel_available,
 )
+from .operation_binders import (
+    go_to_place_is_currently_authorable,
+    is_non_character_discovered_object,
+    places_to_go,
+)
 from .operation_definitions import (
     NATIVE_CHARACTER_ORDER_CAPABILITY,
+    NATIVE_CLEAR_CHARACTER_JOBS_CAPABILITY,
     NATIVE_CLOSE_INTERFACE_CAPABILITY,
     NATIVE_CONFIRM_CHARACTER_EDITOR_CAPABILITY,
     NATIVE_DIALOGUE_OPTION_CAPABILITY,
+    NATIVE_OBJECT_ORDER_CAPABILITY,
     NATIVE_PRODUCE_RESOURCE_CAPABILITY,
     NATIVE_RESOURCE_OPERATOR_STATE_CAPABILITY,
     NATIVE_SHIFT_BODY_CAPABILITY,
@@ -52,7 +66,11 @@ from .operation_definitions import (
     NEARBY_ORDERABLE_TASKS_CAPABILITY,
     SQUAD_REGROUP_ARRIVAL_DISTANCE,
     _body_is_shiftable,
+    _immobile_selected_members,
+    _incapacitated_selected_members,
+    character_has_clearable_jobs,
 )
+from .wounds import open_wounds_told
 
 
 class _StrictModel(BaseModel):
@@ -199,7 +217,10 @@ class AffordanceOffer(_StrictModel):
     affordance_id: str = Field(pattern=r"^aff-[0-9a-f]{20}$")
     source: AffordanceSource
     semantic: str = Field(min_length=1, max_length=100)
-    description: str = Field(min_length=1, max_length=500)
+    # Long enough for everything a machine can report beside what the order does.
+    # Too short a limit would end the run, because an offer that fails to
+    # validate takes the whole menu with it.
+    description: str = Field(min_length=1, max_length=1000)
     target: AffordanceTarget | None = None
     parameters: tuple[AffordanceParameterSpec, ...] = ()
     operation_kind: str = Field(min_length=1, max_length=80)
@@ -311,14 +332,22 @@ def _offer(
 
 
 def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
-    yield _offer(
-        observation,
-        source=AffordanceSource.RUNTIME,
-        semantic="observe",
-        description="Take no game input and re-evaluate current evidence.",
-        operation_kind="noop",
-        arguments={"reason": "Re-evaluate current evidence."},
+    telemetry = observation.telemetry
+    suppress_observe = bool(
+        telemetry is not None
+        and telemetry.game.loaded is True
+        and observation.planner_feedback
+        and observation.planner_feedback.startswith(NOOP_STRIKE_FEEDBACK_PREFIX)
     )
+    if not suppress_observe:
+        yield _offer(
+            observation,
+            source=AffordanceSource.RUNTIME,
+            semantic="observe",
+            description="Take no game input and re-evaluate current evidence.",
+            operation_kind="noop",
+            arguments={"reason": "Re-evaluate current evidence."},
+        )
     yield _offer(
         observation,
         source=AffordanceSource.RUNTIME,
@@ -327,7 +356,6 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         operation_kind="stop",
         arguments={"reason": "The selected objective is terminal."},
     )
-    telemetry = observation.telemetry
     if telemetry is not None and telemetry.game.loaded:
         # Playback control. Kenshi loads paused, and every operation whose
         # milestone is a world outcome needs game time to advance before it can
@@ -362,19 +390,19 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
             yield _offer(
                 observation,
                 source=AffordanceSource.RUNTIME,
-                semantic="restore_normal_speed",
+                semantic="set_playback_speed",
                 description=(
-                    "Restore or retain normal 1x playback. Faster playback is "
-                    "owned only by operations with an exact stationary/local gate."
+                    "Set running playback speed gear: 1 (1x normal), 2 (3x fast), "
+                    "or 3 (5x fastest)."
                 ),
                 operation_kind="set_speed",
                 parameters=(
                     AffordanceParameterSpec(
                         name="speed",
                         kind=AffordanceParameterKind.INTEGER,
-                        description="Playback gear 1 (normal) only.",
+                        description="Playback speed gear: 1 (1x), 2 (3x), or 3 (5x).",
                         minimum=1,
-                        maximum=1,
+                        maximum=3,
                     ),
                 ),
             )
@@ -385,6 +413,7 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                 description=(
                     "Let the running world advance for a bounded interval "
                     "without sending input."
+                    + open_wounds_told(telemetry.roster)
                 ),
                 operation_kind="wait",
                 parameters=(
@@ -392,11 +421,10 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                         name="seconds",
                         kind=AffordanceParameterKind.NUMBER,
                         description=(
-                            "Seconds of real time to observe. Productive work owns "
-                            "its longer monitored interval instead of using wait."
+                            "Seconds of real time to let the running world advance (0 to 60)."
                         ),
                         minimum=0,
-                        maximum=8,
+                        maximum=60,
                     ),
                 ),
             )
@@ -463,55 +491,174 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         )
 
 
+_COLLECTING_OUTPUT = (
+    "Collect it with loot_target, then transfer_item."
+)
+
+
+def _machine_facts(machine: MachineState | None) -> str:
+    """What a machine says about itself, ready to sit in front of more prose."""
+
+    facts = machine.summary() if machine is not None else ""
+    return f"{facts} " if facts else ""
+
+
 def _context_order_description(
     order: ContextActionKind,
     target: WorldTarget,
 ) -> str:
-    """Say what the order actually does, not merely that it exists.
-
-    "Issue 'operate' to 'Iron Resource'" reads like "mine this for money", and
-    it is not: it assigns a standing job whose output piles up inside the
-    resource and never reaches anyone's pack. Natural resources use the
-    monitored output operation instead, so this description now applies only
-    to other reviewed context orders.
-    """
+    """Say what the order actually does, not merely that it exists."""
 
     if order == ContextActionKind.OPERATE and target.kind == "natural_resource":
-        occupied_slots = len(target.current_operator_ids)
+        # The machine's own reading already says how many people are working it.
+        staffing = (
+            ""
+            if target.machine is not None and target.machine.operator_capacity > 0
+            else f"({len(target.current_operator_ids)}/{target.operator_capacity} "
+            "operator slots occupied) "
+        )
+        # That order is withheld while nothing more fits, so do not name it then.
+        one_cycle = (
+            ""
+            if target.machine is not None and target.machine.output_is_full
+            else " produce_resource_output instead runs one +1 cycle and "
+            "releases the job."
+        )
         return (
-            f"Assign the selection to operate {target.name!r} indefinitely "
-            f"({occupied_slots}/{target.operator_capacity} operator slots occupied). "
-            "Selection and queued work do not prove acceptance. Output stays in the "
-            "resource; use produce_resource_output, then pair inventories and transfer "
-            "the output slot to collect it."
+            f"{_machine_facts(target.machine)}"
+            f"Give the selection a standing job operating {target.name[:80]!r} "
+            f"{staffing}(clearable via clear_character_jobs). Completes when "
+            "somebody is accepted as operator, not when anything is made. "
+            f"Output stays inside. {_COLLECTING_OUTPUT}{one_cycle}"
+        )
+    if order.value == "first_aid":
+        return (
+            f"Have everybody selected give first aid to {target.name!r}. Kenshi "
+            "offers this on somebody selected too, for their own wounds."
         )
     return f"Issue {order.value!r} to {target.name!r}."
+
+
+_OBJECT_ORDER_EQUIVALENTS: dict[str, frozenset[str]] = {
+    "use_bed_order": frozenset({"use_bed_order", "use_bed"}),
+    "unlock_door_player_order": frozenset(
+        {"unlock_door_player_order", "unlock_door", "unlock_door_here"}
+    ),
+    "bash_door_player_order": frozenset(
+        {"bash_door_player_order", "bash_door", "bash_door_here"}
+    ),
+    "bash_gate_player_order": frozenset({"bash_gate_player_order", "bash_gate"}),
+}
+
+
+def _selection_already_holds_object_order(
+    telemetry: TelemetrySnapshot,
+    target_id: str,
+    order: str,
+) -> bool:
+    """Return True when every selected squadmate already holds this order on target_id."""
+
+    selected_ids = telemetry.selected_character_ids
+    selected = telemetry.selected_characters()
+    if not selected_ids or len(selected) != len(selected_ids):
+        return False
+    matching_tasks = _OBJECT_ORDER_EQUIVALENTS.get(order, frozenset({order}))
+    for member in selected:
+        work = member.work
+        if work is None:
+            return False
+        entries: list[TaskEntry] = list(work.ordinary_orders.items)
+        if work.jobs_enabled:
+            entries.extend(work.jobs.items)
+        entries.extend(work.permanent_jobs.items)
+        if work.current_activity is not None:
+            entries.append(work.current_activity)
+        if not any(
+            entry.subject_id == target_id
+            and entry.task_name is not None
+            and entry.task_name.lower() in matching_tasks
+            for entry in entries
+        ):
+            return False
+    return True
+
+
+def _object_order_description(order: str, found: DiscoveredObject) -> str:
+    label = (found.name or found.id)[:80]
+    return (
+        f"Order the current selection to {order.replace('_', ' ')} on "
+        f"{found.category.lower()} {label!r} ({found.distance:g} away). "
+        f"Kenshi currently advertises this order on it as {order.upper()}."
+        + _object_order_consequence(order, found.machine)
+    )
+
+
+def _object_order_consequence(order: str, machine: MachineState | None) -> str:
+    """What this order means for a machine, where the order's name does not say."""
+
+    if machine is None:
+        return ""
+    facts = machine.summary()
+    if order in {"loot_target", "loot_container"}:
+        if machine.production is None:
+            # A chest or a bed makes nothing, so there is no output to collect.
+            return ""
+        meaning = (
+            "This is how a machine's output is collected: it opens the machine "
+            "beside that person's own inventory, then transfer_item takes items out. "
+            "If several are sent, it shows whoever arrived last."
+        )
+        return f" {meaning} {facts}".rstrip()
+    if not order.startswith("operate"):
+        # Its reading is in the telemetry; it does not bear on, say, a repair.
+        return ""
+    return f" {facts}".rstrip()
 
 
 def _context_order_offers(observation: Observation) -> Iterable[AffordanceOffer]:
     telemetry = observation.telemetry
     if telemetry is None:
         return
-    native = "control.perform_context_action" in telemetry.capabilities
+    capabilities = set(telemetry.capabilities)
+    native = "control.perform_context_action" in capabilities
+    character_order_supersedes_first_aid = (
+        observation.control_mode is ControlMode.NATIVE_ASSISTED
+        and telemetry.ui.active_screen == "world"
+        and {
+            NATIVE_CHARACTER_ORDER_CAPABILITY,
+            NEARBY_ORDERABLE_TASKS_CAPABILITY,
+            "nearby.characters",
+        }
+        <= capabilities
+    )
     for target in telemetry.world_targets:
         for order in target.context_actions:
-            # A natural-resource `operate` is an indefinite job assignment,
-            # while the planner's mining primitive owns work through actual
-            # output and releases it. Offering both caused the soak planner to
-            # choose the indefinite one, then spend its next plans on invalid
-            # generic waits. Keep the lower-level command routable for retained
-            # jobs, but make productive mining the only authored resource verb.
-            if order == ContextActionKind.OPERATE and target.kind == "natural_resource":
-                continue
-            # Native or not at all. `command_world_target` clicked the object's
-            # screen position for semantics the native route refuses, which is a
-            # real gap - but a mouse fallback is how the planner kept choosing
-            # the clicking path, so the gap is left visible instead of covered.
             if not (
                 native
                 and (
-                    order == ContextActionKind("first_aid")
-                    and target.kind == "squad_character"
+                    (
+                        order == ContextActionKind.OPERATE
+                        and target.kind == "natural_resource"
+                        and NATIVE_RESOURCE_OPERATOR_STATE_CAPABILITY in capabilities
+                        and target.default_task == "operate_machinery"
+                        and target.operator_capacity is not None
+                        and target.operator_capacity > 0
+                        and target.current_operators_complete
+                    )
+                    or (
+                        order == ContextActionKind("first_aid")
+                        and target.kind == "squad_character"
+                    )
+                )
+            ):
+                continue
+            if (
+                character_order_supersedes_first_aid
+                and target.id != telemetry.primary_character_id
+                and target.advertised_tasks_probed
+                and bool(
+                    {"first_aid", "first_aid_order"}
+                    & set(target.orderable_task_names())
                 )
             ):
                 continue
@@ -520,7 +667,8 @@ def _context_order_offers(observation: Observation) -> Iterable[AffordanceOffer]
                 observation,
                 source=AffordanceSource.CONTEXT_ORDER,
                 semantic=order.value,
-                description=_context_order_description(order, target),
+                description=_context_order_description(order, target)
+                + _wounds_it_would_treat(telemetry, order.value, target.id),
                 operation_kind=operation_kind,
                 target=AffordanceTarget(
                     target_id=target.id,
@@ -529,6 +677,55 @@ def _context_order_offers(observation: Observation) -> Iterable[AffordanceOffer]
                 ),
                 arguments={"target_id": target.id, "context_action": order.value},
             )
+    natural_resource_operate_ids = {
+        target.id
+        for target in telemetry.world_targets
+        if target.kind == "natural_resource"
+        and ContextActionKind.OPERATE in target.context_actions
+        and target.default_task == "operate_machinery"
+    }
+    if (
+        observation.control_mode is ControlMode.NATIVE_ASSISTED
+        and telemetry.ui.active_screen == "world"
+        and telemetry.ui.modal_open is False
+        and telemetry.ui.dialogue_open is False
+        and not _incapacitated_selected_members(telemetry)
+        and {NATIVE_OBJECT_ORDER_CAPABILITY, "identity.stable_handles"} <= capabilities
+    ):
+        seen_object_orders: set[tuple[str, str]] = set()
+        for found in telemetry.orderable_objects():
+            if not found.advertised_tasks_probed:
+                continue
+            if not is_non_character_discovered_object(telemetry, found):
+                continue
+            label = found.name or found.id
+            kind = found.category.lower()
+            for object_order in found.orderable_task_names():
+                if (found.id, object_order) in seen_object_orders:
+                    continue
+                seen_object_orders.add((found.id, object_order))
+                if (
+                    object_order == "operate_machinery"
+                    and found.id in natural_resource_operate_ids
+                ):
+                    continue
+                if _selection_already_holds_object_order(
+                    telemetry, found.id, object_order
+                ):
+                    continue
+                yield _offer(
+                    observation,
+                    source=AffordanceSource.CONTEXT_ORDER,
+                    semantic=object_order,
+                    description=_object_order_description(object_order, found),
+                    operation_kind="perform_object_order",
+                    target=AffordanceTarget(
+                        target_id=found.id,
+                        label=label,
+                        kind=kind,
+                    ),
+                    arguments={"target_id": found.id, "order": object_order},
+                )
 
 
 def _body_shift_offers(observation: Observation) -> Iterable[AffordanceOffer]:
@@ -581,7 +778,28 @@ def _body_shift_offers(observation: Observation) -> Iterable[AffordanceOffer]:
 MAX_ORDERS_OFFERED_PER_PERSON = None
 
 
-def _character_order_description(order: str, entity: NearbyEntity) -> str:
+def _group_talk_warning(telemetry: TelemetrySnapshot) -> str:
+    """What happens when several people are sent to talk to one person.
+
+    Kenshi gives the order to everybody selected. In two live runs on 2026-12-29
+    a shop's window was open for under a second before the next of three people
+    arrived and started the same conversation over it.
+    """
+
+    count = len(telemetry.selected_character_ids)
+    if count < 2:
+        return ""
+    return (
+        f" All {count} people selected will start this conversation, one after "
+        "another, and each closes the trade window of the one before. To trade, "
+        "select one person first."
+    )
+
+
+def _character_order_description(
+    order: str,
+    entity: NearbyEntity | WorldTarget,
+) -> str:
     """Say what the order is, on whom, and in what state they are.
 
     The order keeps Kenshi's own name rather than a prettier synonym. A run
@@ -590,13 +808,98 @@ def _character_order_description(order: str, entity: NearbyEntity) -> str:
     reading slightly better.
     """
 
-    standing = "unconscious" if entity.conscious is False else "conscious"
+    if isinstance(entity, NearbyEntity):
+        standing = "unconscious" if entity.conscious is False else "conscious"
+        faction = entity.faction or "no faction"
+    else:
+        standing = "squadmate"
+        faction = "player squad"
     distance = f"{entity.distance:g} away" if entity.distance is not None else "distance unknown"
     return (
         f"Order the current selection to {order.replace('_', ' ')} "
-        f"{entity.name!r} ({entity.faction or 'no faction'}, {standing}, {distance}). "
+        f"{entity.name!r} ({faction}, {standing}, {distance}). "
         f"Kenshi currently advertises this order on them as {order.upper()}."
     )
+
+
+def _wounds_it_would_treat(
+    telemetry: TelemetrySnapshot,
+    order: str,
+    target_id: str,
+) -> str:
+    """What first aid is for on this person, where the choice is made."""
+
+    if order not in {"first_aid", "first_aid_order"}:
+        return ""
+    return open_wounds_told(
+        [member for member in telemetry.roster if member.id == target_id]
+    )
+
+
+_FOLLOW_EQUIVALENT_CHARACTER_ORDERS: frozenset[str] = frozenset(
+    {
+        "stay_close_to_target",
+        "follow_player_order",
+        "bodyguard",
+    }
+)
+
+
+def _same_character_handle_id(left: str | None, right: str | None) -> bool:
+    """Match character handle IDs across transient platoon-container fields."""
+
+    if not left or not right:
+        return False
+    if left == right:
+        return True
+    left_parts = left.split("-")
+    right_parts = right.split("-")
+    return (
+        len(left_parts) == 8
+        and len(right_parts) == 8
+        and left_parts[0] == "entity"
+        and right_parts[0] == "entity"
+        and left_parts[3] == "00000001"
+        and right_parts[3] == "00000001"
+        and (left_parts[1], left_parts[2], left_parts[6], left_parts[7])
+        == (right_parts[1], right_parts[2], right_parts[6], right_parts[7])
+    )
+
+
+def _selection_already_holds_character_order(
+    telemetry: TelemetrySnapshot,
+    target_id: str,
+    order: str,
+) -> bool:
+    """Return True when every selected squadmate already holds this order on target_id."""
+
+    selected_ids = telemetry.selected_character_ids
+    selected = telemetry.selected_characters()
+    if not selected_ids or len(selected) != len(selected_ids):
+        return False
+    matching_tasks = (
+        _FOLLOW_EQUIVALENT_CHARACTER_ORDERS
+        if order in _FOLLOW_EQUIVALENT_CHARACTER_ORDERS
+        else frozenset({order})
+    )
+    for member in selected:
+        work = member.work
+        if work is None:
+            return False
+        entries: list[TaskEntry] = list(work.ordinary_orders.items)
+        if work.jobs_enabled:
+            entries.extend(work.jobs.items)
+        entries.extend(work.permanent_jobs.items)
+        if work.current_activity is not None:
+            entries.append(work.current_activity)
+        if not any(
+            _same_character_handle_id(entry.subject_id, target_id)
+            and entry.task_name is not None
+            and entry.task_name.lower() in matching_tasks
+            for entry in entries
+        ):
+            return False
+    return True
 
 
 def _character_order_offers(observation: Observation) -> Iterable[AffordanceOffer]:
@@ -625,15 +928,34 @@ def _character_order_offers(observation: Observation) -> Iterable[AffordanceOffe
         return
     if telemetry.ui.active_screen != "world":
         return
+    if telemetry.ui.modal_open is not False or telemetry.ui.dialogue_open is not False:
+        return
+    if _incapacitated_selected_members(telemetry):
+        return
+    selected_ids = set(telemetry.selected_character_ids)
+    if telemetry.primary_character_id:
+        selected_ids.add(telemetry.primary_character_id)
     for entity in telemetry.nearby_entities:
         if not entity.advertised_tasks_probed:
             continue
-        for order in entity.orderable_task_names():
+        advertised_orders = entity.orderable_task_names()
+        advertised_set = frozenset(advertised_orders)
+        for order in advertised_orders:
+            if order == "bodyguard" and "stay_close_to_target" in advertised_set:
+                # Native goal-adoption proof currently checks `getCurrentGoal()`,
+                # and Kenshi executes `BODYGUARD` via a `STAY_CLOSE_TO_TARGET`
+                # sub-goal outside active combat, causing `bodyguard` to time out
+                # while `stay_close_to_target` succeeds immediately.
+                continue
+            if _selection_already_holds_character_order(telemetry, entity.id, order):
+                continue
             yield _offer(
                 observation,
                 source=AffordanceSource.NEARBY_CHARACTER,
                 semantic=order,
-                description=_character_order_description(order, entity),
+                description=_character_order_description(order, entity)
+                + (_group_talk_warning(telemetry) if order == "player_talk_to" else "")
+                + _wounds_it_would_treat(telemetry, order, entity.id),
                 operation_kind="perform_character_order",
                 target=AffordanceTarget(
                     target_id=entity.id,
@@ -641,6 +963,32 @@ def _character_order_offers(observation: Observation) -> Iterable[AffordanceOffe
                     kind="character",
                 ),
                 arguments={"target_id": entity.id, "order": order},
+            )
+    for target in telemetry.world_targets:
+        if target.kind != "squad_character" or not target.advertised_tasks_probed:
+            continue
+        if target.id in selected_ids:
+            continue
+        advertised_orders = target.orderable_task_names()
+        advertised_set = frozenset(advertised_orders)
+        for order in advertised_orders:
+            if order == "bodyguard" and "stay_close_to_target" in advertised_set:
+                continue
+            if _selection_already_holds_character_order(telemetry, target.id, order):
+                continue
+            yield _offer(
+                observation,
+                source=AffordanceSource.SQUAD,
+                semantic=order,
+                description=_character_order_description(order, target)
+                + _wounds_it_would_treat(telemetry, order, target.id),
+                operation_kind="perform_character_order",
+                target=AffordanceTarget(
+                    target_id=target.id,
+                    label=target.name,
+                    kind="squad_character",
+                ),
+                arguments={"target_id": target.id, "order": order},
             )
 
 
@@ -651,7 +999,7 @@ def _opaque_semantic_target_id(prefix: str, value: dict[str, JsonValue]) -> str:
     return f"{prefix}-{sha256(identity.encode('utf-8')).hexdigest()[:24]}"
 
 
-MAX_TRADE_WINDOWS_OFFERED = 12
+MAX_TRADE_WINDOWS_OFFERED: int | None = None
 
 
 def _trade_window_offers(observation: Observation) -> Iterable[AffordanceOffer]:
@@ -675,40 +1023,68 @@ def _trade_window_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         return
     held = {inventory.owner_id for inventory in telemetry.ui.open_inventories}
 
-    # Squad and reviewed resources first, then nearby owners by stable id.
-    #
-    # This listed nearby entities first and truncated at the cap, so with a
-    # crowd around the squad pairings fell off the end - and *which* nearby ones
-    # survived shifted as distances changed. A planner copied a real
-    # `affordance_id`, the next observation no longer carried it, and the choice
-    # was refused as absent. `_offer_id` already carries a note about this
-    # failure from the last time an offer's identity was unstable; the identity
-    # was fine here and the membership was not.
-    others: list[tuple[str, str, str]] = [
-        (member.id, member.name, "squad_character")
-        for member in sorted(telemetry.roster, key=lambda member: member.id)
-        if member.id != actor
-    ] + [
-        (target.id, target.name, target.kind)
-        for target in sorted(telemetry.world_targets, key=lambda target: target.id)
-        if target.kind == "natural_resource"
-        and ContextActionKind.OPERATE in target.context_actions
-        and target.default_task == "operate_machinery"
-    ] + [
-        (entity.id, entity.name, entity.kind)
-        for entity in sorted(telemetry.nearby_entities, key=lambda entity: entity.id)
-    ]
+    def _owner_sort_key(owner_id: str) -> tuple[float, str]:
+        distance = inventory_owner_distance_from_primary(telemetry, owner_id)
+        return (distance if distance is not None else float("inf"), owner_id)
+
+    squad_candidates = sorted(
+        [
+            (member.id, member.name, "squad_character")
+            for member in telemetry.roster
+            if member.id != actor
+        ],
+        key=lambda item: _owner_sort_key(item[0]),
+    )
+    resource_candidates = sorted(
+        [
+            (target.id, target.name, target.kind)
+            for target in telemetry.world_targets
+            if target.kind == "natural_resource"
+            and ContextActionKind.OPERATE in target.context_actions
+            and target.default_task == "operate_machinery"
+        ],
+        key=lambda item: _owner_sort_key(item[0]),
+    )
+    container_candidates = sorted(
+        [
+            (found.id, found.name or found.id, found.category)
+            for found in telemetry.discovered_objects
+            if found.advertised_tasks_probed
+            and bool(
+                {"loot_container", "inventory"} & set(found.orderable_task_names())
+            )
+        ],
+        key=lambda item: _owner_sort_key(item[0]),
+    )
+    nearby_candidates = sorted(
+        [
+            (entity.id, entity.name, entity.kind)
+            for entity in telemetry.nearby_entities
+        ],
+        key=lambda item: _owner_sort_key(item[0]),
+    )
+    others: list[tuple[str, str, str]] = (
+        squad_candidates
+        + resource_candidates
+        + container_candidates
+        + nearby_candidates
+    )
+    seen_owners: set[str] = {actor} | held
     offered = 0
     for owner_id, label, kind in others:
         if (
-            owner_id in held
+            owner_id in seen_owners
             or not inventory_owner_is_within_trade_authoring_distance(
                 telemetry,
                 owner_id,
             )
-            or offered >= MAX_TRADE_WINDOWS_OFFERED
+            or (
+                MAX_TRADE_WINDOWS_OFFERED is not None
+                and offered >= MAX_TRADE_WINDOWS_OFFERED
+            )
         ):
             continue
+        seen_owners.add(owner_id)
         offered += 1
         yield _offer(
             observation,
@@ -846,15 +1222,23 @@ def _dialogue_option_offers(observation: Observation) -> Iterable[AffordanceOffe
 # direction, so every offer was buying and not one sale was ever offered. The
 # agent was told, in effect, that selling did not exist.
 #
-# The structural fix is to stop enumerating the cartesian product of items and
-# destinations and make the item a *parameter* of one move -- enumerate verbs,
-# parameterize nouns -- so the offer set stops scaling with world size. Until
-# that lands, completeness beats compactness: an offer set that is merely large
-# is a cost, while one that is quietly partial is a lie.
+# What repeats is said once: goods that fill several slots are one offer with a
+# number to choose. Fourteen pieces of ore were fourteen offers that read the
+# same, and the agent sold one of them and lost track of the rest.
+
+
+def _different_goods(section: InventorySectionView) -> list[InventorySlotItem]:
+    """One slot for each kind of goods in a section, in the order they lie."""
+
+    found: list[InventorySlotItem] = []
+    for item in section.items:
+        if not any(item.same_goods_as(earlier) for earlier in found):
+            found.append(item)
+    return found
 
 
 def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]:
-    """Offer moving each item in each open inventory to each other open one.
+    """Offer moving the goods in each open inventory to each other open one.
 
     Uncurated on purpose, in the same way orders are. Looting, buying, selling
     and giving are not four kinds of offer here; they are this offer with
@@ -892,7 +1276,17 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                 # Worn gear is offered. It is most of what a body has, and the
                 # refusal that hid it was inherited from a crash that turned out
                 # to be a calling convention, not equipment.
-                for item in section.items:
+                for item in _different_goods(section):
+                    held = section.count_of(item)
+                    if held < 1:
+                        continue
+                    price = source.price_of(item, going_to=destination)
+                    payment = (
+                        ""
+                        if price is None
+                        else f" {destination.owner_name!r} pays {price} cats for each "
+                        f"and has {destination.money}."
+                    )
                     operation_arguments: dict[str, JsonValue] = {
                         "source_owner_id": source.owner_id,
                         "destination_owner_id": destination.owner_id,
@@ -900,29 +1294,50 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                         "slot_x": item.x,
                         "slot_y": item.y,
                         "item_name": item.item_name,
+                        "unit_price": price or 0,
                     }
                     # The runtime needs section and slot coordinates to bind an
                     # exact item.  The planner does not.  Give it one opaque
                     # semantic target and retain the two engine-owned inventory
                     # identities separately in affordance-set evidence.
+                    target_id = _opaque_semantic_target_id(
+                        "inventory-transfer",
+                        operation_arguments,
+                    )
+                    parameters: tuple[AffordanceParameterSpec, ...] = ()
+                    if held == 1:
+                        operation_arguments["quantity"] = 1
+                    else:
+                        parameters = (
+                            AffordanceParameterSpec(
+                                name="quantity",
+                                kind=AffordanceParameterKind.INTEGER,
+                                description=f"How many to move, up to all {held}.",
+                                minimum=1,
+                                maximum=held,
+                            ),
+                        )
+                    count = f" x{held}" if held > 1 else ""
                     yield _offer(
                         observation,
                         source=AffordanceSource.INVENTORY,
                         semantic="transfer_item",
                         description=(
-                            f"Move {item.item_name!r} from {source.owner_name!r} "
-                            f"to {destination.owner_name!r} through the native "
-                            "inventory model and declared shop-pricing rule."
+                            f"Move {item.item_name!r}{count} from "
+                            f"{source.owner_name!r} "
+                            f"({'worn, ' if section.equipped else ''}in "
+                            f"{section.name!r}) to {destination.owner_name!r}."
+                            + payment
                         ),
                         operation_kind="transfer_item",
                         target=AffordanceTarget(
-                            target_id=_opaque_semantic_target_id(
-                                "inventory-transfer",
-                                operation_arguments,
+                            target_id=target_id,
+                            label=(
+                                f"{item.item_name}{count} to {destination.owner_name}"
                             ),
-                            label=f"{item.item_name} to {destination.owner_name}",
                             kind="inventory_transfer",
                         ),
+                        parameters=parameters,
                         arguments=operation_arguments,
                         applicable_targets=(
                             AffordanceSetTarget(
@@ -958,7 +1373,10 @@ def _dialogue_target_offers(observation: Observation) -> Iterable[AffordanceOffe
             observation,
             source=AffordanceSource.DIALOGUE,
             semantic="approach_for_dialogue",
-            description=f"Approach {target['name']!r} to begin dialogue.",
+            description=(
+                f"Approach {target['name']!r} to begin dialogue."
+                + _group_talk_warning(telemetry)
+            ),
             operation_kind="approach_dialogue_target",
             target=AffordanceTarget(
                 target_id=str(target["id"]),
@@ -981,20 +1399,65 @@ def _character_offers(observation: Observation) -> Iterable[AffordanceOffer]:
     # the portrait. Coexistence like that is what the desktop subsystem exists
     # to serve, so the fallback is gone rather than kept for a mode nothing
     # live uses.
-    exact_selection = bool(
+    selection_basis_ready = bool(
         observation.control_mode is ControlMode.NATIVE_ASSISTED
-        and "control.select_squad_member" in capabilities
         and "identity.stable_handles" in capabilities
         and telemetry.primary_character_id is not None
         and telemetry.primary_character_id in telemetry.selected_character_ids
     )
-    for member in telemetry.roster if exact_selection else []:
+    exact_selection = bool(
+        selection_basis_ready and "control.select_squad_member" in capabilities
+    )
+    multi_selection_capable = bool(
+        selection_basis_ready
+        and "selection.complete" in capabilities
+        and telemetry.selected_character_ids_complete
+    )
+    platoons_capable = bool(
+        selection_basis_ready
+        and "platoons.membership" in capabilities
+        and "platoons.active" in capabilities
+        and telemetry.platoons_complete
+        and telemetry.roster_complete
+    )
+    clear_jobs_capable = bool(
+        selection_basis_ready
+        and NATIVE_CLEAR_CHARACTER_JOBS_CAPABILITY in capabilities
+        and "roster.basic" in capabilities
+        and "roster.work_channels" in capabilities
+    )
+    platoon_by_id = {platoon.id: platoon for platoon in telemetry.platoons}
+    roster_iter = (
+        telemetry.roster
+        if (
+            exact_selection
+            or multi_selection_capable
+            or platoons_capable
+            or clear_jobs_capable
+        )
+        else []
+    )
+    for member in roster_iter:
         target = AffordanceTarget(
             target_id=member.id,
             label=member.name,
             kind="squad_member",
         )
-        if telemetry.selected_character_ids != [member.id]:
+        if clear_jobs_capable and character_has_clearable_jobs(member):
+            yield _offer(
+                observation,
+                source=AffordanceSource.SQUAD,
+                semantic="clear_jobs",
+                description=(
+                    f"Clear standing jobs and non-slave permanent jobs on "
+                    f"{member.name!r} so retained assignments stop overriding "
+                    "new movement or work orders."
+                ),
+                operation_kind="clear_character_jobs",
+                target=target,
+                arguments={"target_id": member.id},
+            )
+        if exact_selection and telemetry.selected_character_ids != [member.id]:
             yield _offer(
                 observation,
                 source=AffordanceSource.SQUAD,
@@ -1007,25 +1470,186 @@ def _character_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                 target=target,
                 arguments={"target_id": member.id},
             )
-    # Selecting the whole party was a keystroke through `use_game_binding`.
-    # Kenshi has no native "select all" this bridge can reach yet, so the offer
-    # is gone rather than kept as the one remaining reason to send input; the
-    # agent selects members individually through the native path.
+        if multi_selection_capable:
+            if (
+                "control.add_squad_member_to_selection" in capabilities
+                and member.alive is not False
+                and member.id not in telemetry.selected_character_ids
+            ):
+                yield _offer(
+                    observation,
+                    source=AffordanceSource.SQUAD,
+                    semantic="add_to_selection",
+                    description=(
+                        f"Add {member.name!r} to the current selection without "
+                        "deselecting anyone else."
+                    ),
+                    operation_kind="add_squad_member_to_selection",
+                    target=target,
+                    arguments={"target_id": member.id},
+                )
+            elif (
+                "control.remove_squad_member_from_selection" in capabilities
+                and len(telemetry.selected_character_ids) >= 2
+                and member.id in telemetry.selected_character_ids
+            ):
+                yield _offer(
+                    observation,
+                    source=AffordanceSource.SQUAD,
+                    semantic="remove_from_selection",
+                    description=(
+                        f"Remove {member.name!r} from the current "
+                        "multi-character selection."
+                    ),
+                    operation_kind="remove_squad_member_from_selection",
+                    target=target,
+                    arguments={"target_id": member.id},
+                )
+        if (
+            platoons_capable
+            and member.alive is not False
+            and member.platoon_id is not None
+        ):
+            other_platoons = [
+                platoon
+                for platoon in telemetry.platoons
+                if platoon.id != member.platoon_id
+            ]
+            if (
+                "control.assign_character_to_platoon" in capabilities
+                and len(other_platoons) == 1
+            ):
+                destination = other_platoons[0]
+                yield _offer(
+                    observation,
+                    source=AffordanceSource.SQUAD,
+                    semantic="assign_to_platoon",
+                    description=(
+                        f"Reassign {member.name!r} into squad "
+                        f"{destination.name!r} ({destination.id})."
+                    ),
+                    operation_kind="assign_character_to_platoon",
+                    target=target,
+                    arguments={
+                        "target_id": member.id,
+                        "destination_platoon_id": destination.id,
+                    },
+                )
+            elif (
+                "control.assign_character_to_platoon" in capabilities
+                and len(other_platoons) >= 2
+            ):
+                choices_summary = ", ".join(
+                    f"{platoon.name!r} ({platoon.id})"
+                    for platoon in other_platoons
+                )
+                yield _offer(
+                    observation,
+                    source=AffordanceSource.SQUAD,
+                    semantic="assign_to_platoon",
+                    description=(
+                        f"Reassign {member.name!r} into another existing "
+                        "player squad."
+                    ),
+                    operation_kind="assign_character_to_platoon",
+                    target=target,
+                    parameters=(
+                        AffordanceParameterSpec(
+                            name="destination_platoon_id",
+                            kind=AffordanceParameterKind.CHOICE,
+                            description=f"Destination squad ID ({choices_summary}).",
+                            choices=tuple(
+                                platoon.id for platoon in other_platoons
+                            ),
+                        ),
+                    ),
+                    arguments={"target_id": member.id},
+                )
+            current_platoon = platoon_by_id.get(member.platoon_id)
+            if (
+                "control.split_character_to_new_platoon" in capabilities
+                and current_platoon is not None
+                and len(current_platoon.member_ids) >= 2
+            ):
+                yield _offer(
+                    observation,
+                    source=AffordanceSource.SQUAD,
+                    semantic="split_to_new_platoon",
+                    description=(
+                        f"Split {member.name!r} out of squad "
+                        f"{current_platoon.name!r} into a newly created squad."
+                    ),
+                    operation_kind="split_character_to_new_platoon",
+                    target=target,
+                    arguments={"target_id": member.id},
+                )
+    if (
+        platoons_capable
+        and multi_selection_capable
+        and "control.select_platoon" in capabilities
+    ):
+        roster_by_id = {member.id: member for member in telemetry.roster}
+        selected_set = set(telemetry.selected_character_ids)
+        for platoon in telemetry.platoons:
+            living_members = [
+                roster_by_id[member_id]
+                for member_id in platoon.member_ids
+                if member_id in roster_by_id
+                and roster_by_id[member_id].alive is not False
+            ]
+            if not living_members:
+                continue
+            living_ids = {member.id for member in living_members}
+            if (
+                telemetry.active_platoon_id == platoon.id
+                and selected_set == living_ids
+            ):
+                continue
+            preview = ", ".join(repr(member.name) for member in living_members[:4])
+            if len(living_members) > 4:
+                preview += f", +{len(living_members) - 4} more"
+            yield _offer(
+                observation,
+                source=AffordanceSource.SQUAD,
+                semantic="select_platoon",
+                description=(
+                    f"Switch to squad {platoon.name!r} ({platoon.id}) and "
+                    f"select all {len(living_members)} living member(s) "
+                    f"({preview})."
+                ),
+                operation_kind="select_platoon",
+                target=AffordanceTarget(
+                    target_id=platoon.id,
+                    label=platoon.name or platoon.id,
+                    kind="platoon",
+                ),
+                arguments={"target_id": platoon.id},
+            )
+    selected_members = telemetry.selected_characters()
+    selected_id_set = set(telemetry.selected_character_ids)
     if (
         selected is not None
+        and selected.id in selected_id_set
         and selected.position is not None
+        and selected_members
+        and not _immobile_selected_members(telemetry)
+        and all(member.position is not None for member in selected_members)
         and "control.regroup_with_squad_member" in capabilities
     ):
         candidates = [
             member
             for member in telemetry.roster
-            if member.id != selected.id
+            if member.id not in selected_id_set
             and member.alive is True
             and member.position is not None
-            and (
-                (member.position.x - selected.position.x) ** 2
-                + (member.position.z - selected.position.z) ** 2
-                > SQUAD_REGROUP_ARRIVAL_DISTANCE**2
+            and any(
+                sel.position is not None
+                and (
+                    (member.position.x - sel.position.x) ** 2
+                    + (member.position.z - sel.position.z) ** 2
+                    > SQUAD_REGROUP_ARRIVAL_DISTANCE**2
+                )
+                for sel in selected_members
             )
         ]
         if candidates:
@@ -1039,53 +1663,58 @@ def _character_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                     member.id,
                 )
 
-            target_member = min(
-                candidates,
-                key=reunion_distance_key,
-            )
-            yield _offer(
-                observation,
-                source=AffordanceSource.COMPOSITE_OPERATION,
-                semantic="reunite_squad",
-                description=(
-                    f"Reunite {selected.name!r} with the nearest separated "
-                    f"squadmate, currently {target_member.name!r}."
-                ),
-                operation_kind="regroup_with_squad_member",
-                target=AffordanceTarget(
-                    target_id=target_member.id,
-                    label=target_member.name,
-                    kind="squad_member",
-                ),
-                arguments={
-                    "actor_id": selected.id,
-                    "target_id": target_member.id,
-                },
-            )
+            for target_member in sorted(candidates, key=reunion_distance_key):
+                description = (
+                    f"Reunite {selected.name!r} with separated squadmate "
+                    f"{target_member.name!r}."
+                    if len(selected_members) == 1
+                    else f"Reunite {len(selected_members)} selected squad members "
+                    f"(primary {selected.name!r}) with separated squadmate "
+                    f"{target_member.name!r}."
+                )
+                yield _offer(
+                    observation,
+                    source=AffordanceSource.COMPOSITE_OPERATION,
+                    semantic="reunite_squad",
+                    description=description,
+                    operation_kind="regroup_with_squad_member",
+                    target=AffordanceTarget(
+                        target_id=target_member.id,
+                        label=target_member.name,
+                        kind="squad_member",
+                    ),
+                    arguments={
+                        "actor_id": selected.id,
+                        "target_id": target_member.id,
+                    },
+                )
     selected_count = len(telemetry.selected_character_ids)
     if selected_count == 0:
         return
-    for character in telemetry.nearby_entities:
-        if character.is_animal or character.disposition.value == "hostile":
-            continue
-        yield _offer(
-            observation,
-            source=AffordanceSource.NEARBY_CHARACTER,
-            semantic="move_to" if selected_count == 1 else "move_squad_to",
-            description=(
-                f"Move to nearby character {character.name!r}."
-                if selected_count == 1
-                else f"Move {selected_count} selected squad members together "
-                f"to nearby character {character.name!r}."
-            ),
-            operation_kind="move_to_character",
-            target=AffordanceTarget(
-                target_id=character.id,
-                label=character.name,
-                kind="character",
-            ),
-            arguments={"target_id": character.id},
-        )
+    if not _immobile_selected_members(telemetry):
+        for character in telemetry.nearby_entities:
+            if _selection_already_holds_character_order(
+                telemetry, character.id, "follow_player_order"
+            ):
+                continue
+            yield _offer(
+                observation,
+                source=AffordanceSource.NEARBY_CHARACTER,
+                semantic="move_to" if selected_count == 1 else "move_squad_to",
+                description=(
+                    f"Move to nearby character {character.name!r}."
+                    if selected_count == 1
+                    else f"Move {selected_count} selected squad members together "
+                    f"to nearby character {character.name!r}."
+                ),
+                operation_kind="move_to_character",
+                target=AffordanceTarget(
+                    target_id=character.id,
+                    label=character.name,
+                    kind="character",
+                ),
+                arguments={"target_id": character.id},
+            )
     if selected is not None and selected.in_combat and telemetry.game.paused:
         yield _offer(
             observation,
@@ -1110,21 +1739,21 @@ def _character_offers(observation: Observation) -> Iterable[AffordanceOffer]:
         )
 
 
+MAP_CAPABILITIES = frozenset(
+    {"control.travel_to_map_destination", "world.known_map_destinations"}
+)
+PLACE_CAPABILITIES = frozenset({"control.go_to_place", "world.places"})
+
+
 def _map_offers(observation: Observation) -> Iterable[AffordanceOffer]:
     telemetry = observation.telemetry
     if telemetry is None:
         return
     capabilities = set(telemetry.capabilities)
-    if (
-        not {
-            "control.travel_to_map_destination",
-            "world.known_map_destinations",
-        }
-        <= capabilities
-    ):
+    if not MAP_CAPABILITIES <= capabilities:
         return
     selected = telemetry.selected_characters()
-    if not selected:
+    if not selected or _immobile_selected_members(telemetry):
         return
     selected_count = len(selected)
     for destination in telemetry.known_map_destinations:
@@ -1153,6 +1782,37 @@ def _map_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                 kind="map_destination",
             ),
             arguments={"destination_id": destination.id},
+        )
+
+
+def _place_offers(observation: Observation) -> Iterable[AffordanceOffer]:
+    if not go_to_place_is_currently_authorable(observation):
+        return
+    telemetry = observation.telemetry
+    assert telemetry is not None
+    if not PLACE_CAPABILITIES <= set(telemetry.capabilities):
+        return
+    selected_count = len(telemetry.selected_characters())
+    who = "" if selected_count == 1 else f" with all {selected_count} selected"
+    for place in places_to_go(telemetry):
+        yield _offer(
+            observation,
+            source=AffordanceSource.PLACE,
+            semantic="go_to_locked_door" if place.locked else "go_inside",
+            description=(
+                f"Walk up to the {place.label()}{who}; it is locked. "
+                f"{place.distance:.0f} units away."
+                if place.locked
+                else f"Go into the {place.label()}{who}. "
+                f"{place.distance:.0f} units away."
+            ),
+            operation_kind="go_to_place",
+            target=AffordanceTarget(
+                target_id=place.id,
+                label=place.label(),
+                kind="place",
+            ),
+            arguments={"place_id": place.id},
         )
 
 
@@ -1215,10 +1875,10 @@ def _native_and_composite_offers(
             # Offering its default threshold after stock already exists creates
             # an action that succeeds without travelling or working. Advance
             # the exact observed threshold by one so every offered selection is
-            # capable of producing new output. Five is both the action contract
-            # maximum and the resource output capacity exposed by this route;
-            # collection must make space before production can be offered again.
-            if output_quantity >= 5:
+            # capable of producing new output. How much fits is Kenshi's to say:
+            # it differs between machines, and a full one can make nothing until
+            # something is collected.
+            if target.machine is not None and target.machine.output_is_full:
                 continue
             minimum_output_quantity = output_quantity + 1
             occupied_slots = len(target.current_operator_ids)
@@ -1227,14 +1887,13 @@ def _native_and_composite_offers(
                 source=AffordanceSource.NATIVE_OPERATION,
                 semantic="produce_resource_output",
                 description=(
-                    f"Travel/path to {target.name!r} at 1x, then work at fastest "
-                    "playback only after exact operator admission, until "
+                    f"Travel/path to {target.name!r} and work until "
                     f"its exact output total reaches {minimum_output_quantity}, one more "
                     f"than the observed {output_quantity}, then release "
                     f"controller-owned work ({occupied_slots}/{target.operator_capacity} "
-                    "operator slots occupied). Selection and queued work do not prove "
-                    "acceptance. Output stays in the resource; pair inventories and "
-                    "transfer the output slot to collect it."
+                    f"operator slots occupied). {_machine_facts(target.machine)}"
+                    "Selection and queued work do not prove "
+                    f"acceptance. Output stays inside. {_COLLECTING_OUTPUT}"
                 ),
                 operation_kind="produce_resource_output",
                 target=AffordanceTarget(
@@ -1272,12 +1931,23 @@ def _native_and_composite_offers(
         ),
     )
 
-    if selected is not None and selected.indoors is True:
+    selected_members = telemetry.selected_characters()
+    if (
+        selected is not None
+        and selected.id in telemetry.selected_character_ids
+        and selected_members
+        and all(member.indoors is True for member in selected_members)
+    ):
         yield _offer(
             observation,
             source=AffordanceSource.NATIVE_OPERATION,
             semantic="exit_current_building",
-            description=f"Move {selected.name!r} out of the current building.",
+            description=(
+                f"Move {selected.name!r} out of the current building."
+                if len(selected_members) == 1
+                else f"Move {len(selected_members)} selected squad members out of "
+                "the current building."
+            ),
             operation_kind="exit_current_building",
             target=AffordanceTarget(
                 target_id=selected.id,
@@ -1352,13 +2022,49 @@ def _complete_source(observation: Observation) -> _SourceCompleteness:
     return _SourceCompleteness(AffordanceSourceCompletenessStatus.COMPLETE)
 
 
-def _truncated_source(*, unprobed: bool = False) -> _SourceCompleteness:
-    categories = {AffordanceWithheldCategory.SOURCE_TRUNCATED}
+def _listed_source(*complete: bool | None, unprobed: bool = False) -> _SourceCompleteness:
+    """What the mod says of the lists a kind of choice is made from.
+
+    Null means nobody looked, or the mod is too old to say. That is weaker than
+    knowing a list was cut short, so it decides when both are true of one kind.
+    """
+
+    if None in complete:
+        categories = {AffordanceWithheldCategory.SOURCE_UNKNOWN}
+        status = AffordanceSourceCompletenessStatus.UNKNOWN
+    elif unprobed or not all(complete):
+        categories = {AffordanceWithheldCategory.SOURCE_TRUNCATED}
+        status = AffordanceSourceCompletenessStatus.TRUNCATED
+    else:
+        return _SourceCompleteness(AffordanceSourceCompletenessStatus.COMPLETE)
     if unprobed:
         categories.add(AffordanceWithheldCategory.UNPROBED_TARGETS)
-    return _SourceCompleteness(
-        AffordanceSourceCompletenessStatus.TRUNCATED,
-        frozenset(categories),
+    return _SourceCompleteness(status, frozenset(categories))
+
+
+def _reported_source(
+    observation: Observation, capabilities: frozenset[str], complete: bool | None
+) -> _SourceCompleteness:
+    """A mod that never reports something has not said there is none of it."""
+
+    assert observation.telemetry is not None
+    reported = capabilities <= set(observation.telemetry.capabilities)
+    return _listed_source(complete if reported else None)
+
+
+def _map_source(observation: Observation) -> _SourceCompleteness:
+    assert observation.telemetry is not None
+    return _reported_source(
+        observation,
+        MAP_CAPABILITIES,
+        observation.telemetry.known_map_destinations_complete,
+    )
+
+
+def _place_source(observation: Observation) -> _SourceCompleteness:
+    assert observation.telemetry is not None
+    return _reported_source(
+        observation, PLACE_CAPABILITIES, observation.telemetry.places_complete
     )
 
 
@@ -1386,32 +2092,24 @@ def _dialogue_options_source(observation: Observation) -> _SourceCompleteness:
 
 def _nearby_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
-    return (
-        _complete_source(observation)
-        if observation.telemetry.nearby_entities_complete
-        else _truncated_source()
-    )
+    return _listed_source(observation.telemetry.nearby_entities_complete)
 
 
 def _character_order_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    unprobed = any(
-        entity.kind == "character" and not entity.advertised_tasks_probed
-        for entity in telemetry.nearby_entities
+    return _listed_source(
+        telemetry.nearby_entities_complete,
+        unprobed=any(
+            entity.kind == "character" and not entity.advertised_tasks_probed
+            for entity in telemetry.nearby_entities
+        ),
     )
-    if not telemetry.nearby_entities_complete or unprobed:
-        return _truncated_source(unprobed=unprobed)
-    return _complete_source(observation)
 
 
 def _inventory_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
-    return (
-        _complete_source(observation)
-        if observation.telemetry.ui.open_inventories_complete
-        else _truncated_source()
-    )
+    return _listed_source(observation.telemetry.ui.open_inventories_complete)
 
 
 def _trade_window_source(observation: Observation) -> _SourceCompleteness:
@@ -1420,47 +2118,53 @@ def _trade_window_source(observation: Observation) -> _SourceCompleteness:
     possible_owners = (
         len(telemetry.roster)
         + len(telemetry.world_targets)
+        + len(telemetry.discovered_objects)
         + len(telemetry.nearby_entities)
     )
-    if (
-        not telemetry.roster_complete
-        or not telemetry.nearby_entities_complete
-        or possible_owners > MAX_TRADE_WINDOWS_OFFERED
-    ):
-        return _truncated_source()
-    return _complete_source(observation)
+    return _listed_source(
+        telemetry.roster_complete,
+        telemetry.nearby_entities_complete,
+        telemetry.discovered_objects_complete,
+        telemetry.world_targets_complete,
+        MAX_TRADE_WINDOWS_OFFERED is None
+        or possible_owners <= MAX_TRADE_WINDOWS_OFFERED,
+    )
 
 
 def _context_order_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    if not telemetry.nearby_entities_complete or not telemetry.discovered_objects_complete:
-        return _truncated_source()
-    return _complete_source(observation)
+    return _listed_source(
+        telemetry.nearby_entities_complete,
+        telemetry.discovered_objects_complete,
+        telemetry.world_targets_complete,
+        unprobed=any(
+            is_non_character_discovered_object(telemetry, found)
+            and not found.advertised_tasks_probed
+            for found in telemetry.orderable_objects()
+        ),
+    )
 
 
 def _character_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    if (
-        not telemetry.roster_complete
-        or not telemetry.selected_character_ids_complete
-        or not telemetry.nearby_entities_complete
-    ):
-        return _truncated_source()
-    return _complete_source(observation)
+    return _listed_source(
+        telemetry.roster_complete,
+        telemetry.selected_character_ids_complete,
+        telemetry.nearby_entities_complete,
+        "platoons.membership" not in telemetry.capabilities
+        or telemetry.platoons_complete,
+    )
 
 
 def _native_composite_source(observation: Observation) -> _SourceCompleteness:
     assert observation.telemetry is not None
     telemetry = observation.telemetry
-    if (
-        not telemetry.roster_complete
-        or not telemetry.selected_character_ids_complete
-        or not telemetry.nearby_entities_complete
-        or not telemetry.discovered_objects_complete
-    ):
-        return _truncated_source()
-    return _complete_source(observation)
-
-
+    return _listed_source(
+        telemetry.roster_complete,
+        telemetry.selected_character_ids_complete,
+        telemetry.world_targets_complete,
+        "ui.visible_controls" not in telemetry.capabilities
+        or telemetry.ui.visible_controls_complete,
+    )

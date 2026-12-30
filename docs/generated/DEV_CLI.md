@@ -6,12 +6,12 @@ Regenerate with `python scripts/export_docs.py`.
 ## `./dev`
 
 ```text
-usage: ./dev [-h] {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export} ...
+usage: ./dev [-h] {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export,objective,remote} ...
 
 Safe, state-aware Kenshi live development. Use 'run' for the normal launch-and-agent workflow.
 
 positional arguments:
-  {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export}
+  {verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export,objective,remote}
     verify-portable           Run the complete reproducible gate without touching Windows or Kenshi.
     doctor                    Check every launch prerequisite without sending input.
     launch                    Launch Kenshi without starting an agent.
@@ -27,6 +27,8 @@ positional arguments:
     generation-manifest       Write a deterministic, redacted generation provenance manifest.
     capability-manifest       Write the exact generated EvoGen capability manifest without launching Kenshi.
     trajectory-export         Export one exact KAE event log into an EvoGen trajectory bundle.
+    objective                 Give the agent that is running something else to do.
+    remote                    Deploy to, start, steer, watch and pause Kenshi on another computer.
 
 options:
   -h, --help                  show this help message and exit
@@ -162,11 +164,12 @@ options:
 ## `./dev stop`
 
 ```text
-usage: ./dev stop [-h] [--timeout TIMEOUT]
+usage: ./dev stop [-h] [--timeout TIMEOUT] [--save]
 
 options:
   -h, --help         show this help message and exit
   --timeout TIMEOUT  Maximum seconds for safe pause and close confirmation. (default: 15.0)
+  --save             Quicksave first, and stay open unless a new save reaches the disk. (default: False)
 ```
 
 ## `./dev scenario`
@@ -310,4 +313,120 @@ options:
                               Exact generated capability manifest linked to the generation.
   --scenario-id SCENARIO_ID   Explicit scenario identity for the exported trajectory.
   --output OUTPUT             New output bundle directory; publication is atomic and never overwrites.
+```
+
+## `./dev objective`
+
+```text
+usage: ./dev objective [-h] TEXT
+
+Replace the objective of the run in progress. The agent stops waiting, or stops watching the order it gave, and decides again. Orders already given in Kenshi stay, the game keeps playing, and the run keeps its remaining turns.
+
+positional arguments:
+  TEXT              What to do now, in quotes.
+
+options:
+  -h, --help        show this help message and exit
+```
+
+## `./dev remote`
+
+```text
+usage: ./dev remote [-h] ACTION ...
+
+Work here while Kenshi and its agent run on another computer over SSH. Set it up by copying config/remote.example.toml to remote.local.toml.
+
+positional arguments:
+  ACTION
+    status          Show the connection, game, agent, code and mod.
+    deploy          Send one commit and rebuild the mod if its source changed.
+    start           Start an agent run there. It continues without this connection.
+    watch           Follow a run as it happens, reconnecting if the link drops.
+    objective       Give the agent that is running something else to do.
+    pause           Stop the agent and confirm that Kenshi is paused.
+
+options:
+  -h, --help        show this help message and exit
+```
+
+## `./dev remote status`
+
+```text
+usage: ./dev remote status [-h] [--json]
+
+options:
+  -h, --help        show this help message and exit
+  --json            Print the state as one JSON object. (default: False)
+```
+
+## `./dev remote deploy`
+
+```text
+usage: ./dev remote deploy [-h] [--close-game] [revision]
+
+positional arguments:
+  revision          Commit to send. (default: HEAD)
+
+options:
+  -h, --help        show this help message and exit
+  --close-game      If the mod must be rebuilt while Kenshi is open, quicksave and close it. (default: False)
+```
+
+## `./dev remote start`
+
+```text
+usage: ./dev remote start [-h] [--timeout TIMEOUT] [--scenario SCENARIO | --game-start GAME_START] [--objective OBJECTIVE] [--campaign CAMPAIGN] [--prompt-file PROMPT_FILE] [--advisor-corpus-file ADVISOR_CORPUS_FILE] [--steps STEPS] [--run-id RUN_ID] [--control {plan-only,live}] [--focus-display]
+
+Start one agent run. Takes the same options and environment settings as './dev run'. Prompt and corpus files must be part of the deployed commit.
+
+options:
+  -h, --help                  show this help message and exit
+  --timeout TIMEOUT           Maximum seconds for each bounded startup wait. (default: 60.0)
+  --scenario SCENARIO         Use this exact restored and attested scenario fixture. (default: None)
+  --game-start GAME_START     Start this exact bundled authored start and prove its initial state. (default: None)
+  --objective OBJECTIVE       Override the configured objective for this run. (default: None)
+  --campaign CAMPAIGN         Save-lineage identity used for durable memory continuity. (default: None)
+  --prompt-file PROMPT_FILE   Planner prompt file override. (default: None)
+  --advisor-corpus-file ADVISOR_CORPUS_FILE
+                              Advisor corpus file override. (default: None)
+  --steps STEPS               Override the configured step ceiling. (default: None)
+  --run-id RUN_ID             Exact run identifier; generated when omitted. (default: None)
+  --control {plan-only,live}  plan-only sends no gameplay actions; live takes desktop input ownership for the run. (default: plan-only)
+  --focus-display             Temporarily switch to the external 1920x1080 display only; the default keeps the internal panel and external display active. (default: False)
+```
+
+## `./dev remote watch`
+
+```text
+usage: ./dev remote watch [-h] [run_id]
+
+positional arguments:
+  run_id            Run to follow; the latest when omitted. (default: None)
+
+options:
+  -h, --help        show this help message and exit
+```
+
+## `./dev remote objective`
+
+```text
+usage: ./dev remote objective [-h] TEXT
+
+Replace the objective of the run in progress. The agent stops waiting, or stops watching the order it gave, and decides again. Orders already given in Kenshi stay, the game keeps playing, and the run keeps its remaining turns.
+
+positional arguments:
+  TEXT              What to do now, in quotes.
+
+options:
+  -h, --help        show this help message and exit
+```
+
+## `./dev remote pause`
+
+```text
+usage: ./dev remote pause [-h] [--timeout TIMEOUT]
+
+options:
+  -h, --help         show this help message and exit
+  --timeout TIMEOUT  Maximum seconds to wait for the agent to stop. (default: 60.0)
 ```

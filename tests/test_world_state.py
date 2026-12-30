@@ -150,7 +150,9 @@ def test_store_detects_duplicate_stall_and_rejects_revision_regression() -> None
 
 def test_planner_context_can_decorate_only_the_latest_revision() -> None:
     store = WorldStateStore()
-    first = store.publish(observation(1)).observation
+    first = store.publish(
+        observation(1).model_copy(update={"objective": "Retain causal context."})
+    ).observation
     outcome = ActionOutcome(
         outcome_id="ao-1",
         run_id="world-state",
@@ -165,10 +167,7 @@ def test_planner_context_can_decorate_only_the_latest_revision() -> None:
         feedback="No later causal observation.",
     )
     decorated = first.model_copy(
-        update={
-            "objective": "Retain causal context.",
-            "recent_action_outcomes": [outcome],
-        }
+        update={"recent_action_outcomes": [outcome]}
     )
 
     latest = store.decorate_latest(decorated)

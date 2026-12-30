@@ -46,6 +46,12 @@ class MonitorDisposition(StrEnum):
     DETACHED_FOR_REPLAN = "detached_for_replan"
     """A strategic revision superseded the plan that was watching."""
 
+    DETACHED_ON_SQUAD_ALARM = "detached_on_squad_alarm"
+    """Somebody was attacked or knocked out, so the agent was asked what to do."""
+
+    DETACHED_ON_NEW_OBJECTIVE = "detached_on_new_objective"
+    """The run was given something else to do, so the agent was asked again."""
+
     DETACHED_FOR_HUMAN_HANDOFF = "detached_for_human_handoff"
     """A person took the input, so the agent stopped watching on purpose."""
 
@@ -145,6 +151,12 @@ class LifecycleOutcome:
                 "the monitor detached after its step timeout"
             ),
             MonitorDisposition.DETACHED_FOR_REPLAN: "the monitor detached to replan",
+            MonitorDisposition.DETACHED_ON_SQUAD_ALARM: (
+                "the monitor detached because somebody was attacked or knocked out"
+            ),
+            MonitorDisposition.DETACHED_ON_NEW_OBJECTIVE: (
+                "the monitor detached because the run was given a new objective"
+            ),
             MonitorDisposition.DETACHED_FOR_HUMAN_HANDOFF: (
                 "the monitor detached for a human handoff"
             ),

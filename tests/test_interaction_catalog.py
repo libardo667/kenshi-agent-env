@@ -113,7 +113,8 @@ def test_only_operations_with_a_recorded_live_run_claim_live_proof() -> None:
     operator run proves exact native admission independently from selection and
     queued work. The 2026-08-10 mine-to-sale bundle additionally proves the
     current productive monitor, native clock control while it remains active,
-    and the exact two-character map-travel leg to The Hub.
+    and the exact two-character map-travel leg to The Hub. The 2026-12-30 town
+    run proves walking into open buildings and up to locked ones.
 
     So the assertion is now an allowlist rather than a zero. Any other
     operation claiming live proof has to be added here by someone who has the
@@ -131,6 +132,7 @@ def test_only_operations_with_a_recorded_live_run_claim_live_proof() -> None:
     assert live_proven == {
         "open_trade_window",
         "close_active_interface",
+        "go_to_place",
         "pause",
         "perform_character_order",
         "perform_context_action",
@@ -211,15 +213,15 @@ def test_generated_adapter_prose_describes_current_limits() -> None:
     assert "richer trade and theft adjudication is not claimed" in transfers
 
     context_orders = adapters["context_orders"].completeness_boundary
-    assert "Only squad-character first_aid" in context_orders
-    assert "indefinite standing job" in context_orders
-    assert "produce_resource_output" in context_orders
+    assert "standing natural-resource operate jobs" in context_orders
+    assert "squad-character first_aid" in context_orders
     assert "withheld" in context_orders
     assert "screen geometry" not in context_orders
 
     trade_windows = adapters["trade_windows"].completeness_boundary
     assert "greater-than-30-unit distance is withheld" in trade_windows
     assert "before rendering" in trade_windows
+    assert "Uncapped and distance-sorted" in trade_windows
     assert "exact trade-range predicate" in trade_windows
 
 

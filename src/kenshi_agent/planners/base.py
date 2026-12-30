@@ -41,8 +41,8 @@ def planner_output_policy_language(policy: PlannerOutputPolicy) -> str:
             "- Do not queue later selections or reserve an affordance for a later "
             "step. The runtime observes again before the next deliberation.",
             "- Example: an objective may be `Establish a reliable food supply` while "
-            "the current selection is `observe`; later selections wait for "
-            "later observations.",
+            "the current selection is one concrete offered affordance toward it; "
+            "later selections wait for later observations.",
         )
     )
 
@@ -130,11 +130,16 @@ def _payload_target_ids(payload: dict[str, Any], observation: Observation) -> se
     if isinstance(telemetry, dict):
         for field in (
             "roster",
+            "platoons",
             "nearby_entities",
             "world_targets",
             "known_map_destinations",
+            "places",
         ):
             candidates.update(_string_ids(telemetry.get(field), "id"))
+        active_platoon = telemetry.get("active_platoon_id")
+        if isinstance(active_platoon, str):
+            candidates.add(active_platoon)
         ui = telemetry.get("ui")
         if isinstance(ui, dict):
             for field in (
@@ -471,12 +476,15 @@ class HostedPlannerStaleChoiceError(RuntimeError):
     ) -> None:
         self.diagnostics = diagnostics
         self.detail = detail[:1000]
+        rejection = (
+            f" The exact rejection was: {self.detail}" if self.detail else ""
+        )
         self.retry_feedback = (
             "The affordance you selected is no longer offered - the interface "
             "changed between the observation you planned against and this one. "
             "Choose again from the affordances in the current observation, and "
             "prefer a choice that does not depend on a control whose label "
-            "carries a changing price or quantity."
+            f"carries a changing price or quantity.{rejection}"
         )
         self.failure_signature = "stale_affordance_choice"
         super().__init__(

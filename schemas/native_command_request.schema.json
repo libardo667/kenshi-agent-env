@@ -65,14 +65,22 @@
         "approach_confirmed_vendor",
         "move_to_character",
         "select_squad_member",
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "assign_character_to_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs",
         "shift_body_platoon",
         "shift_into_body",
         "regroup_with_squad_member",
         "move_in_direction",
         "travel_to_map_destination",
+        "go_to_place",
         "exit_current_building",
         "perform_context_action",
         "perform_character_order",
+        "perform_object_order",
         "produce_resource_output",
         "transfer_item",
         "open_trade_window",
@@ -147,7 +155,7 @@
     },
     "minimum_output_quantity": {
       "default": 1,
-      "maximum": 5,
+      "maximum": 10000,
       "minimum": 1,
       "title": "Minimum Output Quantity",
       "type": "integer"
@@ -217,9 +225,22 @@
     },
     "quantity": {
       "default": 0,
-      "maximum": 1000,
+      "maximum": 2147483647,
       "minimum": 0,
       "title": "Quantity",
+      "type": "integer"
+    },
+    "item_name": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Item Name",
+      "type": "string"
+    },
+    "unit_price": {
+      "default": 0,
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "Unit Price",
       "type": "integer"
     }
   },

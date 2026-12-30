@@ -152,6 +152,81 @@ class RuntimeControlHandler:
         return _cancelled(active, context, "Runtime control was cancelled.")
 
 
+@dataclass(frozen=True, slots=True)
+class WaitHandler:
+    """Let time pass, but not past something the agent has to hear."""
+
+    operation: Callable[..., Awaitable[Transition]]
+
+    async def execute(
+        self,
+        bound: BoundOperation,
+        context: OperationContext,
+    ) -> OperationResult:
+        waiting = asyncio.ensure_future(
+            RuntimeControlHandler(self.operation).execute(bound, context)
+        )
+        started = datetime.now(UTC)
+        alarm = asyncio.ensure_future(context.world.until_news())
+        try:
+            await asyncio.wait({waiting, alarm}, return_when=asyncio.FIRST_COMPLETED)
+            # A closed store ends the alarm with an error: nothing more can be
+            # learned, and the wait runs its course.
+            if not waiting.done() and alarm.exception() is None:
+                return self._cut_short(bound, context, started, alarm.result())
+            return await waiting
+        finally:
+            for task in (waiting, alarm):
+                task.cancel()
+            await asyncio.gather(waiting, alarm, return_exceptions=True)
+
+    @staticmethod
+    def _cut_short(
+        bound: BoundOperation,
+        context: OperationContext,
+        started: datetime,
+        alarm: str,
+    ) -> OperationResult:
+        action = cast(WaitAction, bound.operation)
+        latest = context.world.latest
+        assert latest is not None
+        finished = datetime.now(UTC)
+        reason = (
+            f"Stopped waiting after {(finished - started).total_seconds():.0f} of "
+            f"{action.seconds:g} seconds because {alarm}."
+        )
+        return OperationResult(
+            status=OperationStatus.FAILED,
+            observation=latest,
+            reason=reason,
+            transition=Transition(
+                receipt=ActionReceipt(
+                    action=action,
+                    control_mode=latest.control_mode,
+                    accepted=True,
+                    executed=True,
+                    dry_run=False,
+                    started_at=started,
+                    finished_at=finished,
+                    primitive_actions=0,
+                    message=reason,
+                ),
+                observation=latest,
+                terminated=False,
+                success=None,
+                events=latest.events,
+            ),
+            handed_back=True,
+        )
+
+    async def cancel(
+        self,
+        active: ActiveOperation,
+        context: OperationContext,
+    ) -> OperationResult:
+        return _cancelled(active, context, "Waiting was cancelled.")
+
+
 def _cancelled(
     active: ActiveOperation,
     context: OperationContext,
@@ -198,7 +273,7 @@ def runtime_handlers(port: RuntimeMechanicsPort) -> dict[str, OperationHandler]:
         "runtime.stop": StopHandler(),
         "runtime.pause": RuntimeControlHandler(port.pause),
         "runtime.set_speed": RuntimeControlHandler(port.set_speed),
-        "runtime.wait": RuntimeControlHandler(port.wait),
+        "runtime.wait": WaitHandler(port.wait),
     }
 
 
@@ -213,6 +288,13 @@ class KenshiRuntimeMechanics:
     async def pause(
         self, action: Action, *, command: CommandDispatchContext, token: ExecutionToken | None
     ) -> Transition:
+        typed = cast(PauseAction, action)
+        if typed.paused and self._surface.can_pause_without_input():
+            # Stopping the clock sends nothing to the desktop, so there is no
+            # input boundary to cross and only the clock has to be readable.
+            return await self._surface.run_control_pause(
+                typed, command=command, receipt=self._execute_runtime_pause
+            )
         return await self._surface.run_exact(
             action, command=command, token=token, receipt=self._execute_runtime_pause
         )
@@ -290,12 +372,7 @@ class KenshiRuntimeMechanics:
         *,
         safety: bool,
     ) -> ActionReceipt:
-        paused = (
-            self._surface.last_observation.telemetry.game.paused
-            if self._surface.last_observation is not None
-            and self._surface.last_observation.telemetry is not None
-            else None
-        )
+        paused = self._surface.paused_now()
         if paused is action.paused:
             return ActionReceipt(
                 action=action,
@@ -334,9 +411,4 @@ class KenshiRuntimeMechanics:
     ) -> ActionReceipt:
         del command
         typed = cast(SetSpeedAction, action)
-        if typed.speed != 1:
-            raise RuntimeError(
-                "Direct faster playback is disabled; only an operation-owned exact "
-                "stationary/local phase may accelerate."
-            )
         return await self._surface.apply_playback_speed(typed, started)

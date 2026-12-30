@@ -97,6 +97,7 @@
     <ClInclude Include="AtomicJsonWriter.h" />
     <ClInclude Include="GameplayCapabilities.generated.h" />
     <ClInclude Include="InventoryScreenSemantics.h" />
+    <ClInclude Include="InventoryTransferSemantics.h" />
     <ClInclude Include="NativeCommandDispatch.inl" />
     <ClInclude Include="NativeCommandMonitor.inl" />
     <ClInclude Include="NativeCommandProtocol.h" />
@@ -105,9 +106,11 @@
     <ClInclude Include="NativeSessionState.inl" />
     <ClInclude Include="NativeUiTelemetry.inl" />
     <ClInclude Include="NativeWorldDiscovery.inl" />
+    <ClInclude Include="RequestFileWatch.h" />
     <ClInclude Include="ResourceProductionSemantics.h" />
     <ClInclude Include="RuntimeContextMenuSemantics.h" />
     <ClInclude Include="WorldTargetProtocol.h" />
+    <ClInclude Include="WoundTelemetry.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from operation_test_support import operation_port
 
 from kenshi_agent.campaign import CampaignScope, CampaignScopeOrigin
@@ -36,6 +37,7 @@ from kenshi_agent.core.operation import (
     SetSpeedAction,
     StopAction,
     ThreatResponseStrategy,
+    WaitAction,
 )
 from kenshi_agent.core.planning import (
     Condition,
@@ -565,6 +567,8 @@ def runtime_for(
     max_actions_per_minute: int = 500,
     memory: MemoryStore | None = None,
     reporter: ConsoleDecisionReporter | None = None,
+    require_paused_between_actions: bool = True,
+    max_consecutive_replans: int = 3,
 ) -> tuple[AgentRuntime, SessionLogger]:
     safety = SafetyConfig(
         allow_action_kinds=[
@@ -577,12 +581,14 @@ def runtime_for(
             "respond_to_immediate_threat",
             "activate_visible_control",
             "select_squad_member_exact",
+            "wait",
         ],
         max_actions_per_minute=max_actions_per_minute,
         automatic_takeover_enabled=automatic_takeover_enabled,
         human_control_quiet_seconds=0.1,
         takeover_countdown_seconds=0.3,
         takeover_poll_seconds=0.1,
+        require_paused_between_actions=require_paused_between_actions,
     )
     logger = SessionLogger(tmp_path / "events.jsonl", "continuous")
     runtime = AgentRuntime(
@@ -605,6 +611,8 @@ def runtime_for(
             concurrent_option_planning_enabled=concurrent_option_planning_enabled,
             concurrent_option_planning_delay_seconds=(concurrent_option_planning_delay_seconds),
             max_native_assisted_actions_per_plan=max_native_assisted_actions_per_plan,
+            require_paused_between_actions=require_paused_between_actions,
+            max_consecutive_replans=max_consecutive_replans,
         ),
         planning_clock=clock,
         observation_clock=observation_clock,
@@ -1018,6 +1026,579 @@ def test_threat_health_boundary_pauses_and_returns_to_planning(
         assert any(event["event_type"] == "plan_aborted" for event in events)
 
     asyncio.run(scenario())
+
+
+class SquadUnderWayEnvironment(RevisionEnvironment):
+    """Two people walking or waiting while things happen to them."""
+
+    def __init__(self, *, clock: PlanningClock, trouble: str | None) -> None:
+        super().__init__(clock=clock, control_mode=ControlMode.NATIVE_ASSISTED)
+        self.paused = False
+        self.began = datetime.now(UTC)
+        self.trouble = trouble
+        self.zill_fighting = False
+        self.zill_conscious = True
+        self.command: CommandDispatchContext | None = None
+        self.under_way = asyncio.Event()
+        self.finished = asyncio.Event()
+        self.observations_under_way = 0
+
+    def acknowledgement(self) -> list[NativeCommandAcknowledgement]:
+        if self.command is None or self.actions[0].kind != "move_in_direction":
+            return []
+        done = self.finished.is_set()
+        based_on = self.command.based_on_revision.telemetry_sequence
+        assert based_on is not None
+        return [
+            NativeCommandAcknowledgement(
+                command_id=self.command.command_id,
+                command="move_in_direction",
+                status=(
+                    NativeCommandStatus.COMPLETED if done else NativeCommandStatus.ACCEPTED
+                ),
+                reason=NATIVE_WALK_DESTINATION_REACHED_RESULT if done else "issued",
+                target_id="",
+                bearing_degrees=90.0,
+                distance_units=250.0,
+                selected_character_ids=["entity-zill", "entity-ruka"],
+                based_on_telemetry_sequence=based_on,
+                acknowledged_at_telemetry_sequence=based_on + 1,
+                accepted_at_telemetry_sequence=based_on + 1,
+                terminal_at_telemetry_sequence=self.sequence if done else None,
+            )
+        ]
+
+    def observation(self) -> Observation:
+        current = super().observation()
+        assert current.telemetry is not None
+        return current.model_copy(
+            update={
+                # Only a live plan may be acted on after the world has moved on.
+                "mode": "live",
+                "telemetry": current.telemetry.model_copy(
+                    update={
+                        # One second to a snapshot.
+                        "captured_at": self.began + timedelta(seconds=self.sequence),
+                        "capabilities": [
+                            *current.telemetry.capabilities,
+                            "control.move_in_direction",
+                            "identity.stable_handles",
+                            "roster.basic",
+                            "roster.health",
+                        ],
+                        "identity_session_id": "session-1",
+                        "primary_character_id": "entity-zill",
+                        "selected_character_ids": ["entity-zill", "entity-ruka"],
+                        "roster": [
+                            CharacterState(
+                                id="entity-zill",
+                                name="Zill",
+                                alive=True,
+                                conscious=self.zill_conscious,
+                                down=False,
+                                in_combat=self.zill_fighting,
+                                position=Vec3(x=0.0, y=0.0, z=0.0),
+                            ),
+                            CharacterState(
+                                id="entity-ruka",
+                                name="Ruka",
+                                alive=True,
+                                conscious=True,
+                                down=False,
+                                in_combat=False,
+                                position=Vec3(x=5.0, y=0.0, z=0.0),
+                            ),
+                        ],
+                        "controller_commands": NativeControlState(
+                            available=True, commands=self.acknowledgement()
+                        ),
+                    }
+                )
+            },
+            deep=True,
+        )
+
+    async def dispatch(
+        self,
+        action: Action,
+        *,
+        command: CommandDispatchContext,
+        token: ExecutionToken | None = None,
+    ) -> Transition:
+        if self.command is not None or action.kind not in {"move_in_direction", "wait"}:
+            return await super().dispatch(action, command=command, token=token)
+        self.command = command
+        self.actions.append(action)
+        self.step_index += 1
+        self.sequence += 1
+        self.under_way.set()
+        if action.kind == "wait":
+            await self.finished.wait()
+        observation = self.observation()
+        assert observation.telemetry is not None
+        return Transition(
+            receipt=ActionReceipt(
+                action=action,
+                control_mode=ControlMode.NATIVE_ASSISTED,
+                command_id=command.command_id,
+                started_after_revision=command.based_on_revision,
+                completed_at_revision=observation.world_revision,
+                accepted=True,
+                executed=True,
+                dry_run=False,
+                primitive_actions=0,
+                message="under way",
+                native_acknowledgement=(
+                    observation.telemetry.controller_commands.command_for(command.command_id)
+                ),
+            ),
+            observation=observation,
+        )
+
+    async def observe_without_capture(self) -> Observation:
+        self.sequence += 1
+        if self.under_way.is_set() and not self.paused:
+            self.observations_under_way += 1
+            if self.observations_under_way == 3:
+                if self.trouble == "attacked":
+                    self.zill_fighting = True
+                elif self.trouble == "knocked out":
+                    self.zill_conscious = False
+                elif self.trouble == "a second ambush":
+                    self.zill_fighting = False
+            elif self.observations_under_way == 20 and self.trouble == "a second ambush":
+                self.zill_fighting = True
+            elif self.observations_under_way == 40:
+                self.finished.set()
+        return self.observation()
+
+
+class SquadUnderWayPlanner(Planner):
+    def __init__(
+        self,
+        environment: SquadUnderWayEnvironment,
+        action: Action,
+        *,
+        attacked_while_thinking: bool = False,
+        then_a_bad_plan: bool = False,
+    ) -> None:
+        self.then_a_bad_plan = then_a_bad_plan
+        self.environment = environment
+        self.action = action
+        self.attacked_while_thinking = attacked_while_thinking
+        self.shown: list[Observation] = []
+
+    async def decide(self, observation: Observation) -> PlannerOutput:
+        self.shown.append(observation)
+        bad_plan = self.then_a_bad_plan and len(self.shown) == 2
+        if len(self.shown) > 1 and not bad_plan:
+            return PlannerDecision(
+                intent="Stop.",
+                rationale="The squad was heard.",
+                action=StopAction(reason="asked again"),
+                confidence=1.0,
+            )
+        if self.attacked_while_thinking:
+            self.environment.zill_fighting = True
+        return PlanEnvelope(
+            schema_version="1.0",
+            plan_id="under-way",
+            plan_version=1,
+            objective="Get somewhere, or let time pass.",
+            control_mode=(
+                ControlMode.INTERFACE_ONLY if bad_plan else observation.control_mode
+            ),
+            based_on_revision=observation.world_revision,
+            assumptions=[fresh()],
+            steps=[
+                PlanStep(
+                    step_id="go",
+                    action=self.action,
+                    preconditions=[fresh()],
+                    success_conditions=[],
+                    failure_conditions=[],
+                    timeout_seconds=20.0,
+                    retry_budget=0,
+                    idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+                )
+            ],
+            entry_step_id="go",
+            max_actions=1,
+            max_wall_seconds=25.0,
+            max_game_seconds=10.0,
+            risk_budget=RiskBudget(
+                max_pointer_actions=0,
+                max_purchase_actions=0,
+                max_native_assisted_actions=1,
+            ),
+        )
+
+
+UNDER_WAY_ACTIONS = [
+    pytest.param(
+        MoveInDirectionAction(
+            bearing_degrees=90.0, distance_units=250.0, expected_effect="walk east"
+        ),
+        id="walking",
+    ),
+    pytest.param(WaitAction(seconds=20.0), id="waiting"),
+]
+
+
+def run_under_way(
+    tmp_path: Path,
+    action: Action,
+    *,
+    trouble: str | None,
+    already_fighting: bool = False,
+    attacked_while_thinking: bool = False,
+    then_a_bad_plan: bool = False,
+) -> tuple[SquadUnderWayEnvironment, SquadUnderWayPlanner, str]:
+    async def scenario() -> tuple[SquadUnderWayEnvironment, SquadUnderWayPlanner]:
+        clock = FakeClock()
+        pump_clock = ManualPumpClock()
+        environment = SquadUnderWayEnvironment(clock=clock, trouble=trouble)
+        environment.zill_fighting = already_fighting
+        planner = SquadUnderWayPlanner(
+            environment,
+            action,
+            attacked_while_thinking=attacked_while_thinking,
+            then_a_bad_plan=then_a_bad_plan,
+        )
+        runtime, logger = runtime_for(
+            tmp_path,
+            environment,
+            planner,
+            clock,
+            observation_pump_enabled=True,
+            observation_clock=pump_clock,
+            concurrent_option_planning_enabled=False,
+            control_mode=ControlMode.NATIVE_ASSISTED,
+            max_native_assisted_actions_per_plan=1,
+            require_paused_between_actions=False,
+            max_consecutive_replans=1,
+        )
+        try:
+            run = asyncio.create_task(runtime.run(max_steps=3))
+            for _ in range(400):
+                pump_clock.advance(0.1)
+                await asyncio.sleep(0)
+                if run.done():
+                    break
+            await asyncio.wait_for(run, timeout=2.0)
+        finally:
+            logger.close()
+        return environment, planner
+
+    environment, planner = asyncio.run(scenario())
+    outcome = next(
+        event["payload"]
+        for event in read_events(tmp_path / "events.jsonl")
+        if event["event_type"] == "action_outcome"
+    )
+    assert isinstance(outcome, dict)
+    return environment, planner, str(outcome["receipt_message"])
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+@pytest.mark.parametrize(
+    ("trouble", "news"),
+    [
+        ("attacked", "Zill got into a fight"),
+        ("knocked out", "Zill lost consciousness"),
+    ],
+)
+def test_trouble_under_way_pauses_and_asks_the_agent_at_once(
+    tmp_path: Path, action: Action, trouble: str, news: str
+) -> None:
+    environment, planner, message = run_under_way(tmp_path, action, trouble=trouble)
+
+    assert news in message
+    assert not environment.finished.is_set()
+    assert len(planner.shown) == 2
+    shown = planner.shown[1].telemetry
+    assert shown is not None and shown.game.paused is True
+    # News, not a telling-off: carrying on is one of the choices.
+    feedback = planner.shown[1].planner_feedback
+    assert feedback is not None and news in feedback
+    assert "Do not repeat" not in feedback
+    assert [item.disposition for item in planner.shown[1].recent_plan_outcomes] == [
+        "handed_back"
+    ]
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+def test_trouble_does_not_count_against_the_agent(tmp_path: Path, action: Action) -> None:
+    """One unusable plan is allowed here, and being attacked is not one."""
+
+    _, planner, _ = run_under_way(
+        tmp_path, action, trouble="attacked", then_a_bad_plan=True
+    )
+
+    assert len(planner.shown) == 3
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+def test_a_second_ambush_is_news_after_a_known_fight(
+    tmp_path: Path, action: Action
+) -> None:
+    environment, _, message = run_under_way(
+        tmp_path, action, trouble="a second ambush", already_fighting=True
+    )
+
+    assert "Zill got into a fight" in message
+    assert not environment.finished.is_set()
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+def test_an_answer_that_a_fight_has_overtaken_is_not_acted_on(
+    tmp_path: Path, action: Action
+) -> None:
+    """The answer and the fight arrive together, so the order was never given."""
+
+    environment, planner, _ = run_under_way(
+        tmp_path, action, trouble=None, attacked_while_thinking=True
+    )
+
+    assert environment.command is None
+    assert [item.kind for item in environment.actions] == ["pause"]
+    assert "Zill got into a fight" in (planner.shown[1].planner_feedback or "")
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+def test_a_fight_the_agent_already_knew_about_does_not_stop_it(
+    tmp_path: Path, action: Action
+) -> None:
+    """Otherwise nobody could ever walk away from one."""
+
+    environment, _, message = run_under_way(
+        tmp_path, action, trouble=None, already_fighting=True
+    )
+
+    assert environment.finished.is_set()
+    assert "Zill" not in message
+
+
+@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
+def test_somebody_knocked_out_in_a_known_fight_is_news(
+    tmp_path: Path, action: Action
+) -> None:
+    environment, _, message = run_under_way(
+        tmp_path, action, trouble="knocked out", already_fighting=True
+    )
+
+    assert "Zill lost consciousness" in message
+    assert not environment.finished.is_set()
+
+
+class SquadBetweenOrdersEnvironment(SquadUnderWayEnvironment):
+    """Zill is attacked as the first short order finishes, with nobody watching."""
+
+    def __init__(self, *, clock: PlanningClock, pause_works: bool = True) -> None:
+        super().__init__(clock=clock, trouble=None)
+        self.pause_works = pause_works
+
+    async def dispatch(
+        self,
+        action: Action,
+        *,
+        command: CommandDispatchContext,
+        token: ExecutionToken | None = None,
+    ) -> Transition:
+        if action.kind == "set_speed":
+            self.zill_fighting = True
+        transition = await super().dispatch(action, command=command, token=token)
+        if self.pause_works or action.kind != "pause":
+            return transition
+        self.paused = False
+        return transition.model_copy(update={"observation": self.observation()})
+
+
+class ThinkingPlanner(Planner):
+    """Thinks until `ready`, then answers with a plan the first time only."""
+
+    def __init__(self, *speeds: int) -> None:
+        self.speeds = speeds
+        self.thinking = asyncio.Event()
+        self.ready = asyncio.Event()
+        self.given_up = False
+        self.shown: list[Observation] = []
+
+    async def decide(self, observation: Observation) -> PlannerOutput:
+        self.shown.append(observation)
+        if len(self.shown) > 1:
+            return PlannerDecision(
+                intent="Stop.",
+                rationale="The squad was heard.",
+                action=StopAction(reason="asked again"),
+                confidence=1.0,
+            )
+        self.thinking.set()
+        try:
+            await self.ready.wait()
+        except asyncio.CancelledError:
+            self.given_up = True
+            raise
+        steps = [
+            PlanStep(
+                step_id=f"gear-{speed}",
+                action=SetSpeedAction(speed=speed),
+                preconditions=[fresh()],
+                success_conditions=[],
+                failure_conditions=[],
+                timeout_seconds=20.0,
+                retry_budget=0,
+                idempotency=IdempotencyPolicy.AT_MOST_ONCE,
+                on_success=(
+                    f"gear-{self.speeds[index + 1]}" if index + 1 < len(self.speeds) else None
+                ),
+            )
+            for index, speed in enumerate(self.speeds)
+        ]
+        return PlanEnvelope(
+            schema_version="1.0",
+            plan_id="short-orders",
+            plan_version=1,
+            objective="Give short orders.",
+            control_mode=observation.control_mode,
+            based_on_revision=observation.world_revision,
+            assumptions=[fresh()],
+            steps=steps,
+            entry_step_id=steps[0].step_id,
+            max_actions=len(steps),
+            max_wall_seconds=25.0,
+            max_game_seconds=10.0,
+            risk_budget=RiskBudget(
+                max_pointer_actions=0,
+                max_purchase_actions=0,
+                max_native_assisted_actions=0,
+            ),
+        )
+
+
+def run_between_orders(
+    tmp_path: Path,
+    planner: ThinkingPlanner,
+    *,
+    attacked_while_thinking: bool = False,
+    already_fighting: bool = False,
+    pause_works: bool = True,
+    max_steps: int = 6,
+) -> SquadBetweenOrdersEnvironment:
+    async def scenario() -> SquadBetweenOrdersEnvironment:
+        clock = FakeClock()
+        pump_clock = ManualPumpClock()
+        environment = SquadBetweenOrdersEnvironment(clock=clock, pause_works=pause_works)
+        environment.zill_fighting = already_fighting
+        runtime, logger = runtime_for(
+            tmp_path,
+            environment,
+            planner,
+            clock,
+            observation_pump_enabled=True,
+            observation_clock=pump_clock,
+            concurrent_option_planning_enabled=False,
+            control_mode=ControlMode.NATIVE_ASSISTED,
+            require_paused_between_actions=False,
+        )
+
+        async def let_time_pass(passes: int, run: asyncio.Task[Any]) -> None:
+            for _ in range(passes):
+                pump_clock.advance(0.1)
+                await asyncio.sleep(0)
+                if run.done():
+                    return
+
+        try:
+            run = asyncio.create_task(runtime.run(max_steps=max_steps))
+            await asyncio.wait_for(planner.thinking.wait(), timeout=2.0)
+            await let_time_pass(20, run)
+            if attacked_while_thinking:
+                environment.zill_fighting = True
+                await let_time_pass(40, run)
+            planner.ready.set()
+            await let_time_pass(400, run)
+            await asyncio.wait_for(run, timeout=2.0)
+        finally:
+            logger.close()
+        return environment
+
+    return asyncio.run(scenario())
+
+
+def test_the_clock_stops_before_the_agent_thinks_about_bad_news(tmp_path: Path) -> None:
+    """The snapshot that opened the question already showed the fight.
+
+    Nothing new happened while the agent thought, so only stopping the clock
+    beforehand could have helped: all three were knocked out in those seconds.
+    """
+
+    planner = ThinkingPlanner(2)
+    environment = run_between_orders(tmp_path, planner)
+
+    assert [action.kind for action in environment.actions] == ["set_speed", "pause"]
+    assert len(planner.shown) == 2
+    shown = planner.shown[1]
+    assert shown.telemetry is not None and shown.telemetry.game.paused is True
+    assert "Zill got into a fight" in (shown.planner_feedback or "")
+
+
+def test_a_fight_stops_the_steps_that_were_planned_before_it(tmp_path: Path) -> None:
+    planner = ThinkingPlanner(2, 3)
+    environment = run_between_orders(tmp_path, planner)
+
+    assert [action.kind for action in environment.actions] == ["set_speed", "pause"]
+    shown = planner.shown[1]
+    assert shown.telemetry is not None and shown.telemetry.game.paused is True
+    assert (shown.planner_feedback or "").count("Zill got into a fight") == 1
+    assert "Do not repeat" not in (shown.planner_feedback or "")
+    assert [item.disposition for item in shown.recent_plan_outcomes] == ["handed_back"]
+
+
+def test_a_fight_that_starts_while_the_agent_thinks_makes_it_think_again(
+    tmp_path: Path,
+) -> None:
+    planner = ThinkingPlanner(2)
+    environment = run_between_orders(tmp_path, planner, attacked_while_thinking=True)
+
+    assert planner.given_up
+    # The answer to the old question was never acted on.
+    assert [action.kind for action in environment.actions] == ["pause"]
+    shown = planner.shown[1]
+    assert shown.telemetry is not None and shown.telemetry.game.paused is True
+    assert "Zill got into a fight" in (shown.planner_feedback or "")
+    cancelled = [
+        event["payload"]
+        for event in read_events(tmp_path / "events.jsonl")
+        if event["event_type"] == "strategic_planner_cancelled"
+    ]
+    assert [item["cause"] for item in cancelled] == ["squad_alarm"]
+
+
+def test_the_pause_does_not_cost_the_agent_a_turn(tmp_path: Path) -> None:
+    planner = ThinkingPlanner(2)
+    environment = run_between_orders(tmp_path, planner, max_steps=2)
+
+    assert [action.kind for action in environment.actions] == ["set_speed", "pause"]
+    assert len(planner.shown) == 2, "one of its two turns was still left"
+
+
+def test_a_known_fight_does_not_stop_the_agent_thinking_or_acting(tmp_path: Path) -> None:
+    planner = ThinkingPlanner(2, 3)
+    environment = run_between_orders(tmp_path, planner, already_fighting=True)
+
+    assert not planner.given_up
+    assert [action.kind for action in environment.actions] == ["set_speed", "set_speed"]
+    assert environment.paused is False
+
+
+def test_a_pause_that_does_not_take_still_lets_the_agent_answer(tmp_path: Path) -> None:
+    planner = ThinkingPlanner(2)
+    environment = run_between_orders(tmp_path, planner, pause_works=False)
+
+    assert [action.kind for action in environment.actions].count("pause") == 1
+    assert len(planner.shown) == 2
+    assert "Zill got into a fight" in (planner.shown[1].planner_feedback or "")
 
 
 def test_one_strategic_call_executes_two_guarded_actions_and_replays(

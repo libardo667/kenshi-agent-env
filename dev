@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import signal
@@ -16,22 +17,64 @@ from typing import NoReturn
 REPO_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO_DIR / "src"))
 
-from kenshi_agent.tooling.dev_cli import LIVE_CONFIG, build_parser  # noqa: E402
+from kenshi_agent.tooling.dev_cli import LIVE_CONFIG, RUN_OVERRIDES, build_parser  # noqa: E402
 
-RUNTIME_OVERRIDES = (
-    "KENSHI_AGENT_OPENROUTER_MODEL",
-    "KENSHI_AGENT_REASONING_EFFORT",
-    "KENSHI_AGENT_ADVISOR_MODEL",
-    "KENSHI_AGENT_ADVISOR_REASONING_EFFORT",
-    "KENSHI_AGENT_ADVISOR_CADENCE_STEPS",
-    "WSL_DISTRO_NAME",
-)
+FORWARDED_VARIABLES = (*RUN_OVERRIDES, "WSL_DISTRO_NAME")
 
 
 class _SignalExit(Exception):
     def __init__(self, status: int) -> None:
         self.status = status
         super().__init__(status)
+
+
+class _SignalGate:
+    """Turn SIGTERM and SIGINT into exceptions, but never while one is held.
+
+    A signal that lands between starting a Windows child and remembering it
+    would otherwise unwind past the only code able to stop that child.
+    """
+
+    def __init__(self) -> None:
+        self._held = False
+        self._recovering = False
+        self._pending: int | None = None
+
+    def install(self) -> None:
+        for number in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(number, self._receive)
+
+    def _receive(self, number: int, _frame: object) -> None:
+        if self._recovering and number == signal.SIGTERM:
+            # The run is already over and Kenshi is being paused. That is what
+            # a stop request wants, so let it finish.
+            return
+        if self._held:
+            self._pending = number
+        else:
+            self._raise(number)
+
+    def _raise(self, number: int) -> NoReturn:
+        if number == signal.SIGINT:
+            raise KeyboardInterrupt
+        self.recovering()
+        raise _SignalExit(128 + number)
+
+    def hold(self) -> None:
+        self._held = True
+
+    def release(self) -> None:
+        self._held = False
+        pending, self._pending = self._pending, None
+        if pending is not None:
+            self._raise(pending)
+
+
+    def recovering(self) -> None:
+        self._recovering = True
+
+
+_GATE = _SignalGate()
 
 
 def _fail(message: str, status: int = 1) -> NoReturn:
@@ -144,7 +187,7 @@ def _windows_python() -> Path:
 def _forwarded_environment() -> dict[str, str]:
     environment = os.environ.copy()
     entries = [item for item in environment.get("WSLENV", "").split(":") if item]
-    for name in RUNTIME_OVERRIDES:
+    for name in FORWARDED_VARIABLES:
         if name not in environment:
             continue
         entry = f"{name}/w"
@@ -171,10 +214,6 @@ def _stdio_is_terminal() -> bool:
     return any(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
 
 
-def raise_signal_exit(status: int) -> NoReturn:
-    raise _SignalExit(status)
-
-
 def _run_windows(
     executable: Path,
     argv: list[str],
@@ -182,15 +221,18 @@ def _run_windows(
     environment: dict[str, str],
 ) -> int:
     terminal = _stdio_is_terminal()
-    process = subprocess.Popen(
-        [str(executable), *argv],
-        cwd=REPO_DIR,
-        env=environment,
-        stdin=subprocess.DEVNULL if terminal else None,
-        stdout=subprocess.PIPE if terminal else None,
-        stderr=subprocess.STDOUT if terminal else None,
-    )
+    process: subprocess.Popen[bytes] | None = None
+    _GATE.hold()
     try:
+        process = subprocess.Popen(
+            [str(executable), *argv],
+            cwd=REPO_DIR,
+            env=environment,
+            stdin=subprocess.DEVNULL if terminal else None,
+            stdout=subprocess.PIPE if terminal else None,
+            stderr=subprocess.STDOUT if terminal else None,
+        )
+        _GATE.release()
         if terminal:
             assert isinstance(process.stdout, BufferedReader)
             while chunk := process.stdout.read1(4096):
@@ -198,7 +240,12 @@ def _run_windows(
                 sys.stdout.buffer.flush()
         return process.wait()
     finally:
-        _terminate_transport_process(process)
+        _GATE.hold()
+        try:
+            if process is not None:
+                _terminate_transport_process(process)
+        finally:
+            _GATE.release()
 
 
 def _terminate_transport_process(
@@ -224,6 +271,22 @@ def _terminate_transport_process(
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(raw_argv)
+    if args.command == "remote":
+        from kenshi_agent.tooling.remote import run as run_remote
+
+        return run_remote(args, raw_argv, REPO_DIR)
+    if args.command == "objective":
+        from kenshi_agent.tooling.remote_host import OBJECTIVE_WAIT_SECONDS
+        from kenshi_agent.tooling.remote_host import main as run_here
+
+        request = {
+            "verb": "objective",
+            "repo": str(REPO_DIR),
+            "kenshi_dir": "",
+            "objective": args.objective,
+            "wait": OBJECTIVE_WAIT_SECONDS,
+        }
+        return run_here([json.dumps(request)])
     if args.command == "verify-portable":
         from kenshi_agent.tooling.portable_gate import run_portable_gate
 
@@ -288,8 +351,11 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         status = _run_windows(executable, windows_argv, environment=environment)
+        if status != 0:
+            _GATE.recovering()
     except KeyboardInterrupt:
         status = 130
+        _GATE.recovering()
     except _SignalExit as exc:
         status = exc.status
     if args.command != "run" or status == 0:
@@ -307,10 +373,18 @@ def main(argv: list[str] | None = None) -> int:
         "--config",
         windows_argv[windows_argv.index("--config") + 1],
     ]
-    _run_windows(executable, recovery_argv, environment=environment)
+    try:
+        recovered = _run_windows(executable, recovery_argv, environment=environment)
+    except KeyboardInterrupt:
+        recovered = 130
+    if recovered != 0:
+        print(
+            "Recovery did not finish, for the reason above. Run './dev recover' to try again.",
+            file=sys.stderr,
+        )
     return status
 
 
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, lambda _signum, _frame: raise_signal_exit(143))
+    _GATE.install()
     raise SystemExit(main())

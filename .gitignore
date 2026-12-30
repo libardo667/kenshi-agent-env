@@ -13,6 +13,7 @@ staging/
 runs/*
 !runs/.gitkeep
 .env
+remote.local.toml
 *.user
 *.suo
 *.pdb

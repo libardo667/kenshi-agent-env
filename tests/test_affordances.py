@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import pytest
@@ -20,15 +21,25 @@ from kenshi_agent.affordances import (
 )
 from kenshi_agent.core.affordance import AffordanceLifecycleStatus
 from kenshi_agent.core.observation import Observation
-from kenshi_agent.core.operation import ControlMode, OpenTradeWindowAction
+from kenshi_agent.core.operation import (
+    ControlMode,
+    OpenTradeWindowAction,
+    PerformObjectOrderAction,
+)
 from kenshi_agent.core.telemetry import (
+    AdvertisedTask,
     CharacterState,
     ContextActionKind,
+    DiscoveredObject,
     Disposition,
     GameState,
     KnownMapDestination,
+    MachineInput,
+    MachineProduction,
+    MachineState,
     NearbyEntity,
     NormalizedPointerBounds,
+    PlatoonState,
     ResourceOutputItem,
     TelemetrySnapshot,
     UIState,
@@ -36,6 +47,11 @@ from kenshi_agent.core.telemetry import (
     WorldTarget,
 )
 from kenshi_agent.core.world import WorldStateRevision
+from kenshi_agent.operation_binders import (
+    BoundNamedTarget,
+    bind_perform_object_order,
+    perform_object_order_is_currently_authorable,
+)
 from kenshi_agent.operation_definitions import (
     APPROACH_DIALOGUE_TARGET_DEFINITION,
     OPEN_TRADE_WINDOW_DEFINITION,
@@ -44,7 +60,10 @@ from kenshi_agent.operation_definitions import (
     BoundOperation,
     TerminalOwner,
 )
-from kenshi_agent.planner_context import planner_affordance_digest
+from kenshi_agent.planner_context import (
+    planner_affordance_digest,
+    render_planner_payload,
+)
 
 
 def _bounds(row: int) -> NormalizedPointerBounds:
@@ -64,6 +83,9 @@ def _observation(
     stale: bool = False,
     active_shop_trader_count: int = 0,
     money: int | None = None,
+    platoons: list[PlatoonState] | None = None,
+    platoons_complete: bool = False,
+    active_platoon_id: str | None = None,
 ) -> Observation:
     effective_ui = ui or UIState()
     effective_ui = effective_ui.model_copy(
@@ -99,6 +121,11 @@ def _observation(
             ),
             ui=effective_ui,
             roster=roster or [],
+            platoons=platoons or [],
+            roster_complete=True,
+            selected_character_ids_complete=True,
+            platoons_complete=platoons_complete,
+            active_platoon_id=active_platoon_id,
             primary_character_id=primary_character_id,
             selected_character_ids=selected_character_ids or [],
             nearby_entities=nearby or [],
@@ -110,7 +137,7 @@ def _observation(
     )
 
 
-def test_character_adapter_exposes_one_runtime_chosen_squad_reunion() -> None:
+def test_character_adapter_exposes_every_separated_squad_reunion() -> None:
     bark = CharacterState(
         id="entity-bark",
         name="Bark",
@@ -154,13 +181,21 @@ def test_character_adapter_exposes_one_runtime_chosen_squad_reunion() -> None:
         if offer.operation_kind == "regroup_with_squad_member"
     ]
 
-    assert len(offers) == 1
-    assert offers[0].semantic == "reunite_squad"
-    assert offers[0].target is not None
-    assert offers[0].target.target_id == plant.id
-    assert offers[0].operation_arguments == {
+    assert len(offers) == 2
+    assert {offer.semantic for offer in offers} == {"reunite_squad"}
+    by_target = {
+        offer.target.target_id: offer
+        for offer in offers
+        if offer.target is not None
+    }
+    assert set(by_target) == {plant.id, ruka.id}
+    assert by_target[plant.id].operation_arguments == {
         "actor_id": bark.id,
         "target_id": plant.id,
+    }
+    assert by_target[ruka.id].operation_arguments == {
+        "actor_id": bark.id,
+        "target_id": ruka.id,
     }
 
 
@@ -408,12 +443,10 @@ def test_group_selection_can_issue_broadcast_orders_and_still_narrow() -> None:
     operation_kinds = {offer.operation_kind for offer in offers}
 
     # Narrowing the selection stays available; it is no longer the only thing a
-    # group can do. Productive mining is the sole authored natural-resource
-    # verb: the lower-level indefinite job remains routable but cannot lure the
-    # planner into generic waits. Two are selected, capacity is one, and only
-    # Bark is an accepted operator.
+    # group can do. Both standing background mining (`perform_context_action`)
+    # and single-cycle monitored mining (`produce_resource_output`) are offered.
     assert "select_squad_member_exact" in operation_kinds
-    assert "perform_context_action" not in operation_kinds
+    assert "perform_context_action" in operation_kinds
     assert "produce_resource_output" in operation_kinds
     resource_descriptions = "\n".join(
         offer.description
@@ -469,7 +502,8 @@ def test_resource_offer_descriptions_bound_complete_long_operator_sets() -> None
     ]
 
     assert {offer.operation_kind for offer in resource_offers} == {
-        "produce_resource_output"
+        "perform_context_action",
+        "produce_resource_output",
     }
     assert all(len(offer.description) <= 500 for offer in resource_offers)
     assert all("2/2 operator slots occupied" in offer.description for offer in resource_offers)
@@ -526,8 +560,7 @@ def test_resource_offer_produces_one_more_than_exact_observed_output() -> None:
         "target_id": resource.id,
         "minimum_output_quantity": 2,
     }
-    assert "Travel/path to 'Copper Resource' at 1x" in offers[0].description
-    assert "only after exact operator admission" in offers[0].description
+    assert "Travel/path to 'Copper Resource' and work until" in offers[0].description
     assert "reaches 2, one more than the observed 1" in offers[0].description
     bound = bind_affordance(selection_for(offers[0]), observation)
     assert bound.operation.minimum_output_quantity == 2
@@ -612,6 +645,304 @@ def test_planner_requires_exact_target_only_when_a_semantic_is_ambiguous() -> No
         )
 
 
+def _machine(
+    *,
+    quantity: int,
+    capacity: int | None,
+    full: bool,
+    state: str = "normal",
+    inputs: list[MachineInput] | None = None,
+    power_wanted: float = 0.0,
+) -> MachineState:
+    return MachineState(
+        function="natural_mine",
+        needs_operating=True,
+        needs_work_now=True,
+        operator_capacity=3,
+        current_operators_complete=True,
+        power_wanted=power_wanted,
+        power_on=False,
+        has_power=False,
+        production=MachineProduction(
+            state=state,  # type: ignore[arg-type]
+            output_item="Raw Iron",
+            output_quantity=quantity,
+            output_capacity=capacity,
+            output_full=full,
+            output_empty=quantity == 0,
+            inputs_empty=any(item.amount == 0 for item in inputs or []),
+            inputs=inputs or [],
+        ),
+    )
+
+
+def _iron_deposit_observation(
+    machine: MachineState,
+    name: str = "Iron Resource",
+) -> Observation:
+    actor = CharacterState(id="entity-bark", name="Bark")
+    assert machine.production is not None
+    quantity = machine.production.output_quantity
+    deposit = WorldTarget(
+        id="resource-iron",
+        name=name,
+        kind="natural_resource",
+        position=Vec3(x=10, y=0, z=20),
+        distance=45,
+        context_actions=[ContextActionKind.OPERATE],
+        default_task="operate_machinery",
+        operator_capacity=3,
+        current_operators_complete=True,
+        output_inventory=[
+            ResourceOutputItem(name="Raw Iron", quantity=quantity, item_type=4)
+        ],
+        output_inventory_complete=True,
+        machine=machine,
+    )
+    observation = _observation(
+        capabilities=[
+            "control.perform_context_action",
+            "control.perform_object_order",
+            "control.produce_resource_output",
+            "game.pause",
+            "game.speed",
+            "identity.stable_handles",
+            "world.context_targets",
+            "world.resource_operators",
+        ],
+        roster=[actor],
+        targets=[deposit],
+        primary_character_id=actor.id,
+        selected_character_ids=[actor.id],
+        ui=UIState(active_screen="world", dialogue_open=False, modal_open=False),
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.discovered_objects.append(
+        DiscoveredObject(
+            id=deposit.id,
+            name=deposit.name,
+            category="BUILDING",
+            distance=45,
+            advertised_tasks=[
+                AdvertisedTask(value=1, name="LOOT_TARGET", source="menu")
+            ],
+            machine=machine,
+        )
+    )
+    return observation
+
+
+def _offer_text(observation: Observation, semantic: str) -> str:
+    [offer] = [
+        offer
+        for offer in offered_affordances(observation)
+        if offer.semantic == semantic
+    ]
+    return offer.description
+
+
+def test_a_full_deposit_says_so_and_how_to_empty_it() -> None:
+    # The live failure of 2026-12-29: five raw iron already in the deposit, and
+    # the agent sent people to work it three times without being told.
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+
+    operate = _offer_text(observation, "operate")
+    assert "FULL (5/5 Raw Iron)" in operate
+    assert "loot_target" in operate and "transfer_item" in operate
+    collect = _offer_text(observation, "loot_target")
+    assert "how a machine's output is collected" in collect
+    assert "FULL (5/5 Raw Iron)" in collect
+
+
+def test_a_deposit_with_room_does_not_claim_to_be_full() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=2, capacity=5, full=False)
+    )
+
+    operate = _offer_text(observation, "operate")
+    assert "FULL" not in operate
+    assert "Output holds 2/5 Raw Iron" in operate
+
+
+def test_production_continues_past_five_when_kenshi_allows_more() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=7, capacity=20, full=False)
+    )
+
+    [offer] = [
+        offer
+        for offer in offered_affordances(observation)
+        if offer.operation_kind == "produce_resource_output"
+    ]
+    assert offer.operation_arguments["minimum_output_quantity"] == 8
+
+
+def test_machine_wording_fits_an_offer_whatever_kenshi_reports() -> None:
+    inputs = [
+        MachineInput(item=f"{index} " + "x" * 190, amount=123.456, capacity=9999)
+        for index in range(63)
+    ]
+    # The empty input is what has stopped it, so it must survive the shortening.
+    inputs.append(MachineInput(item="Water", amount=0, capacity=4))
+    machine = _machine(
+        quantity=99999,
+        capacity=99999,
+        full=True,
+        state="impossible",
+        inputs=inputs,
+        power_wanted=5.0,
+    )
+    observation = _iron_deposit_observation(machine, name="N" * 200)
+
+    for semantic in ("operate", "loot_target"):
+        text = _offer_text(observation, semantic)
+        assert "Water 0/4" in text and "61 more" in text
+        assert "no power" in text
+
+
+def test_a_machine_without_inputs_is_never_called_short_of_them() -> None:
+    # `starved` is the first value of Kenshi's enumeration, so an untouched
+    # deposit may report it.
+    empty = _machine(quantity=0, capacity=5, full=False, state="starved")
+    assert "lack of inputs" not in empty.summary()
+
+    hungry = _machine(
+        quantity=0,
+        capacity=5,
+        full=False,
+        state="starved",
+        inputs=[MachineInput(item="Raw Iron", amount=0, capacity=10)],
+    )
+    assert "lack of inputs" in hungry.summary()
+
+
+def test_a_furnace_just_supplied_is_not_called_short_of_inputs() -> None:
+    # Kenshi keeps its recorded `starved` until the machine next updates, which
+    # never happens in a paused game.
+    supplied = _machine(
+        quantity=0,
+        capacity=5,
+        full=False,
+        state="starved",
+        inputs=[MachineInput(item="Raw Iron", amount=10, capacity=10)],
+    )
+    assert "lack" not in supplied.summary()
+    run_dry = _machine(
+        quantity=0,
+        capacity=5,
+        full=False,
+        state="normal",
+        inputs=[MachineInput(item="Raw Iron", amount=0, capacity=10)],
+    )
+    assert "lack of inputs" in run_dry.summary()
+
+
+def _far_deposit_observation(machine: MachineState) -> Observation:
+    """A deposit beyond the object scan, which only `world_targets` lists."""
+
+    observation = _iron_deposit_observation(machine)
+    assert observation.telemetry is not None
+    [listed] = observation.telemetry.discovered_objects
+    observation.telemetry.discovered_objects.clear()
+    [deposit] = observation.telemetry.world_targets
+    deposit.distance = 1822
+    deposit.advertised_tasks = [
+        *listed.advertised_tasks,
+        AdvertisedTask(value=2, name="OPERATE_MACHINERY", source="menu"),
+    ]
+    deposit.advertised_tasks_probed = True
+    return observation
+
+
+def test_a_far_full_deposit_can_be_emptied_not_only_worked() -> None:
+    observation = _far_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+
+    collect = _offer_text(observation, "loot_target")
+    assert "FULL (5/5 Raw Iron)" in collect
+    assert "1822 away" in collect
+    # Working it is offered once, not again under Kenshi's own name for it.
+    orders = [
+        offer.semantic
+        for offer in offered_affordances(observation)
+        if offer.target is not None and offer.target.target_id == "resource-iron"
+    ]
+    assert sorted(orders) == ["loot_target", "operate"]
+
+
+def test_an_order_offered_on_a_far_deposit_can_be_issued() -> None:
+    observation = _far_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert perform_object_order_is_currently_authorable(observation)
+    order = PerformObjectOrderAction(target_id="resource-iron", order="loot_target")
+    bound = bind_perform_object_order(order, observation)
+    assert isinstance(bound, BoundNamedTarget)
+    assert bound.target_id == "resource-iron"
+
+    assert observation.telemetry is not None
+    observation.telemetry.world_targets[0].advertised_tasks_probed = False
+    refused = bind_perform_object_order(order, observation)
+    assert isinstance(refused, BindingFailure)
+    assert "not probed" in refused.reason
+
+
+def test_a_full_deposit_is_not_told_about_an_order_it_withholds() -> None:
+    full = _iron_deposit_observation(_machine(quantity=5, capacity=5, full=True))
+    assert "produce_resource_output" not in _offer_text(full, "operate")
+    room = _iron_deposit_observation(_machine(quantity=2, capacity=5, full=False))
+    assert "produce_resource_output" in _offer_text(room, "operate")
+
+
+def test_looting_a_chest_is_not_called_collecting_a_machines_output() -> None:
+    chest = _machine(quantity=0, capacity=None, full=False).model_copy(
+        update={"function": "general_storage", "production": None}
+    )
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.discovered_objects[-1].machine = chest
+
+    assert "output" not in _offer_text(observation, "loot_target")
+
+
+def test_the_planner_reads_each_machine_once() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.discovered_objects.append(
+        DiscoveredObject(id="sword", name="Sword", category="ITEM", distance=3)
+    )
+
+    telemetry = json.loads(render_planner_payload(observation))["telemetry"]
+
+    [deposit] = telemetry["world_targets"]
+    assert deposit["machine"]["production"]["output_full"] is True
+    assert [found["id"] for found in telemetry["discovered_objects"]] == [
+        "resource-iron",
+        "sword",
+    ]
+    assert all("machine" not in found for found in telemetry["discovered_objects"])
+
+
+def test_a_machine_nobody_lists_elsewhere_keeps_its_reading() -> None:
+    observation = _iron_deposit_observation(
+        _machine(quantity=5, capacity=5, full=True)
+    )
+    assert observation.telemetry is not None
+    observation.telemetry.world_targets.clear()
+
+    telemetry = json.loads(render_planner_payload(observation))["telemetry"]
+
+    [deposit] = telemetry["discovered_objects"]
+    assert deposit["machine"]["production"]["output_full"] is True
+
+
 def test_resource_production_is_withheld_while_exact_output_is_full() -> None:
     actor = CharacterState(id="entity-bark", name="Bark")
     full_resource = WorldTarget(
@@ -629,6 +960,7 @@ def test_resource_production_is_withheld_while_exact_output_is_full() -> None:
             ResourceOutputItem(name="Copper", quantity=5, item_type=4)
         ],
         output_inventory_complete=True,
+        machine=_machine(quantity=5, capacity=5, full=True),
     )
     observation = _observation(
         capabilities=[
@@ -896,14 +1228,14 @@ def test_runtime_wait_offer_exposes_live_safe_bounds() -> None:
     assert len(waits) == 1
     assert len(waits[0].parameters) == 1
     assert waits[0].parameters[0].minimum == 0
-    assert waits[0].parameters[0].maximum == 8
+    assert waits[0].parameters[0].maximum == 60
     assert len(speeds) == 1
-    assert speeds[0].semantic == "restore_normal_speed"
+    assert speeds[0].semantic == "set_playback_speed"
     assert len(speeds[0].parameters) == 1
     assert speeds[0].parameters[0].minimum == 1
-    assert speeds[0].parameters[0].maximum == 1
-    assert "operation" in speeds[0].description
-    assert "stationary/local gate" in speeds[0].description
+    assert speeds[0].parameters[0].maximum == 3
+    assert "3x" in speeds[0].description
+    assert "5x" in speeds[0].description
 
 
 def test_reviewed_first_aid_context_order_uses_the_generic_native_route() -> None:
@@ -1363,3 +1695,150 @@ def test_open_window_ui_controls_are_projected_and_authorable_when_enabled() -> 
     assert bound_checkbox.operation.widget_name == "0,000,000,0D5,3E1,230_CheckBox"
     assert bound_checkbox.operation.window_name == "Pay Bounty"
 
+
+
+def test_squad_platoon_and_multiselection_affordances_cover_reunion_and_multi_squad_cases() -> None:
+    caps = [
+        "control.select_squad_member",
+        "control.add_squad_member_to_selection",
+        "control.remove_squad_member_from_selection",
+        "control.select_platoon",
+        "control.assign_character_to_platoon",
+        "control.split_character_to_new_platoon",
+        "identity.stable_handles",
+        "roster.basic",
+        "selection.complete",
+        "platoons.membership",
+        "platoons.active",
+    ]
+    zill = CharacterState(id="char-zill", name="Zill", platoon_id="platoon-0", alive=True)
+    slowline = CharacterState(
+        id="char-slowline", name="Slowline", platoon_id="platoon-0", alive=True
+    )
+    ruka = CharacterState(id="char-ruka", name="Ruka", platoon_id="platoon-1", alive=True)
+    platoons_two = [
+        PlatoonState(id="platoon-0", name="Nameless_0", member_ids=["char-zill", "char-slowline"]),
+        PlatoonState(id="platoon-1", name="Nameless_1", member_ids=["char-ruka"]),
+    ]
+
+    obs = _observation(
+        capabilities=caps,
+        roster=[zill, slowline, ruka],
+        platoons=platoons_two,
+        platoons_complete=True,
+        active_platoon_id="platoon-0",
+        primary_character_id="char-zill",
+        selected_character_ids=["char-zill"],
+    )
+    offers = offered_affordances(obs)
+    by_sem_target = {
+        (offer.semantic, offer.target.target_id if offer.target else None): offer
+        for offer in offers
+    }
+
+    assert ("add_to_selection", "char-slowline") in by_sem_target
+    assert ("add_to_selection", "char-ruka") in by_sem_target
+    assert ("add_to_selection", "char-zill") not in by_sem_target
+    assert not [offer for offer in offers if offer.semantic == "remove_from_selection"]
+
+    # Active platoon-0 only has Zill selected (Slowline unselected), so both platoons offer select.
+    assert ("select_platoon", "platoon-0") in by_sem_target
+    assert ("select_platoon", "platoon-1") in by_sem_target
+
+    # Two platoons -> zero-parameter direct reassignment for all three living members.
+    ruka_assign = by_sem_target[("assign_to_platoon", "char-ruka")]
+    assert ruka_assign.parameters == ()
+    bound_assign = bind_affordance(selection_for(ruka_assign), obs)
+    assert bound_assign.operation.kind == "assign_character_to_platoon"
+    assert bound_assign.operation.target_id == "char-ruka"
+    assert bound_assign.operation.destination_platoon_id == "platoon-0"
+
+    # Split is offered for multi-member platoon-0, withheld for solo Ruka in platoon-1.
+    assert ("split_to_new_platoon", "char-zill") in by_sem_target
+    assert ("split_to_new_platoon", "char-slowline") in by_sem_target
+    assert ("split_to_new_platoon", "char-ruka") not in by_sem_target
+    bound_split = bind_affordance(
+        selection_for(by_sem_target[("split_to_new_platoon", "char-slowline")]),
+        obs,
+    )
+    assert bound_split.operation.kind == "split_character_to_new_platoon"
+    assert bound_split.operation.target_id == "char-slowline"
+
+    bound_add = bind_affordance(
+        selection_for(by_sem_target[("add_to_selection", "char-ruka")]),
+        obs,
+    )
+    assert bound_add.operation.kind == "add_squad_member_to_selection"
+    assert bound_add.operation.target_id == "char-ruka"
+
+    bound_platoon = bind_affordance(
+        selection_for(by_sem_target[("select_platoon", "platoon-0")]),
+        obs,
+    )
+    assert bound_platoon.operation.kind == "select_platoon"
+    assert bound_platoon.operation.target_id == "platoon-0"
+
+    # Once all living members of active platoon-0 are selected, select_platoon is withheld for it
+    # and remove_from_selection becomes available for both selected members.
+    multi_obs = _observation(
+        capabilities=caps,
+        roster=[zill, slowline, ruka],
+        platoons=platoons_two,
+        platoons_complete=True,
+        active_platoon_id="platoon-0",
+        primary_character_id="char-zill",
+        selected_character_ids=["char-zill", "char-slowline"],
+    )
+    multi_offers = {
+        (offer.semantic, offer.target.target_id if offer.target else None): offer
+        for offer in offered_affordances(multi_obs)
+    }
+    assert ("select_platoon", "platoon-0") not in multi_offers
+    assert ("select_platoon", "platoon-1") in multi_offers
+    assert ("remove_from_selection", "char-zill") in multi_offers
+    assert ("remove_from_selection", "char-slowline") in multi_offers
+    bound_remove = bind_affordance(
+        selection_for(multi_offers[("remove_from_selection", "char-zill")]),
+        multi_obs,
+    )
+    assert bound_remove.operation.kind == "remove_squad_member_from_selection"
+    assert bound_remove.operation.target_id == "char-zill"
+
+    # Three platoons -> ENUM parameter destination_platoon_id without (semantic, target_id) clashes.
+    kang = CharacterState(id="char-kang", name="Kang", platoon_id="platoon-2", alive=True)
+    three_obs = _observation(
+        capabilities=caps,
+        roster=[zill, slowline, ruka, kang],
+        platoons=[
+            *platoons_two,
+            PlatoonState(id="platoon-2", name="Nameless_2", member_ids=["char-kang"]),
+        ],
+        platoons_complete=True,
+        active_platoon_id="platoon-0",
+        primary_character_id="char-zill",
+        selected_character_ids=["char-zill"],
+    )
+    three_offers = offered_affordances(three_obs)
+    zill_assign_offers = [
+        offer
+        for offer in three_offers
+        if offer.semantic == "assign_to_platoon"
+        and offer.target is not None
+        and offer.target.target_id == "char-zill"
+    ]
+    assert len(zill_assign_offers) == 1
+    assert len(zill_assign_offers[0].parameters) == 1
+    param = zill_assign_offers[0].parameters[0]
+    assert param.name == "destination_platoon_id"
+    assert param.choices == ("platoon-1", "platoon-2")
+    bound_three = bind_affordance(
+        selection_for(zill_assign_offers[0], destination_platoon_id="platoon-2"),
+        three_obs,
+    )
+    assert bound_three.operation.kind == "assign_character_to_platoon"
+    assert bound_three.operation.destination_platoon_id == "platoon-2"
+    with pytest.raises(ValueError, match="must be one of"):
+        bind_affordance(
+            selection_for(zill_assign_offers[0], destination_platoon_id="platoon-0"),
+            three_obs,
+        )

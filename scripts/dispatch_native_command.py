@@ -53,6 +53,8 @@ def main() -> int:
     parser.add_argument("--distance-units", type=float, default=0.0)
     parser.add_argument("--minimum-output-quantity", type=int, default=1)
     parser.add_argument("--quantity", type=int, default=0)
+    parser.add_argument("--item-name", default="")
+    parser.add_argument("--unit-price", type=int, default=0)
     parser.add_argument(
         "--paused",
         action=argparse.BooleanOptionalAction,
@@ -107,6 +109,8 @@ def main() -> int:
         paused=args.paused,
         speed_multiplier=args.speed_multiplier,
         quantity=args.quantity,
+        item_name=args.item_name,
+        unit_price=args.unit_price,
     )
     write_native_command_request_atomic(
         config.telemetry.file.parent / "native_command.request.json",

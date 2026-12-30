@@ -100,11 +100,11 @@
       ],
       "project_call_sites": [
         {
-          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
-          "line": 5377,
+          "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
+          "line": 91,
           "contains": "removeItemDontDestroy_returnsItem",
-          "source_sha256": "bd84f4d18c8cdd31b0899235a0eab3209011957a03b3a45192c4be440828362f",
-          "enclosing_function": "void ProcessNativeCommandRequest"
+          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
+          "enclosing_function": "ItemMove MoveItems("
         }
       ]
     },
@@ -123,33 +123,34 @@
       ],
       "project_call_sites": [
         {
-          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
-          "line": 5388,
+          "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
+          "line": 101,
           "contains": "tryAddItem",
-          "source_sha256": "bd84f4d18c8cdd31b0899235a0eab3209011957a03b3a45192c4be440828362f",
-          "enclosing_function": "void ProcessNativeCommandRequest"
+          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
+          "enclosing_function": "ItemMove MoveItems("
         }
       ]
     },
     {
       "id": "detect_shop_trade",
       "component": "ForgottenGUI",
-      "symbol": "InventoryGUI::getNPCTrader",
-      "rva": "0x70D060",
-      "declared_signature": "static Character* InventoryGUI::getNPCTrader()",
-      "inferred_signature_confidence": "medium",
-      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/gui/InventoryGUI.h:157",
+      "symbol": "InventoryGUI::isTradingForMoney",
+      "rva": "0x70ECA0",
+      "declared_signature": "bool InventoryGUI::isTradingForMoney(InventoryGUI* cameFrom)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/gui/InventoryGUI.h",
       "evidence": [
         "KenshiLib declaration and RVA",
-        "current shop classification call"
+        "disassembly of the installed Steam build, 2026-12-29",
+        "payment rule shared by transfers and telemetry"
       ],
       "project_call_sites": [
         {
-          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
-          "line": 5332,
-          "contains": "getNPCTrader",
-          "source_sha256": "bd84f4d18c8cdd31b0899235a0eab3209011957a03b3a45192c4be440828362f",
-          "enclosing_function": "void ProcessNativeCommandRequest"
+          "path": "native/KenshiAgentTelemetry/NativeUiTelemetry.inl",
+          "line": 670,
+          "contains": "isTradingForMoney",
+          "source_sha256": "afb0b377e06004d10b814217bad06adee073b1bbaac5018b394d255618695722",
+          "enclosing_function": "struct InventoryMoneyTradeReach"
         }
       ]
     },
@@ -167,11 +168,11 @@
       ],
       "project_call_sites": [
         {
-          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
-          "line": 5357,
+          "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
+          "line": 166,
           "contains": "getValueSingle",
-          "source_sha256": "bd84f4d18c8cdd31b0899235a0eab3209011957a03b3a45192c4be440828362f",
-          "enclosing_function": "void ProcessNativeCommandRequest"
+          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
+          "enclosing_function": "explicit Goods("
         }
       ]
     },
@@ -189,11 +190,11 @@
       ],
       "project_call_sites": [
         {
-          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
-          "line": 5470,
+          "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
+          "line": 304,
           "contains": "takeMoney",
-          "source_sha256": "bd84f4d18c8cdd31b0899235a0eab3209011957a03b3a45192c4be440828362f",
-          "enclosing_function": "void ProcessNativeCommandRequest"
+          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
+          "enclosing_function": "ItemMove MoveAsShown("
         }
       ]
     }

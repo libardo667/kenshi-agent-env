@@ -1,11 +1,15 @@
+import asyncio
 import inspect
 import json
 import os
-from contextlib import asynccontextmanager
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from unreadable_snapshot_mod import UnreadableSnapshotMod
 
 from kenshi_agent.config import ControlsConfig, load_config
 from kenshi_agent.control.base import InputController, PrimitiveInputAction, WindowRect
@@ -28,18 +32,19 @@ from kenshi_agent.core.telemetry import (
     WorldTarget,
 )
 from kenshi_agent.core.transport import ActionReceipt, NativeCommandRequest
-from kenshi_agent.telemetry import TelemetryRead
-from kenshi_agent.tooling import live_dev
+from kenshi_agent.telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
+from kenshi_agent.tooling import live_dev, overlay
 from kenshi_agent.tooling.dev_cli import parse_args, render_reference
+from kenshi_agent.tooling.gpu_events import GpuTdrDetected
 from kenshi_agent.tooling.live_dev import (
     LaunchFailed,
     LaunchInterrupted,
     _agent_argv,
+    _confirm_ready_to_play,
     _disable_re_kenshi_startup_panel,
     _dispatch_native_startup_command,
     _ensure_native_launch_pause,
     _game_executable,
-    _observe_loaded_paused_health,
     _plugin_ready,
     _steam_connection_state,
     _telemetry_payload,
@@ -148,6 +153,8 @@ def test_live_dev_exposes_only_the_approved_top_level_commands() -> None:
         "generation-manifest",
         "capability-manifest",
         "trajectory-export",
+        "objective",
+        "remote",
     }
 
 
@@ -518,8 +525,6 @@ def test_supported_close_pauses_natively_before_requesting_wm_close(
         assert controller.lease_entries == 0
         assert controller.close_requested is True
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -602,9 +607,281 @@ def test_interrupted_recovery_pauses_and_closes_interface_natively(
         assert controller.lease_entries == 0
         assert controller.close_requested is False
 
-    import asyncio
+    asyncio.run(scenario())
+
+
+def test_interrupted_recovery_pauses_even_when_the_snapshot_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        config = _native_launch_config(tmp_path)
+        mod = UnreadableSnapshotMod(tmp_path)
+        answering = asyncio.create_task(mod.answer())
+        with pytest.raises(live_dev.LaunchFailed, match="Kenshi is paused, but"):
+            await live_dev._recover_kenshi_safe_state(
+                config,
+                LaunchController(),
+                TelemetryReader(mod.telemetry_path, retries=1),
+                timeout_seconds=2.0,
+                process_names=lambda: {"kenshi_x64.exe"},
+            )
+        answering.cancel()
+
+        assert mod.paused is True
 
     asyncio.run(scenario())
+
+
+_KENSHI_RUNS = {"kenshi_x64.exe"}
+
+
+async def _launch_that_ends_early(
+    mod: UnreadableSnapshotMod,
+    reader: TelemetryReader,
+    *,
+    timeout: float = 1.0,
+    health_check: Callable[[], None] | None = None,
+    stop_when: Callable[[], bool] | None = None,
+    process_names: Callable[[], set[str]] = lambda: _KENSHI_RUNS,
+) -> BaseException:
+    answering = asyncio.create_task(mod.answer())
+    launching = asyncio.create_task(
+        live_dev._load_world_paused(
+            _native_launch_config(mod.telemetry_path.parent),
+            reader,
+            LaunchController(),
+            command="continue_game",
+            timeout=timeout,
+            health_check=health_check,
+            process_names=process_names,
+        )
+    )
+    if stop_when is not None:
+        while not stop_when():
+            await asyncio.sleep(0.01)
+        # What asyncio does with the first Ctrl+C.
+        launching.cancel()
+    try:
+        await launching
+    except (Exception, asyncio.CancelledError) as exc:
+        return exc
+    finally:
+        answering.cancel()
+    raise AssertionError("the launch was meant to end early")
+
+
+@pytest.mark.parametrize("loading_seconds", [0.0, 0.6])
+@pytest.mark.parametrize(
+    "ending", ["unreadable", "graphics reset", "out of time", "stopped", "all at once"]
+)
+@pytest.mark.parametrize("trouble", [None, "half a file", "file in use"])
+def test_a_launch_that_ends_early_leaves_no_world_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    loading_seconds: float,
+    ending: str,
+    trouble: str | None,
+) -> None:
+    monkeypatch.setattr(live_dev, "_UNREADABLE_WORLD_SECONDS", 0.2)
+    mod = UnreadableSnapshotMod(
+        tmp_path,
+        at_title=True,
+        loading_seconds=loading_seconds,
+        readable=ending != "unreadable",
+    )
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+    under_way = (
+        (lambda: mod.loading) if loading_seconds else (lambda: not mod.at_title)
+    )
+
+    def reset() -> None:
+        if ending in ("graphics reset", "all at once") and under_way():
+            raise GpuTdrDetected("the graphics driver was reset")
+
+    # Whatever goes wrong first while cleaning up is not the end of it.
+    failures = iter([True])
+    if trouble == "half a file":
+        read_clock = reader.read_clock
+
+        def read() -> object:
+            if not mod.at_title and next(failures, False):
+                raise TelemetryReadError("half a file")
+            return read_clock()
+
+        monkeypatch.setattr(reader, "read_clock", read)
+    elif trouble == "file in use":
+        write = live_dev.write_native_command_request_atomic
+
+        def write_unless_in_use(path: Path, request: NativeCommandRequest) -> None:
+            if request.command == "pause" and next(failures, False):
+                raise PermissionError(13, "Access is denied")
+            write(path, request)
+
+        monkeypatch.setattr(
+            live_dev, "write_native_command_request_atomic", write_unless_in_use
+        )
+
+    failure = asyncio.run(
+        _launch_that_ends_early(
+            mod,
+            reader,
+            # Runs out while Kenshi is loading, or never.
+            timeout=0.1 if ending == "out of time" and loading_seconds else 2.0,
+            health_check=reset,
+            stop_when=under_way if ending in ("stopped", "all at once") else None,
+        )
+    )
+
+    if ending == "out of time" and not loading_seconds:
+        # Nobody in the loaded world: the squad never appears.
+        assert isinstance(failure, TimeoutError)
+    assert not mod.at_title
+    assert mod.paused is True
+    assert "The loaded world is paused." in capsys.readouterr().err
+    expected = {"graphics reset": GpuTdrDetected, "stopped": asyncio.CancelledError}
+    if ending in expected and trouble != "file in use":
+        assert isinstance(failure, expected[ending])
+
+
+def test_a_launch_that_loads_nothing_says_so_without_waiting_for_a_world(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class DeafMod(UnreadableSnapshotMod):
+        async def answer(self) -> None:
+            while True:
+                self.publish()
+                await asyncio.sleep(0.01)
+
+    mod = DeafMod(tmp_path, at_title=True)
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+    started = time.monotonic()
+
+    failure = asyncio.run(_launch_that_ends_early(mod, reader, timeout=30.0))
+
+    assert "the mod never answered" in str(failure)
+    assert "This launch loaded no world." in capsys.readouterr().err
+    assert time.monotonic() - started < 10.0
+
+
+@pytest.mark.parametrize("loading_seconds", [0.0, 0.6])
+def test_a_world_somebody_loaded_by_hand_is_paused_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], loading_seconds: float
+) -> None:
+    class ClickedMod(UnreadableSnapshotMod):
+        """Not ready for the launcher when somebody clicks Continue."""
+
+        async def answer(self) -> None:
+            # Clicked well before the launch gives up, even on a busy machine:
+            # a launch that ends first is right to say it loaded no world.
+            for _ in range(3):
+                self.publish()
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(loading_seconds)
+            self.at_title = False
+            self.publish()
+            await super().answer()
+
+        def publish(self) -> None:
+            super().publish()
+            if self.at_title:
+                payload = json.loads(self.telemetry_path.read_text(encoding="utf-8"))
+                payload["capabilities"] = []
+                self.telemetry_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    mod = ClickedMod(tmp_path, at_title=True, readable=True)
+    reader = TelemetryReader(mod.telemetry_path, retries=1, max_age_seconds=0.2)
+
+    failure = asyncio.run(_launch_that_ends_early(mod, reader, timeout=0.5))
+
+    assert "no startup request was written" in str(failure)
+    assert mod.paused is True
+    assert "The loaded world is paused." in capsys.readouterr().err
+
+
+def test_a_launch_that_never_saw_kenshi_does_not_wait_for_a_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(live_dev, "_UNSTARTED_GAME_SECONDS", 0.2)
+    mod = UnreadableSnapshotMod(tmp_path, at_title=True)
+    mod.telemetry_path.unlink()
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+
+    async def silent() -> None:
+        await asyncio.sleep(60)
+
+    mod.answer = silent  # type: ignore[method-assign]
+    started = time.monotonic()
+    asyncio.run(_launch_that_ends_early(mod, reader, timeout=0.2))
+
+    assert "loaded no world" in capsys.readouterr().err
+    assert time.monotonic() - started < 10.0
+
+
+def test_a_launch_kenshi_accepted_but_never_began_is_not_called_loading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(live_dev, "_ABANDONED_LOAD_SECONDS", 0.5)
+
+    class IdleMod(UnreadableSnapshotMod):
+        async def answer(self) -> None:
+            while True:
+                if self.request_path.exists():
+                    request = json.loads(self.request_path.read_text(encoding="utf-8"))
+                    self.request_path.unlink()
+                    now = self.sequence + 1
+                    self._answered = [
+                        NativeCommandAcknowledgement(
+                            command_id=request["command_id"],
+                            command="continue_game",
+                            status=NativeCommandStatus.ACCEPTED,
+                            reason="title_screen_action_issued",
+                            target_id="",
+                            selected_character_ids=[],
+                            based_on_telemetry_sequence=request["based_on_revision"][
+                                "telemetry_sequence"
+                            ],
+                            acknowledged_at_telemetry_sequence=now,
+                            accepted_at_telemetry_sequence=now,
+                        )
+                    ]
+                self.publish()
+                await asyncio.sleep(0.01)
+
+    mod = IdleMod(tmp_path, at_title=True)
+    reader = TelemetryReader(mod.telemetry_path, retries=1)
+
+    failure = asyncio.run(_launch_that_ends_early(mod, reader, timeout=0.5))
+
+    assert "after native acceptance" in str(failure)
+    said = capsys.readouterr().err
+    assert "still at its title screen" in said
+    assert "still loading" not in said
+
+
+@pytest.mark.parametrize("still_running", [False, True])
+def test_a_launch_stops_waiting_for_a_world_when_kenshi_is_gone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    still_running: bool,
+) -> None:
+    monkeypatch.setattr(live_dev, "_ABANDONED_LOAD_SECONDS", 1.0)
+    mod = UnreadableSnapshotMod(tmp_path, at_title=True, loading_seconds=60.0)
+    reader = TelemetryReader(mod.telemetry_path, retries=1, max_age_seconds=0.1)
+
+    asyncio.run(
+        _launch_that_ends_early(
+            mod,
+            reader,
+            stop_when=lambda: mod.loading,
+            process_names=lambda: _KENSHI_RUNS if still_running else set(),
+        )
+    )
+
+    said = capsys.readouterr().err
+    assert ("Kenshi has closed" in said) is not still_running
+    assert ("will be running when it appears" in said) is still_running
 
 
 def test_interrupted_recovery_refuses_pause_without_native_identity() -> None:
@@ -668,8 +945,6 @@ def test_interrupted_recovery_refuses_pause_without_native_identity() -> None:
         assert controller.actions == []
         assert controller.close_requested is False
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -699,8 +974,6 @@ def test_supported_close_never_closes_modal_without_native_cleanup_authority() -
 
         assert controller.safety_actions == []
         assert controller.close_requested is False
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -765,8 +1038,6 @@ def test_supported_close_closes_resource_inventory_natively_before_wm_close(
         assert controller.lease_entries == 0
         assert controller.close_requested is True
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -795,8 +1066,6 @@ def test_supported_close_never_uses_layout_as_cleanup_authority() -> None:
 
         assert controller.actions == []
         assert controller.close_requested is False
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -855,8 +1124,6 @@ def test_supported_close_closes_both_inventories_with_one_native_command(
         assert controller.safety_actions == []
         assert controller.close_requested is True
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -865,6 +1132,9 @@ class LaunchTelemetry:
         self.snapshots = list(snapshots)
         self.index = 0
         self.stale_reads = 0
+
+    def read_clock(self) -> TelemetryRead:
+        return self.read()
 
     def read(self) -> TelemetryRead:
         read_index = self.index
@@ -1044,8 +1314,6 @@ def test_launcher_wait_fails_immediately_on_crash_reporter() -> None:
                 controller=controller,
             )
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -1060,8 +1328,6 @@ def test_launcher_wait_fails_immediately_on_kenshi_has_crashed_window() -> None:
                 "anything",
                 controller=controller,
             )
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -1083,8 +1349,6 @@ def test_launcher_wait_detects_unfiltered_terminal_dialog(
                 "anything",
                 controller=controller,
             )
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -1448,8 +1712,6 @@ def test_crash_reporter_dismissal_is_exact_bounded_and_human_preemptible() -> No
             )
         assert interrupted.actions == []
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -1504,8 +1766,6 @@ def test_crash_session_dismisses_each_exact_terminal_layer_before_exit() -> None
             ),
         ]
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -1520,8 +1780,6 @@ def test_crash_session_never_force_terminates_a_lingering_process() -> None:
                 ),
                 process_names=lambda: {"kenshi_x64.exe"},
             )
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -1564,8 +1822,6 @@ def test_doctor_archives_a_terminal_crash_without_dismissing_it(
     )
     args = live_dev.build_parser().parse_args(["doctor"])
 
-    import asyncio
-
     assert asyncio.run(live_dev._doctor(args)) == 4
     assert calls == [False]
     assert "archived" in capsys.readouterr().err
@@ -1598,8 +1854,6 @@ def test_recover_archives_a_crash_and_requires_explicit_dismissal(
         ),
     )
     args = live_dev.build_parser().parse_args(["recover"])
-
-    import asyncio
 
     assert asyncio.run(live_dev._recover(args)) == 3
     assert calls == [False]
@@ -1886,39 +2140,51 @@ def test_run_parser_has_no_silent_live_run_mode() -> None:
         )
 
 
+def use_launch_config(
+    monkeypatch: pytest.MonkeyPatch,
+    runs_dir: Path,
+    *,
+    dual_display: bool,
+) -> None:
+    """The shipped config, writing to a scratch folder, with no agent window."""
+
+    config = load_config(Path("config/live.yaml"))
+    config = config.model_copy(
+        update={
+            "paths": config.paths.model_copy(update={"runs_dir": runs_dir}),
+            "launch": config.launch.model_copy(
+                update={"require_dual_display_topology": dual_display}
+            ),
+        }
+    )
+    monkeypatch.setattr(live_dev, "load_config", lambda _: config)
+    monkeypatch.setattr(live_dev, "_agent_window", lambda *_, **__: nullcontext())
+
+
 def test_launch_and_run_starts_agent_only_after_launch_succeeds(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     calls: list[str] = []
 
-    async def launch(_: object, *, manage_display_lease: bool = True) -> int:
+    async def launch(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         assert manage_display_lease is False
         calls.append("launch")
         return 0
 
-    def run_agent(_: object, *, manage_display_lease: bool = True) -> int:
+    def run_agent(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         assert manage_display_lease is False
         calls.append("agent")
         return 7
 
     monkeypatch.setattr(live_dev, "_launch", launch)
     monkeypatch.setattr(live_dev, "_run_agent", run_agent)
-    monkeypatch.setattr(
-        live_dev,
-        "load_config",
-        lambda _: type(
-            "Config",
-            (),
-            {
-                "launch": type(
-                    "Launch",
-                    (),
-                    {"require_dual_display_topology": False},
-                )()
-            },
-        )(),
-    )
-    args = type("Args", (), {"config": "config/live.yaml"})()
+    use_launch_config(monkeypatch, tmp_path, dual_display=False)
+    args = _run_args()
 
     assert live_dev._launch_and_run(args) == 7
     assert calls == ["launch", "agent"]
@@ -1929,6 +2195,7 @@ def test_launch_and_run_starts_agent_only_after_launch_succeeds(
         _: object,
         *,
         manage_display_lease: bool = True,
+        session: object = None,
     ) -> int:
         assert manage_display_lease is False
         calls.append("launch")
@@ -1941,6 +2208,7 @@ def test_launch_and_run_starts_agent_only_after_launch_succeeds(
 
 def test_launch_and_run_focus_display_owns_one_display_lease(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     calls: list[str] = []
 
@@ -1955,19 +2223,19 @@ def test_launch_and_run_focus_display_owns_one_display_lease(
         def __exit__(self, *_: object) -> None:
             calls.append("lease-exit")
 
-    class Config:
-        class launch:
-            require_dual_display_topology = True
-
-    async def launch(_: object, *, manage_display_lease: bool = True) -> int:
+    async def launch(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"launch:{manage_display_lease}")
         return 0
 
-    def run_agent(_: object, *, manage_display_lease: bool = True) -> int:
+    def run_agent(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"agent:{manage_display_lease}")
         return 0
 
-    monkeypatch.setattr(live_dev, "load_config", lambda _: Config())
+    use_launch_config(monkeypatch, tmp_path, dual_display=True)
     monkeypatch.setattr(
         live_dev,
         "DisplayTopologyController",
@@ -1981,11 +2249,7 @@ def test_launch_and_run_focus_display_owns_one_display_lease(
     monkeypatch.setattr(live_dev, "_launch", launch)
     monkeypatch.setattr(live_dev, "_run_agent", run_agent)
 
-    args = type(
-        "Args",
-        (),
-        {"config": "config/live.yaml", "focus_display": True},
-    )()
+    args = _run_args("--focus-display")
     assert live_dev._launch_and_run(args) == 0
     assert calls == [
         "display-ready",
@@ -1998,6 +2262,7 @@ def test_launch_and_run_focus_display_owns_one_display_lease(
 
 def test_launch_and_run_keeps_current_display_without_switching_by_default(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     calls: list[str] = []
 
@@ -2005,19 +2270,19 @@ def test_launch_and_run_keeps_current_display_without_switching_by_default(
         def validate_ready(self) -> None:
             calls.append("display-ready")
 
-    class Config:
-        class launch:
-            require_dual_display_topology = True
-
-    async def launch(_: object, *, manage_display_lease: bool = True) -> int:
+    async def launch(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"launch:{manage_display_lease}")
         return 0
 
-    def run_agent(_: object, *, manage_display_lease: bool = True) -> int:
+    def run_agent(
+        _: object, *, manage_display_lease: bool = True, session: object = None
+    ) -> int:
         calls.append(f"agent:{manage_display_lease}")
         return 0
 
-    monkeypatch.setattr(live_dev, "load_config", lambda _: Config())
+    use_launch_config(monkeypatch, tmp_path, dual_display=True)
     monkeypatch.setattr(live_dev, "DisplayTopologyController", DisplayController)
     monkeypatch.setattr(
         live_dev,
@@ -2120,108 +2385,208 @@ def test_supported_telemetry_keeps_every_actionable_target_outside_nearest_sampl
     ]
 
 
-def test_post_load_health_requires_advancing_loaded_paused_telemetry() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64"],
-        )
-        reader = LaunchTelemetry(
-            launch_snapshot(30, paused=True),
-            launch_snapshot(31, paused=True),
-        )
+def ready_snapshot(sequence: int, **changes: object) -> TelemetrySnapshot:
+    snapshot = launch_snapshot(sequence, paused=True)
+    return snapshot.model_copy(
+        update={
+            "controller_commands": snapshot.controller_commands.model_copy(
+                update={"available": True}
+            ),
+            **changes,
+        }
+    )
 
-        await _observe_loaded_paused_health(
+
+def confirm_ready(
+    reader: LaunchTelemetry,
+    *,
+    timeout: float = 5.0,
+    titles: tuple[str, ...] = ("Kenshi 1.0.65 - x64",),
+    health_check: object = None,
+) -> float:
+    """Run the readiness check and return how long it took."""
+
+    controller = LaunchController(
+        title="Kenshi 1.0.65 - x64",
+        visible_titles=list(titles),
+    )
+    began = time.monotonic()
+    asyncio.run(
+        _confirm_ready_to_play(
             reader,  # type: ignore[arg-type]
             controller,
-            duration_seconds=0.01,
+            timeout=timeout,
+            health_check=health_check,  # type: ignore[arg-type]
+        )
+    )
+    return time.monotonic() - began
+
+
+def test_the_agent_takes_over_as_soon_as_the_mod_reports_a_ready_world() -> None:
+    reader = LaunchTelemetry(*(ready_snapshot(sequence) for sequence in range(30, 40)))
+
+    # Not a fixed hold: three publications are enough, and nothing waits longer.
+    assert confirm_ready(reader, timeout=60.0) < 3.0
+    assert reader.index == 3
+
+
+def test_a_world_that_is_still_settling_is_waited_for() -> None:
+    not_listening = launch_snapshot(31, paused=True)
+    assert not_listening.controller_commands.available is False
+    reader = LaunchTelemetry(
+        ready_snapshot(29),
+        ready_snapshot(30, roster=[]),
+        not_listening,
+        ready_snapshot(32),
+        ready_snapshot(33),
+        ready_snapshot(34),
+    )
+    reader.stale_reads = 1
+
+    confirm_ready(reader)
+
+    assert reader.index == 6
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        ready_snapshot(41, game=GameState(loaded=False)),
+        ready_snapshot(41, game=GameState(loaded=True, paused=False)),
+    ],
+)
+def test_a_world_that_unloads_or_resumes_before_takeover_fails_the_launch(
+    later: TelemetrySnapshot,
+) -> None:
+    with pytest.raises(LaunchFailed, match="stopped being loaded and paused"):
+        confirm_ready(LaunchTelemetry(ready_snapshot(40), later))
+
+
+def test_a_crash_window_after_loading_fails_the_launch() -> None:
+    with pytest.raises(LaunchFailed, match="BAD STUFF"):
+        confirm_ready(
+            LaunchTelemetry(ready_snapshot(40)),
+            titles=("Kenshi 1.0.65 - x64", "BAD STUFF"),
         )
 
-    import asyncio
 
-    asyncio.run(scenario())
+def test_a_frozen_game_is_never_reported_ready() -> None:
+    with pytest.raises(TimeoutError, match="keep reporting"):
+        confirm_ready(LaunchTelemetry(ready_snapshot(50)), timeout=0.5)
 
 
-def test_post_load_health_fails_on_bad_stuff_before_success() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64", "BAD STUFF"],
+def gpu_event(record_id: int) -> live_dev.GpuTdrEvent:
+    return live_dev.GpuTdrEvent(
+        record_id=record_id,
+        observed_at=datetime.now(UTC),
+        bucket="LKD_0x141_Tdr:6_IMAGE_igdkmdn64.sys_BBHANG",
+        watchdog_dump="WATCHDOG.dmp",
+    )
+
+
+def test_a_graphics_reset_while_taking_over_fails_the_launch() -> None:
+    answers = iter(((), (gpu_event(100),)))
+    monitor = live_dev.GpuTdrMonitor(
+        query_events=lambda: next(answers),
+        min_query_interval_seconds=0,
+    )
+    monitor.start()
+
+    with pytest.raises(live_dev.GpuTdrDetected, match="record 100"):
+        confirm_ready(
+            LaunchTelemetry(ready_snapshot(60), ready_snapshot(61)),
+            health_check=monitor.raise_if_new,
         )
-        reader = LaunchTelemetry(launch_snapshot(40, paused=True))
-
-        with pytest.raises(LaunchFailed, match="BAD STUFF"):
-            await _observe_loaded_paused_health(
-                reader,  # type: ignore[arg-type]
-                controller,
-                duration_seconds=0.01,
-            )
-
-    import asyncio
-
-    asyncio.run(scenario())
 
 
-def test_post_load_health_fails_when_telemetry_does_not_advance() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64"],
-        )
-        reader = LaunchTelemetry(launch_snapshot(50, paused=True))
-
-        with pytest.raises(LaunchFailed, match="no advancing telemetry"):
-            await _observe_loaded_paused_health(
-                reader,  # type: ignore[arg-type]
-                controller,
-                duration_seconds=0.01,
-            )
-
-    import asyncio
-
-    asyncio.run(scenario())
+def launched_session(monitor: live_dev.GpuTdrMonitor) -> live_dev._LaunchSession:
+    return live_dev._LaunchSession(live_dev._LaunchProgress(), monitor=monitor)
 
 
-def test_post_load_health_rejects_recovered_kernel_gpu_timeout() -> None:
-    async def scenario() -> None:
-        controller = LaunchController(
-            title="Kenshi 1.0.65 - x64",
-            visible_titles=["Kenshi 1.0.65 - x64"],
-        )
-        reader = LaunchTelemetry(
-            launch_snapshot(60, paused=True),
-            launch_snapshot(61, paused=True),
-        )
-        snapshots = iter(
-            (
-                (),
-                (
-                    live_dev.GpuTdrEvent(
-                        record_id=100,
-                        observed_at=datetime.now(UTC),
-                        bucket="LKD_0x141_Tdr:6_IMAGE_igdkmdn64.sys_BBHANG",
-                        watchdog_dump="WATCHDOG.dmp",
-                    ),
-                ),
-            )
-        )
-        monitor = live_dev.GpuTdrMonitor(
-            query_events=lambda: next(snapshots),
-            min_query_interval_seconds=0,
-        )
-        monitor.start()
+@pytest.mark.parametrize(("reset_during_play", "expected"), [(True, 4), (False, 0)])
+def test_a_launched_run_reports_a_graphics_reset_that_happened_during_play(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reset_during_play: bool,
+    expected: int,
+) -> None:
+    events: list[live_dev.GpuTdrEvent] = []
+    monitor = live_dev.GpuTdrMonitor(query_events=lambda: tuple(events))
+    monitor.start()
 
-        with pytest.raises(live_dev.GpuTdrDetected, match="record 100"):
-            await _observe_loaded_paused_health(
-                reader,  # type: ignore[arg-type]
-                controller,
-                duration_seconds=0.01,
-                health_check=monitor.raise_if_new,
-            )
+    def play(_: list[str]) -> int:
+        if reset_during_play:
+            events.append(gpu_event(7))
+        return 0
 
-    import asyncio
+    monkeypatch.setattr(live_dev, "agent_main", play)
+    result = live_dev._run_agent(
+        _run_args("--control", "live"),
+        manage_display_lease=False,
+        session=launched_session(monitor),
+    )
 
-    asyncio.run(scenario())
+    assert result == expected
+    assert ("record 7" in capsys.readouterr().err) is reset_during_play
+
+
+def test_a_launch_opens_the_agent_window_first_and_the_run_reuses_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    order: list[str] = []
+    commands: list[list[str]] = []
+
+    class Window:
+        def poll(self) -> None:
+            return None
+
+        def terminate(self) -> None:
+            order.append("window closed")
+
+        def wait(self, timeout: float) -> int:
+            return 0
+
+    def open_window(command: list[str], **_: object) -> Window:
+        order.append("window opened")
+        commands.append(command)
+        return Window()
+
+    async def launch(
+        _: object,
+        *,
+        manage_display_lease: bool,
+        session: live_dev._LaunchSession,
+    ) -> int:
+        order.append("launched")
+        session.status.say("Starting Kenshi.")
+        session.status.say("Its window is open.", game_window_ready=True)
+        return 0
+
+    config = live_dev.load_config(Path("config/live.yaml"))
+    config = config.model_copy(
+        update={"paths": config.paths.model_copy(update={"runs_dir": tmp_path})}
+    )
+    monkeypatch.setattr(live_dev, "load_config", lambda _: config)
+    monkeypatch.setattr(live_dev, "_launch", launch)
+    monkeypatch.setattr(live_dev.subprocess, "Popen", open_window)
+    monkeypatch.setattr(
+        live_dev, "agent_main", lambda _: order.append("played") or 0
+    )
+    args = _run_args("--control", "live")
+
+    assert live_dev._launch_and_run(args) == 0
+
+    assert order == ["window opened", "launched", "played", "window closed"]
+    # The window reads the launch's own file, and the run it is told to follow
+    # is the one the agent was started with.
+    shown = Path(commands[0][commands[0].index("--launch-log") + 1])
+    followed = Path(commands[0][commands[0].index("--log") + 1])
+    assert followed.parent.name == args.run_id == shown.stem
+    lines = [overlay.format_launch_line(line) for line in shown.read_text().splitlines()]
+    assert [line[1] for line in lines if line] == [False, True]
+    # The agent creates its own run folder and refuses one that already exists.
+    assert not followed.parent.exists()
 
 
 def _run_args(*extra: str) -> object:
@@ -2714,7 +3079,69 @@ def test_title_transition_is_one_native_request_and_zero_desktop_input(
         assert controller.actions == []
         assert controller.lease_entries == 0
 
-    import asyncio
+    asyncio.run(scenario())
+
+
+def test_an_unanswered_title_command_is_reported_without_waiting_out_the_clock(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        config = _native_launch_config(tmp_path)
+        # Kenshi keeps publishing its title screen, with no answer in it.
+        reader = LaunchTelemetry(_title_snapshot(20), _title_snapshot(400))
+
+        with pytest.raises(LaunchFailed, match="never answered continue_game"):
+            await _dispatch_native_startup_command(
+                config,
+                reader,  # type: ignore[arg-type]
+                LaunchController(),
+                command="continue_game",
+                timeout=2.0,
+            )
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_world_load_after_acceptance_is_not_called_unanswered(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr(
+            live_dev,
+            "new_command_id",
+            lambda: "cmd-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )
+        config = _native_launch_config(tmp_path)
+        answered = NativeControlState(
+            available=True,
+            commands=[_title_transition_ack("continue_game")],
+        )
+        loaded = launch_snapshot(402, paused=False).model_copy(
+            update={
+                "identity_session_id": "session-world",
+                "controller_commands": answered,
+            }
+        )
+        reader = LaunchTelemetry(
+            _title_snapshot(20),
+            # A few readings may pass before the answer appears in one.
+            _title_snapshot(22),
+            _title_snapshot(400).model_copy(
+                update={"controller_commands": answered}
+            ),
+            loaded,
+        )
+
+        result = await _dispatch_native_startup_command(
+            config,
+            reader,  # type: ignore[arg-type]
+            LaunchController(),
+            command="continue_game",
+            timeout=2.0,
+        )
+
+        assert result.identity_session_id == "session-world"
 
     asyncio.run(scenario())
 
@@ -2763,8 +3190,6 @@ def test_title_transition_waits_for_fresh_native_title_authority(
         assert controller.actions == []
         assert controller.lease_entries == 0
 
-    import asyncio
-
     asyncio.run(scenario())
 
 
@@ -2787,7 +3212,7 @@ def test_post_load_pause_is_native_and_never_acquires_input(
         )
         reader = LaunchTelemetry(running, paused)
 
-        result = await _ensure_native_launch_pause(
+        await _ensure_native_launch_pause(
             config,
             reader,  # type: ignore[arg-type]
             controller,
@@ -2799,11 +3224,8 @@ def test_post_load_pause_is_native_and_never_acquires_input(
         )
         assert request.command == "pause"
         assert request.paused is True
-        assert result.game.paused is True
         assert controller.actions == []
         assert controller.lease_entries == 0
-
-    import asyncio
 
     asyncio.run(scenario())
 
@@ -2848,3 +3270,105 @@ def test_game_executable_override_must_be_an_exact_exe(
 
     with pytest.raises(FileNotFoundError, match="exact .exe"):
         _game_executable()
+
+
+class SavingController(LaunchController):
+    """Kenshi logging a save the way 1.0.65 does, in timed steps."""
+
+    def __init__(self, log: Path, lines: list[str]) -> None:
+        super().__init__()
+        self.log = log
+        self.lines = lines
+        self.written: list[str] = []
+
+    async def execute_safety(self, action: PrimitiveInputAction) -> ActionReceipt:
+        import asyncio
+
+        async def write() -> None:
+            for line in self.lines:
+                await asyncio.sleep(0.15)
+                with self.log.open("a", encoding="utf-8") as handle:
+                    handle.write(f"{{0x00004080}} 2026-11-02 02:42:40 [info]: {line}\n")
+                self.written.append(line)
+
+        self.writer = asyncio.create_task(write())
+        return await super().execute_safety(action)
+
+
+SAVING = r"[SaveFileSystem] Saving C:\Users\you\AppData\Local\kenshi\save"
+SAVE_DONE = "[SaveFileSystem] Done."
+
+
+def _info_log(tmp_path: Path) -> Path:
+    log = tmp_path / "kenshi_info.log"
+    log.write_text(f"earlier: {SAVING}\\quicksave\nearlier: {SAVE_DONE}\n", encoding="utf-8")
+    return log
+
+
+def test_quicksave_waits_until_kenshi_says_that_save_is_done(tmp_path: Path) -> None:
+    lines = [
+        f"{SAVING}\\autosave1",
+        SAVE_DONE,
+        f"{SAVING}\\quicksave",
+        "** Thread 'Saving' (0x00004c34) start **",
+        SAVE_DONE,
+    ]
+
+    async def scenario() -> None:
+        controller = SavingController(_info_log(tmp_path), lines)
+        await live_dev._quicksave(controller, controller.log, timeout_seconds=5.0)
+        assert controller.written == lines
+        assert [getattr(action, "key", None) for action in controller.safety_actions] == ["f5"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "lines", [[], [f"{SAVING}\\quicksave"], [f"{SAVING}\\autosave1", SAVE_DONE]]
+)
+def test_quicksave_refuses_a_save_kenshi_did_not_finish(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    async def scenario() -> None:
+        controller = SavingController(_info_log(tmp_path), lines)
+        with pytest.raises(LaunchFailed, match="left open and paused"):
+            await live_dev._quicksave(controller, controller.log, timeout_seconds=0.7)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_stop_with_save_only_closes_after_the_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, saved: bool
+) -> None:
+    import argparse
+    order: list[str] = []
+
+    async def recover(*_args, **_kwargs):
+        order.append("pause")
+        return "loaded_paused"
+
+    async def quicksave(*_args, **_kwargs) -> None:
+        order.append("save")
+        if not saved:
+            raise LaunchFailed("no save")
+
+    async def close(*_args, **_kwargs):
+        order.append("close")
+        return "loaded_paused"
+
+    monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
+    monkeypatch.setattr(live_dev, "load_config", lambda _path: _native_launch_config(tmp_path))
+    monkeypatch.setattr(live_dev, "_controller", lambda _config: LaunchController())
+    monkeypatch.setattr(live_dev, "_telemetry_read", lambda _config: None)
+    monkeypatch.setattr(live_dev, "_kenshi_root", lambda: tmp_path)
+    monkeypatch.setattr(live_dev, "_recover_kenshi_safe_state", recover)
+    monkeypatch.setattr(live_dev, "_quicksave", quicksave)
+    monkeypatch.setattr(live_dev, "_close_kenshi_safely", close)
+
+    result = asyncio.run(
+        live_dev._close(argparse.Namespace(config=None, timeout=1.0, save=True))
+    )
+
+    assert order == (["pause", "save", "close"] if saved else ["pause", "save"])
+    assert (result == 0) is saved

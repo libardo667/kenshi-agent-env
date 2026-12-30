@@ -282,12 +282,57 @@ class SelectSquadMemberExactAction(StrictModel):
     target_id: str = Field(min_length=1, max_length=200)
 
 
+class AddSquadMemberToSelectionAction(StrictModel):
+    """Add one exact squad member to the current native multi-selection."""
+
+    kind: Literal["add_squad_member_to_selection"] = "add_squad_member_to_selection"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class RemoveSquadMemberFromSelectionAction(StrictModel):
+    """Remove one exact squad member from a multi-character native selection."""
+
+    kind: Literal["remove_squad_member_from_selection"] = (
+        "remove_squad_member_from_selection"
+    )
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class SelectPlatoonAction(StrictModel):
+    """Activate one exact player platoon tab and select all of its living members."""
+
+    kind: Literal["select_platoon"] = "select_platoon"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class AssignCharacterToPlatoonAction(StrictModel):
+    """Reassign one exact player character into an existing player platoon."""
+
+    kind: Literal["assign_character_to_platoon"] = "assign_character_to_platoon"
+    target_id: str = Field(min_length=1, max_length=200)
+    destination_platoon_id: str = Field(min_length=1, max_length=200)
+
+
+class SplitCharacterToNewPlatoonAction(StrictModel):
+    """Split one exact player character from a multi-member platoon into a new platoon."""
+
+    kind: Literal["split_character_to_new_platoon"] = "split_character_to_new_platoon"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
+class ClearCharacterJobsAction(StrictModel):
+    """Clear standing jobs and non-slave permanent jobs for one player character."""
+
+    kind: Literal["clear_character_jobs"] = "clear_character_jobs"
+    target_id: str = Field(min_length=1, max_length=200)
+
+
 class ProduceResourceOutputAction(StrictModel):
     """Internal production phase retained until a bounded output yield exists."""
 
     kind: Literal["produce_resource_output"] = "produce_resource_output"
     target_id: str = Field(min_length=1, max_length=200)
-    minimum_output_quantity: int = Field(default=1, ge=1, le=5)
+    minimum_output_quantity: int = Field(default=1, ge=1, le=10_000)
 
 
 class ThreatResponseStrategy(StrEnum):
@@ -387,7 +432,7 @@ class SelectDialogueOptionAction(StrictModel):
 
 
 class TransferItemAction(StrictModel):
-    """Move one item between two open inventories, whatever owns them.
+    """Move some of one kind of goods between two open inventories.
 
     Looting a body, buying from a shop, handing something to a squadmate and
     emptying a mining crate are one model-level move with different owners.
@@ -400,6 +445,10 @@ class TransferItemAction(StrictModel):
     The slot is the address. `InventorySection::getItemAt(x, y)` resolves the
     source item, so `(section_name, slot_x, slot_y)` names it to the model,
     unlike a cell label read off a widget, which names a picture of it.
+
+    `quantity` may be more than that one slot holds. Kenshi gives some goods a
+    slot each, so the rest come from other slots of the same section holding the
+    same goods.
     """
 
     kind: Literal["transfer_item"] = "transfer_item"
@@ -413,6 +462,10 @@ class TransferItemAction(StrictModel):
     # Copied from the observed slot so a moved or swapped item is refused rather
     # than transferred by position alone.
     item_name: str = Field(min_length=1, max_length=200)
+    quantity: int = Field(ge=1, le=2_147_483_647)
+    # What the receiver pays for one, as it was when this was chosen; 0 when
+    # nobody pays. At any other price the move is refused, never charged.
+    unit_price: int
 
 
 class MoveInDirectionAction(StrictModel):
@@ -446,6 +499,18 @@ class TravelToMapDestinationAction(StrictModel):
 
     kind: Literal["travel_to_map_destination"] = "travel_to_map_destination"
     destination_id: str = Field(min_length=1, max_length=200)
+
+
+class GoToPlaceAction(StrictModel):
+    """Walk into one exact building nearby, or up to its door if it is locked.
+
+    Native code finds the building again by its identity, picks the door and
+    decides when everybody selected is inside. The planner supplies no door,
+    coordinates or bearing.
+    """
+
+    kind: Literal["go_to_place"] = "go_to_place"
+    place_id: str = Field(min_length=1, max_length=200)
 
 
 class ExitCurrentBuildingAction(StrictModel):
@@ -515,6 +580,21 @@ class PerformCharacterOrderAction(StrictModel):
     """
 
     kind: Literal["perform_character_order"] = "perform_character_order"
+    target_id: str = Field(min_length=1, max_length=200)
+    order: str = Field(min_length=1, max_length=80, pattern=r"^[a-z][a-z0-9_]*$")
+
+
+class PerformObjectOrderAction(StrictModel):
+    """Issue one order Kenshi currently advertises on one exact world object.
+
+    Routes uncurated `ProbeMenuOrders` tasks on non-character `discovered_objects`,
+    and on the ore deposits `world_targets` lists from farther away (beds, chests,
+    locked doors, cages, campfires, crafting benches, turrets, training dummies,
+    ground items, etc.) through Kenshi's native `newPlayerTaskSelectedCharacters`
+    dispatcher without hand-written verb fences.
+    """
+
+    kind: Literal["perform_object_order"] = "perform_object_order"
     target_id: str = Field(min_length=1, max_length=200)
     order: str = Field(min_length=1, max_length=80, pattern=r"^[a-z][a-z0-9_]*$")
 
@@ -783,6 +863,12 @@ RuntimeControlAction: TypeAlias = (
 
 AtomicRuntimeOperation: TypeAlias = (
     SelectSquadMemberExactAction
+    | AddSquadMemberToSelectionAction
+    | RemoveSquadMemberFromSelectionAction
+    | SelectPlatoonAction
+    | AssignCharacterToPlatoonAction
+    | SplitCharacterToNewPlatoonAction
+    | ClearCharacterJobsAction
     | ShiftIntoBodyAction
     | SurveyLocalResourcesAction
     | OpenTradeWindowAction
@@ -799,11 +885,13 @@ CompositeRuntimeOperation: TypeAlias = (
     | PerformContextAction
     | ProduceResourceOutputAction
     | PerformCharacterOrderAction
+    | PerformObjectOrderAction
     | RespondToImmediateThreatAction
     | RegroupWithSquadMemberAction
     | MoveToCharacterAction
     | MoveInDirectionAction
     | TravelToMapDestinationAction
+    | GoToPlaceAction
     | ExitCurrentBuildingAction
 )
 """Executor-owned options that require continuous plan supervision."""
@@ -827,7 +915,14 @@ SEMANTIC_ACTION_KINDS: frozenset[str] = frozenset(
     {
         "approach_dialogue_target",
         "select_squad_member_exact",
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "assign_character_to_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs",
         "perform_character_order",
+        "perform_object_order",
         "perform_context_action",
         "produce_resource_output",
         "open_trade_window",
@@ -841,6 +936,7 @@ SEMANTIC_ACTION_KINDS: frozenset[str] = frozenset(
         "move_to_character",
         "move_in_direction",
         "travel_to_map_destination",
+        "go_to_place",
         "exit_current_building",
         "survey_local_resources",
         "shift_into_body",

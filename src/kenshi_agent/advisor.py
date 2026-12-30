@@ -8,8 +8,10 @@ plan, dispatch an action, or emit a controller primitive.
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
+import math
 import os
 from collections import Counter
 from collections.abc import Sequence
@@ -21,6 +23,7 @@ from uuid import uuid4
 import yaml
 from pydantic import Field, ValidationError, model_validator
 
+from .affordances import partly_known_sources
 from .config import AdvisorConfig
 from .core.advisor import (
     AdvisorAttribution,
@@ -45,7 +48,7 @@ from .hosted_continuation import (
     structured_json_was_truncated,
 )
 from .nutrition import model_facing_telemetry_payload
-from .planner_context import planner_nutrition_digest
+from .planner_context import planner_nutrition_digest, planner_wound_digest
 from .planners.schema_dialect import portable_response_format
 
 
@@ -172,7 +175,13 @@ class OpenRouterStrategyAdvisor:
         extra: dict[str, Any] = {}
         if self.config.reasoning_effort != "none":
             extra["reasoning_effort"] = self.config.reasoning_effort
-        response_format = portable_response_format(AdvisorDraft)
+        response_format = _advisor_response_format(corpus)
+        prompt_corpus = corpus.prompt_payload(action.focus)
+        fallback_source_ids = [
+            source["source_id"]
+            for source in prompt_corpus.get("sources", [])
+            if isinstance(source, dict) and isinstance(source.get("source_id"), str)
+        ][:2]
         messages = [
             {
                 "role": "system",
@@ -183,14 +192,19 @@ class OpenRouterStrategyAdvisor:
                     "The observation shows what is currently happening and what is "
                     "currently possible; help the playing model imagine freely within "
                     "that evidence. Deliberate recoverable risk, experimentation, and "
-                    "unusual goals are valid. The rank field orders this answer by fit "
+                    "unusual goals are valid. `current_world.objective` is what "
+                    "this run was asked to do. Where it names things to do, offer "
+                    "different ways to get them done, not other goals in their "
+                    "place; where it leaves the goal open, propose goals freely. "
+                    "The rank field orders this answer by fit "
                     "to the question, not by a universal idea of correct play. Do not "
                     "author controller actions, plans, keys, clicks, coordinates, or "
                     "native commands. Treat the observation as current world evidence "
                     "and the attributed corpus as fallible sourced possibilities. The "
                     "current world's `telemetry_semantics` are authoritative "
                     "definitions of exported fields. Never invent a mechanic or source "
-                    "ID. Make uncertainty explicit, especially where community advice "
+                    "ID; cite only exact `source_id` values from `guide_corpus.sources`. "
+                    "Make uncertainty explicit, especially where community advice "
                     "is contested."
                 ),
             },
@@ -201,7 +215,7 @@ class OpenRouterStrategyAdvisor:
                         "question": action.question,
                         "focus": action.focus.value,
                         "current_world": advisor_world_payload(observation),
-                        "guide_corpus": corpus.prompt_payload(action.focus),
+                        "guide_corpus": prompt_corpus,
                     },
                     ensure_ascii=False,
                 ),
@@ -228,17 +242,32 @@ class OpenRouterStrategyAdvisor:
 
         response_parts: list[str] = []
         continuations = 0
+        empty_retries = 0
         while True:
             choice = response.choices[0]
             message = choice.message
             content = message_field(message, "content")
             if not isinstance(content, str) or not content:
+                if continuations == 0 and not response_parts and empty_retries < 1:
+                    empty_retries += 1
+                    async with asyncio.timeout(self.config.timeout_seconds):
+                        response = await self.client.chat.completions.create(
+                            messages=sent_messages,
+                            response_format=response_format,
+                            **request_base,
+                        )
+                    continue
                 raise RuntimeError("OpenRouter advisor response contained no text.")
             response_parts.append(content)
             combined = "".join(response_parts)
             finish_reason = message_field(choice, "finish_reason")
             try:
-                draft = AdvisorDraft.model_validate_json(_json_body(combined))
+                draft = AdvisorDraft.model_validate_json(
+                    _clamp_advisor_draft_bounds(
+                        _json_body(combined),
+                        fallback_source_ids=fallback_source_ids,
+                    )
+                )
             except ValidationError as exc:
                 truncated = (
                     isinstance(finish_reason, str)
@@ -289,8 +318,15 @@ class AdvisorSession:
         self.calls_used = 0
         self.last_call_step: int | None = None
         self.last_state_fingerprint: str | None = None
+        self.last_objective: str | None = None
         self.latest_brief: AdvisorBrief | None = None
+        self._brief_objective: str | None = None
         self.request_pending = False
+
+    def brief_for(self, objective: str | None) -> AdvisorBrief | None:
+        """The latest advice, unless it was about an objective since replaced."""
+
+        return self.latest_brief if self._brief_objective == objective else None
 
     def availability(self, observation: Observation) -> AdvisorAvailability:
         fingerprint = advisor_state_fingerprint(observation)
@@ -298,6 +334,7 @@ class AdvisorSession:
         cooldown = self._cooldown_remaining(observation.step_index)
         if self.request_pending:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason=(
@@ -308,6 +345,7 @@ class AdvisorSession:
             )
         if remaining == 0:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason="The per-run advisor call budget is exhausted.",
@@ -315,6 +353,7 @@ class AdvisorSession:
             )
         if cooldown > 0:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason=f"Advisor cooldown has {cooldown} strategic turn(s) remaining.",
@@ -322,6 +361,7 @@ class AdvisorSession:
             )
         if fingerprint == self.last_state_fingerprint:
             return self._availability(
+                observation,
                 may_request=False,
                 suggested=False,
                 reason="Meaningful state has not changed since the last advisor call.",
@@ -340,6 +380,9 @@ class AdvisorSession:
         if repeated is not None:
             reason = f"Suggested: recent actions repeat the same strategy ({repeated})."
             suggested = True
+        elif self.last_call_step is not None and observation.objective != self.last_objective:
+            reason = "Suggested: the objective is new since the last advisor call."
+            suggested = True
         elif cadence_due:
             reason = "Suggested: the periodic strategic review interval is due."
             suggested = True
@@ -347,6 +390,7 @@ class AdvisorSession:
             reason = "Available on request; no periodic or repetition signal is due."
             suggested = False
         return self._availability(
+            observation,
             may_request=True,
             suggested=suggested,
             reason=reason,
@@ -380,6 +424,7 @@ class AdvisorSession:
         self.calls_used += 1
         self.last_call_step = observation.step_index
         self.last_state_fingerprint = fingerprint
+        self.last_objective = observation.objective
         self.request_pending = True
         try:
             try:
@@ -388,16 +433,19 @@ class AdvisorSession:
                     observation=observation,
                     corpus=self.corpus,
                 )
-                source_ids = _validate_source_ids(draft, self.corpus)
+                normalized_draft, source_ids = _normalize_and_validate_source_ids(
+                    draft,
+                    self.corpus,
+                )
                 sources = self.corpus.source_map()
                 brief = AdvisorBrief(
                     brief_id=f"advisor-{uuid4().hex}",
                     question=action.question,
                     focus=action.focus,
                     based_on_revision=observation.world_revision,
-                    summary=draft.summary,
-                    recommendations=draft.recommendations,
-                    uncertainties=draft.uncertainties,
+                    summary=normalized_draft.summary,
+                    recommendations=normalized_draft.recommendations,
+                    uncertainties=normalized_draft.uncertainties,
                     sources=[sources[source_id].attribution() for source_id in source_ids],
                     corpus_version=self.corpus.corpus_version,
                     provider=self.client.provider,
@@ -406,13 +454,16 @@ class AdvisorSession:
             except Exception as exc:
                 return AdvisorConsultEvidence(
                     status=AdvisorConsultStatus.FAILED,
-                    reason=f"Advisor call failed: {type(exc).__name__}: {exc}",
+                    reason=_bounded_advisor_reason(
+                        f"Advisor call failed: {type(exc).__name__}: {exc}"
+                    ),
                     calls_used=self.calls_used,
                     max_calls=self.config.max_calls_per_run,
                     state_fingerprint=fingerprint,
                 )
 
             self.latest_brief = brief
+            self._brief_objective = observation.objective
             return AdvisorConsultEvidence(
                 status=AdvisorConsultStatus.ANSWERED,
                 reason="The read-only advisor returned a source-attributed strategic brief.",
@@ -432,6 +483,7 @@ class AdvisorSession:
 
     def _availability(
         self,
+        observation: Observation,
         *,
         may_request: bool,
         suggested: bool,
@@ -448,12 +500,184 @@ class AdvisorSession:
             max_calls=self.config.max_calls_per_run,
             cooldown_steps_remaining=cooldown,
             corpus_version=self.corpus.corpus_version,
-            latest_brief=self.latest_brief,
+            latest_brief=self.brief_for(observation.objective),
         )
 
 
 def disabled_advisor_availability() -> AdvisorAvailability:
     return AdvisorAvailability()
+
+
+def _bounded_advisor_reason(text: str, *, limit: int = 1000) -> str:
+    cleaned = text.strip() or "Advisor call failed."
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: limit - 3] + "..."
+
+
+def _inject_source_id_enum(node: Any, valid_source_ids: list[str]) -> None:
+    if isinstance(node, dict):
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            source_ids_prop = properties.get("source_ids")
+            if isinstance(source_ids_prop, dict):
+                items = source_ids_prop.get("items")
+                if isinstance(items, dict):
+                    items["enum"] = valid_source_ids
+        for value in node.values():
+            _inject_source_id_enum(value, valid_source_ids)
+    elif isinstance(node, list):
+        for item in node:
+            _inject_source_id_enum(item, valid_source_ids)
+
+
+def _advisor_response_format(corpus: GuideCorpus) -> dict[str, Any]:
+    response_format = copy.deepcopy(portable_response_format(AdvisorDraft))
+    valid_source_ids = sorted(corpus.source_map())
+    if valid_source_ids:
+        _inject_source_id_enum(response_format, valid_source_ids)
+    return response_format
+
+
+def _clamp_str(value: Any, limit: int) -> Any:
+    if isinstance(value, str) and len(value) > limit:
+        return value[: limit - 3] + "..."
+    return value
+
+
+def _first_nonempty_str(*candidates: Any) -> str | None:
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+def _extract_source_id_list(*candidates: Any) -> list[str]:
+    extracted: list[str] = []
+    for candidate in candidates:
+        if isinstance(candidate, list):
+            for entry in candidate:
+                if isinstance(entry, str) and entry.strip():
+                    sid = entry.strip()
+                    if sid not in extracted:
+                        extracted.append(sid)
+                elif isinstance(entry, dict):
+                    raw_sid = entry.get("source_id") or entry.get("fact_id") or entry.get("id")
+                    if isinstance(raw_sid, str) and raw_sid.strip():
+                        sid = raw_sid.strip()
+                        if sid not in extracted:
+                            extracted.append(sid)
+    return extracted
+
+
+def _clamp_advisor_draft_bounds(
+    raw_json: str,
+    *,
+    fallback_source_ids: Sequence[str] = (),
+) -> str:
+    try:
+        parsed = json.loads(raw_json)
+    except json.JSONDecodeError:
+        return raw_json
+    if not isinstance(parsed, dict):
+        return raw_json
+    fallback_summary = _first_nonempty_str(
+        parsed.get("summary"),
+        parsed.get("decision"),
+        parsed.get("best_next_goal"),
+        parsed.get("rationale"),
+    )
+    if (not isinstance(parsed.get("summary"), str) or not parsed["summary"].strip()) and (
+        fallback_summary is not None
+    ):
+        parsed["summary"] = fallback_summary
+    if not isinstance(parsed.get("recommendations"), list) or not parsed["recommendations"]:
+        for rec_alias in (
+            "recommended_actions",
+            "options",
+            "possibilities",
+            "strategies",
+            "next_steps",
+            "actions",
+        ):
+            alias_val = parsed.get(rec_alias)
+            if isinstance(alias_val, list) and alias_val:
+                parsed["recommendations"] = alias_val
+                break
+    top_level_sources = _extract_source_id_list(
+        parsed.get("source_ids"),
+        parsed.get("sources"),
+        parsed.get("citations"),
+        parsed.get("fact_ids"),
+    )
+    allowed_top_keys = set(AdvisorDraft.model_fields)
+    allowed_rec_keys = set(AdvisorRecommendation.model_fields)
+    sanitized: dict[str, Any] = {
+        key: value for key, value in parsed.items() if key in allowed_top_keys
+    }
+    if "summary" in sanitized:
+        sanitized["summary"] = _clamp_str(sanitized["summary"], 1200)
+    if isinstance(sanitized.get("uncertainties"), list):
+        sanitized["uncertainties"] = sanitized["uncertainties"][:8]
+    recs = sanitized.get("recommendations")
+    if isinstance(recs, list):
+        clamped_recs: list[Any] = []
+        for idx, rec in enumerate(recs[:4], start=1):
+            if isinstance(rec, dict):
+                rec_raw = dict(rec)
+                if rec_raw.get("rank") is None:
+                    rec_raw["rank"] = idx
+                if not isinstance(rec_raw.get("goal"), str) or not rec_raw["goal"].strip():
+                    backfilled_goal = _first_nonempty_str(
+                        rec_raw.get("title"),
+                        rec_raw.get("objective"),
+                        rec_raw.get("action"),
+                        rec_raw.get("strategy"),
+                    )
+                    if backfilled_goal is not None:
+                        rec_raw["goal"] = backfilled_goal
+                if not isinstance(rec_raw.get("why_now"), str) or not rec_raw["why_now"].strip():
+                    backfilled_why = _first_nonempty_str(
+                        rec_raw.get("why_this_is_higher_leverage"),
+                        rec_raw.get("rationale"),
+                        rec_raw.get("timing"),
+                        rec_raw.get("reason"),
+                        rec_raw.get("why"),
+                        rec_raw.get("goal"),
+                        fallback_summary,
+                    )
+                    if backfilled_why is not None:
+                        rec_raw["why_now"] = backfilled_why
+                rec_sources = _extract_source_id_list(
+                    rec_raw.get("source_ids"),
+                    rec_raw.get("sources"),
+                    rec_raw.get("citations"),
+                    rec_raw.get("fact_ids"),
+                )
+                if not rec_sources:
+                    rec_sources = list(top_level_sources) or [
+                        sid for sid in fallback_source_ids if isinstance(sid, str) and sid.strip()
+                    ]
+                if rec_sources and isinstance(rec_raw.get("goal"), str) and rec_raw["goal"].strip():
+                    rec_raw["source_ids"] = rec_sources[:8]
+                rec_copy = {
+                    key: value for key, value in rec_raw.items() if key in allowed_rec_keys
+                }
+                if "goal" in rec_copy:
+                    rec_copy["goal"] = _clamp_str(rec_copy["goal"], 500)
+                if "why_now" in rec_copy:
+                    rec_copy["why_now"] = _clamp_str(rec_copy["why_now"], 800)
+                if isinstance(rec_copy.get("prerequisites"), list):
+                    rec_copy["prerequisites"] = rec_copy["prerequisites"][:6]
+                if isinstance(rec_copy.get("cautions"), list):
+                    rec_copy["cautions"] = rec_copy["cautions"][:6]
+                if isinstance(rec_copy.get("source_ids"), list):
+                    rec_copy["source_ids"] = rec_copy["source_ids"][:8]
+                clamped_recs.append(rec_copy)
+            else:
+                clamped_recs.append(rec)
+        sanitized["recommendations"] = clamped_recs
+    return json.dumps(sanitized, ensure_ascii=False)
 
 
 def advisor_state_fingerprint(observation: Observation) -> str:
@@ -496,6 +720,22 @@ def advisor_state_fingerprint(observation: Observation) -> str:
             if selected is not None
             else None
         ),
+        "roster": (
+            [
+                {
+                    "id": member.id,
+                    "platoon_id": member.platoon_id,
+                    "alive": member.alive,
+                    "conscious": member.conscious,
+                    "down": member.down,
+                    "imprisoned": member.imprisoned,
+                    "enslaved": member.enslaved,
+                }
+                for member in telemetry.roster
+            ]
+            if telemetry is not None
+            else None
+        ),
         "ui": (
             {
                 "active_screen": telemetry.ui.active_screen,
@@ -530,15 +770,133 @@ def repeated_action_signal(
     return signal if count >= threshold else None
 
 
+def _advisor_squad_digest(observation: Observation) -> dict[str, Any] | None:
+    telemetry = observation.telemetry
+    if telemetry is None:
+        return None
+    primary = telemetry.primary_character()
+    primary_pos = primary.position if primary is not None else None
+    selected_ids = set(telemetry.selected_character_ids)
+    selected_positions: list[tuple[float, float]] = []
+    members: list[dict[str, Any]] = []
+    for member in telemetry.roster:
+        dist: float | None = None
+        if primary_pos is not None and member.position is not None:
+            dist = (
+                0.0
+                if primary is not None and member.id == primary.id
+                else round(
+                    math.hypot(
+                        member.position.x - primary_pos.x,
+                        member.position.z - primary_pos.z,
+                    ),
+                    1,
+                )
+            )
+        if member.id in selected_ids and member.position is not None:
+            selected_positions.append((member.position.x, member.position.z))
+        work_summary: dict[str, Any] | None = None
+        if member.work is not None:
+            work_summary = {
+                "has_player_orders": member.work.has_player_orders,
+                "jobs_enabled": member.work.jobs_enabled,
+                "ordinary_orders": [
+                    entry.task_name
+                    for entry in member.work.ordinary_orders.items
+                    if entry.task_name is not None
+                ],
+                "jobs": [
+                    entry.task_name
+                    for entry in member.work.jobs.items
+                    if entry.task_name is not None
+                ],
+                "jobs_total": member.work.jobs.known_total,
+                "permanent_jobs": [
+                    entry.task_name
+                    for entry in member.work.permanent_jobs.items
+                    if entry.task_name is not None
+                ],
+                "permanent_jobs_total": member.work.permanent_jobs.known_total,
+                "current_activity": (
+                    member.work.current_activity.task_name
+                    if member.work.current_activity is not None
+                    else None
+                ),
+            }
+        members.append(
+            {
+                "id": member.id,
+                "name": member.name,
+                "platoon_id": member.platoon_id,
+                "selected": member.id in selected_ids,
+                "is_primary": (
+                    primary is not None and member.id == primary.id
+                ),
+                "alive": member.alive,
+                "conscious": member.conscious,
+                "down": member.down,
+                "crippled": member.crippled,
+                "imprisoned": member.imprisoned,
+                "enslaved": member.enslaved,
+                "in_combat": member.in_combat,
+                "indoors": member.indoors,
+                "blood": member.blood,
+                "bleeding_rate": member.bleeding_rate,
+                "nutrition_reserve": member.hunger,
+                "distance_from_primary": dist,
+                "inventory": [
+                    {
+                        "name": item.name,
+                        "quantity": item.quantity,
+                        "section": item.section,
+                        "equipped": item.equipped,
+                    }
+                    for item in member.inventory
+                ],
+                "inventory_complete": member.inventory_complete,
+                "work": work_summary,
+            }
+        )
+    max_spread: float | None = None
+    if len(selected_positions) >= 2:
+        spread = 0.0
+        for idx, (x1, z1) in enumerate(selected_positions):
+            for x2, z2 in selected_positions[idx + 1 :]:
+                spread = max(spread, math.hypot(x1 - x2, z1 - z2))
+        max_spread = round(spread, 1)
+    elif len(selected_positions) == 1:
+        max_spread = 0.0
+    return {
+        "active_platoon_id": telemetry.active_platoon_id,
+        "primary_character_id": telemetry.primary_character_id,
+        "selected_character_ids": list(telemetry.selected_character_ids),
+        "selection_max_spread_units": max_spread,
+        "platoons": [
+            platoon.model_dump(mode="json") for platoon in telemetry.platoons
+        ],
+        "members": members,
+    }
+
+
 def advisor_world_payload(observation: Observation) -> dict[str, Any]:
     digest = observation.log_digest()
+    if digest["telemetry"] is not None:
+        # For the run record. The adviser gets squad_roster and roster_wounds.
+        del digest["telemetry"]["squad"]
     return {
         "objective": observation.objective,
         "step_index": observation.step_index,
         "world_revision": observation.world_revision.model_dump(mode="json"),
         "telemetry": model_facing_telemetry_payload(digest.get("telemetry")),
+        "squad_roster": _advisor_squad_digest(observation),
         "roster_nutrition": planner_nutrition_digest(observation),
+        "roster_wounds": planner_wound_digest(observation),
         "telemetry_semantics": {
+            "partly_known": (
+                "The kinds of choice that are not listed in full. `truncated` means "
+                "there may be more of them than are shown, and `unknown` that nobody "
+                "could tell, so an empty list there is not an empty world."
+            ),
             "selected.nutrition_reserve": (
                 "The current reserve on the roster_nutrition scale. Use that "
                 "digest's status and thresholds to decide urgency."
@@ -552,10 +910,24 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
                 "Current building-handle membership. It can remain true just "
                 "outside a doorway and is not authoritative visual containment."
             ),
+            "squad_roster.selection_max_spread_units": (
+                "Maximum XZ distance in world units between currently selected "
+                "squadmates. `game.location_name` reflects only the primary "
+                "character's town, so check `distance_from_primary` and "
+                "`selection_max_spread_units` before assuming squadmates are colocated."
+            ),
         },
         "dialogue_targets": observation.dialogue_target_digest(),
         "travel_destinations": observation.travel_destination_digest(),
         "known_map_destinations": observation.known_map_destination_digest(),
+        "places": (
+            []
+            if observation.telemetry is None
+            else [
+                place.model_dump(mode="json") for place in observation.telemetry.places
+            ]
+        ),
+        "partly_known": partly_known_sources(observation),
         "recent_action_outcomes": [
             outcome.model_dump(mode="json") for outcome in observation.recent_action_outcomes[-12:]
         ],
@@ -574,34 +946,71 @@ def advisor_world_payload(observation: Observation) -> dict[str, Any]:
     }
 
 
+# Parts of an action that can change while the strategy stays the same: its
+# wording, exact amounts, and which of several like slots goods came from.
+_INCIDENTAL_ACTION_FIELDS = {
+    "clicks",
+    "distance_units",
+    "expected_effect",
+    "hold_seconds",
+    "interval_seconds",
+    "max_entries",
+    "max_records",
+    "minimum_output_quantity",
+    "question",
+    "reason",
+    "seconds",
+    "section_name",
+    "slot_x",
+    "slot_y",
+    "steps",
+    "unit_price",
+}
+
+
 def _action_signal(outcome: ActionOutcome) -> str:
-    action = outcome.action.model_dump(mode="json")
-    stable = {
-        key: action[key]
-        for key in (
-            "kind",
-            "target_id",
-            "exact_label",
-            "binding",
-            "item_name",
-            "focus",
-        )
-        if key in action
-    }
+    stable = outcome.action.model_dump(mode="json", exclude=_INCIDENTAL_ACTION_FIELDS)
     return json.dumps(stable, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def _validate_source_ids(draft: AdvisorDraft, corpus: GuideCorpus) -> list[str]:
+def _normalize_and_validate_source_ids(
+    draft: AdvisorDraft,
+    corpus: GuideCorpus,
+) -> tuple[AdvisorDraft, list[str]]:
     known = corpus.source_map()
+    fact_sources = {fact.fact_id: list(fact.source_ids) for fact in corpus.facts}
     ordered: list[str] = []
+    updated_recommendations: list[AdvisorRecommendation] = []
     for recommendation in draft.recommendations:
-        for source_id in recommendation.source_ids:
-            if source_id not in known:
-                raise ValueError(f"advisor cited unknown source ID {source_id!r}")
-            if source_id not in ordered:
-                ordered.append(source_id)
+        resolved_for_rec: list[str] = []
+        unknown_for_rec: list[str] = []
+        for cited_id in recommendation.source_ids:
+            if cited_id in known:
+                if cited_id not in resolved_for_rec:
+                    resolved_for_rec.append(cited_id)
+            elif cited_id in fact_sources:
+                for mapped_source_id in fact_sources[cited_id]:
+                    if mapped_source_id in known and mapped_source_id not in resolved_for_rec:
+                        resolved_for_rec.append(mapped_source_id)
+            else:
+                unknown_for_rec.append(cited_id)
+        if not resolved_for_rec:
+            if unknown_for_rec:
+                raise ValueError(f"advisor cited unknown source ID {unknown_for_rec[0]!r}")
+            raise ValueError("advisor returned no guide attribution")
+        for valid_id in resolved_for_rec[:8]:
+            if valid_id not in ordered:
+                ordered.append(valid_id)
+        updated_recommendations.append(
+            recommendation.model_copy(update={"source_ids": resolved_for_rec[:8]})
+        )
     if not ordered:
         raise ValueError("advisor returned no guide attribution")
+    return draft.model_copy(update={"recommendations": updated_recommendations}), ordered
+
+
+def _validate_source_ids(draft: AdvisorDraft, corpus: GuideCorpus) -> list[str]:
+    _, ordered = _normalize_and_validate_source_ids(draft, corpus)
     return ordered
 
 

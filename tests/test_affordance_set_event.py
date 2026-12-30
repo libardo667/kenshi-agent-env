@@ -48,9 +48,19 @@ def _observation(*, telemetry: TelemetrySnapshot | None = None, stale: bool = Fa
     )
 
 
+LISTED_IN_FULL = {
+    "ui": {"open_inventories_complete": True},
+    "roster_complete": True,
+    "selected_character_ids_complete": True,
+    "nearby_entities_complete": True,
+    "discovered_objects_complete": True,
+    "world_targets_complete": True,
+}
+
+
 def _event() -> AffordanceSetEvent:
     base = enumerate_affordance_set(
-        _observation(telemetry=TelemetrySnapshot(sequence=7))
+        _observation(telemetry=TelemetrySnapshot(sequence=7, **LISTED_IN_FULL))
     ).as_evidence(context_id="pc-1")
     return AffordanceSetEvent.model_validate(
         {

@@ -13,6 +13,15 @@ from pathlib import Path
 from typing import Protocol
 
 LIVE_CONFIG = "config/live.yaml"
+# Environment settings a run honours, wherever that run is started from.
+RUN_OVERRIDES = (
+    "KENSHI_AGENT_OPENROUTER_MODEL",
+    "KENSHI_AGENT_REASONING_EFFORT",
+    "KENSHI_AGENT_ADVISOR_MODEL",
+    "KENSHI_AGENT_ADVISOR_REASONING_EFFORT",
+    "KENSHI_AGENT_ADVISOR_CADENCE_STEPS",
+    "KENSHI_AGENT_ADVISOR_MAX_CALLS",
+)
 # Two modes, because there were never really three.
 #
 # `polite-live` saved and restored the host cursor and foreground window around
@@ -134,6 +143,100 @@ def _add_display_option(parser: argparse.ArgumentParser) -> None:
             "Temporarily switch to the external 1920x1080 display only; the default "
             "keeps the internal panel and external display active."
         ),
+    )
+
+
+def _add_run_options(parser: argparse.ArgumentParser) -> None:
+    """Every option of one agent run, shared by ``run`` and ``remote start``."""
+
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Maximum seconds for each bounded startup wait.",
+    )
+    _add_start_source(parser)
+    _add_agent_options(parser)
+    _add_display_option(parser)
+
+
+def _add_objective_command(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    *,
+    formatter_class: _FormatterFactory,
+) -> None:
+    objective = commands.add_parser(
+        "objective",
+        help="Give the agent that is running something else to do.",
+        description=(
+            "Replace the objective of the run in progress. The agent stops waiting, or "
+            "stops watching the order it gave, and decides again. Orders already given in "
+            "Kenshi stay, the game keeps playing, and the run keeps its remaining turns."
+        ),
+        formatter_class=formatter_class,
+    )
+    objective.add_argument("objective", metavar="TEXT", help="What to do now, in quotes.")
+
+
+def _add_remote_command(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    *,
+    formatter_class: _FormatterFactory,
+) -> None:
+    remote = commands.add_parser(
+        "remote",
+        help="Deploy to, start, steer, watch and pause Kenshi on another computer.",
+        description=(
+            "Work here while Kenshi and its agent run on another computer over SSH. "
+            "Set it up by copying config/remote.example.toml to remote.local.toml."
+        ),
+        formatter_class=formatter_class,
+    )
+    actions = remote.add_subparsers(dest="remote_action", required=True, metavar="ACTION")
+    status = actions.add_parser(
+        "status",
+        help="Show the connection, game, agent, code and mod.",
+        formatter_class=formatter_class,
+    )
+    status.add_argument("--json", action="store_true", help="Print the state as one JSON object.")
+    deploy = actions.add_parser(
+        "deploy",
+        help="Send one commit and rebuild the mod if its source changed.",
+        formatter_class=formatter_class,
+    )
+    deploy.add_argument("revision", nargs="?", default="HEAD", help="Commit to send.")
+    deploy.add_argument(
+        "--close-game",
+        action="store_true",
+        help="If the mod must be rebuilt while Kenshi is open, quicksave and close it.",
+    )
+    start = actions.add_parser(
+        "start",
+        help="Start an agent run there. It continues without this connection.",
+        description=(
+            "Start one agent run. Takes the same options and environment settings as "
+            "'./dev run'. Prompt and corpus files must be part of the deployed commit."
+        ),
+        formatter_class=formatter_class,
+    )
+    _add_run_options(start)
+    watch = actions.add_parser(
+        "watch",
+        help="Follow a run as it happens, reconnecting if the link drops.",
+        formatter_class=formatter_class,
+    )
+    watch.add_argument("run_id", nargs="?", help="Run to follow; the latest when omitted.")
+    _add_objective_command(actions, formatter_class=formatter_class)
+    pause = actions.add_parser(
+        "pause",
+        help="Stop the agent and confirm that Kenshi is paused.",
+        formatter_class=formatter_class,
+    )
+    pause.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Maximum seconds to wait for the agent to stop.",
     )
 
 
@@ -282,15 +385,7 @@ def build_parser(
         ),
         formatter_class=formatter,
     )
-    run.add_argument(
-        "--timeout",
-        type=float,
-        default=60.0,
-        help="Maximum seconds for each bounded startup wait.",
-    )
-    _add_start_source(run)
-    _add_agent_options(run)
-    _add_display_option(run)
+    _add_run_options(run)
     run.set_defaults(resume_launcher=False, preflight_only=False)
 
     commands.add_parser(
@@ -392,6 +487,11 @@ def build_parser(
         type=float,
         default=15.0,
         help="Maximum seconds for safe pause and close confirmation.",
+    )
+    stop.add_argument(
+        "--save",
+        action="store_true",
+        help="Quicksave first, and stay open unless a new save reaches the disk.",
     )
 
     scenario = commands.add_parser(
@@ -551,6 +651,9 @@ def build_parser(
         "--output", type=Path, required=True,
         help="New output bundle directory; publication is atomic and never overwrites.",
     )
+
+    _add_objective_command(commands, formatter_class=formatter)
+    _add_remote_command(commands, formatter_class=formatter)
 
     return parser
 

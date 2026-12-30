@@ -34,6 +34,7 @@
 #include <kenshi/CameraClass.h>
 #include <kenshi/Dialogue.h>
 #include <kenshi/Faction.h>
+#include <kenshi/GameData.h>
 #include <kenshi/GameWorld.h>
 #include <kenshi/ZoneManager.h>
 #include <kenshi/Globals.h>
@@ -102,6 +103,7 @@
 #include <cmath>
 #include <exception>
 #include <iomanip>
+#include <algorithm>
 #include <deque>
 #include <locale>
 #include <map>
@@ -115,12 +117,15 @@
 #include "ItemTypeVocabulary.generated.h"
 #include "TaskTypeVocabulary.generated.h"
 #include "InventoryScreenSemantics.h"
+#include "InventoryTransferSemantics.h"
 #include "NativeCommandProtocol.h"
 #include "NativeCommandTiming.h"
 #include "NativeMovementSemantics.h"
+#include "RequestFileWatch.h"
 #include "ResourceProductionSemantics.h"
 #include "RuntimeContextMenuSemantics.h"
 #include "WorldTargetProtocol.h"
+#include "WoundTelemetry.h"
 
 // The declaration `kenshi/gui/ContextMenu.h` would have supplied, restated here
 // because that header cannot be included.
@@ -163,29 +168,39 @@ namespace
     const float WORLD_CONTEXT_TARGET_RADIUS = 2000.0f;
     const int MAX_NEAR_WORLD_CONTEXT_BUILDINGS = 128;
     const int MAX_OUTER_WORLD_CONTEXT_BUILDINGS = 256;
+    // For the searches that want every building of some kind around here. A
+    // town has well over a thousand once its furniture is counted, and an ore
+    // deposit is a building too: at 256 the deposits outside town were missing
+    // for as long as somebody stood in it. The lookups that go through every
+    // object category keep the smaller limit, or one miss would repeat a search
+    // this size a hundred times.
+    const int MAX_SCANNED_BUILDINGS = 8192;
+    const float PLACE_SCAN_RADIUS = 3000.0f;
     const unsigned int MAX_WORLD_CONTEXT_TARGETS = 128;
     // Nearest targets asked what they afford, per snapshot. The frontier
     // needs each (kind, task) pair once, not every target every 500ms, and
     // the agent can only act on what is near it. Unprobed targets say so.
     const unsigned int MAX_PROBED_WORLD_TARGETS = 16;
     // Probing builds a context menu and walks the whole task vocabulary per
-    // target, so nearby people get a tighter budget than world targets: there
-    // are more of them, and only the close ones are actionable anyway.
-    const unsigned int MAX_PROBED_NEARBY_CHARACTERS = 8;
+    // target. Raised from 8 to 32 so crowded bars, town squares, and multi-NPC
+    // fights do not leave nearby characters unprobed.
+    const unsigned int MAX_PROBED_NEARBY_CHARACTERS = 32;
     // Full-discovery scan. Every object category Kenshi declares is asked, so
     // a category nobody anticipated is found rather than excluded by omission.
-    // It reuses the existing radii rather than introducing its own, so
-    // "nearby" means one thing across telemetry, discovery, and command lookup.
-    const int MAX_DISCOVERED_PER_CATEGORY = 8;
-    // Objects probed per 500ms snapshot. The frontier needs each (category,
-    // task) pair once, not every object every snapshot.
-    const unsigned int MAX_DISCOVERY_PROBES_PER_SNAPSHOT = 48;
+    // Anchor spatial categories are also scanned every snapshot in the near
+    // band and sorted nearest-first so nearby beds, doors, chests, cages, and
+    // ground items never flicker out during category rotation.
+    const int MAX_DISCOVERED_PER_CATEGORY = 16;
+    // Objects probed per 500ms snapshot, and maximum discovered entries
+    // serialized into `discovered_objects` (prioritizing actionable objects).
+    const unsigned int MAX_DISCOVERY_PROBES_PER_SNAPSHOT = 96;
+    const unsigned int MAX_EMITTED_DISCOVERED_OBJECTS = 128;
     // Categories examined per snapshot, advancing each time so every one is
     // reached within a few snapshots instead of the later ones starving.
     const unsigned int DISCOVERY_CATEGORIES_PER_SNAPSHOT = 24;
     // Characters live in their own index and are the richest target
     // class, so they are scanned every snapshot rather than by rotation.
-    const int MAX_DISCOVERED_CHARACTERS = 16;
+    const int MAX_DISCOVERED_CHARACTERS = 32;
     const unsigned int MAX_KNOWN_MAP_DESTINATIONS = 64;
     // Raised from 64 after button-priority passes pushed dialogue options -
     // which are TextBox widgets, walked last - out of the export entirely.
@@ -220,6 +235,9 @@ namespace
         json << std::setprecision(7);
 
         Character* selected = player != NULL ? player->selectedCharacter.getCharacter() : NULL;
+        // Everything around the squad is searched for from whoever is selected.
+        const bool lookedAround = ou != NULL && player != NULL &&
+            selected != NULL && selected->isValid();
         const lektor<Character*>* characters = NULL;
         if (player != NULL)
             characters = &player->getAllPlayerCharacters();
@@ -528,21 +546,6 @@ namespace
         json << "\"management_screen_open\":" << JsonBool(managementOpen) << ",";
         json << "\"management_tab\":" << managementTab << ",";
         json << "\"open_inventory_windows\":" << openInventoryWindows << ",";
-        // Whether Kenshi considers a shop trade to be in progress, by its own
-        // static answer rather than by our inference from who owns a window.
-        // The transfer routes a priced trade through the engine's adjudicator
-        // and an unpriced one through the inventory model, and this is the
-        // switch between them -- so it is exported, because a switch that
-        // silently reads NULL would move a shopkeeper's goods for free.
-        {
-            Character* npcTrader = InventoryGUI::getNPCTrader();
-            json << "\"shop_trader_name\":";
-            if (npcTrader != NULL && npcTrader->isValid())
-                json << "\"" << JsonEscape(npcTrader->getName()) << "\"";
-            else
-                json << "null";
-            json << ",";
-        }
         AppendOpenInventories(json, gui, selected);
         json << "\"dialogue_open\":" << JsonBool(dialogueOpen) << ",";
         std::string dialogueTargetId;
@@ -835,6 +838,24 @@ namespace
                 json << "\"conscious\":" << JsonBool(!character->isUnconcious()) << ",";
                 json << "\"down\":" << JsonBool(character->isDown()) << ",";
                 json << "\"crippled\":" << JsonBool(character->isCrippled()) << ",";
+                // RE_Kenshi RVA-remapped methods are safe to read on Character
+                // across game builds. A raw struct offset is not until this
+                // build is seen using it, so the getting-eaten state stays
+                // unexported.
+                const SlaveStateEnum slaveState = character->isSlave();
+                json << "\"enslaved\":"
+                     << JsonBool(
+                            slaveState == IS_SLAVE ||
+                            slaveState == ESCAPING_SLAVE)
+                     << ",";
+                json << "\"stealth\":"
+                     << JsonBool(character->isStealthMode()) << ",";
+                // Kenshi's own medical update in this build reads this member at
+                // the declared offset; see game_sources/research/wounds.
+                json << "\"in_bed\":"
+                     << JsonBool(character->inSomething == IN_BED) << ",";
+                json << "\"imprisoned\":"
+                     << JsonBool(character->inSomething == IN_PRISON) << ",";
                 json << "\"position\":";
                 AppendVector3(json, position);
                 json << ",\"movement_speed\":" << character->getMovementSpeed() << ",";
@@ -887,15 +908,12 @@ namespace
                     // that run. Null meant "never exported", and nothing said so.
                     json << "\"bleeding_rate\":"
                          << medical->currentBleedRate << ",";
-                    // Per-limb condition. `currentBleedRate` is whole-body
-                    // blood loss and says nothing about a wound getting worse:
-                    // Kenshi degenerates untreated damage per part
-                    // (`HealthPartStatus::update` takes a degenerationRate), so
-                    // a leg can be deteriorating while the bleed rate reads
-                    // zero. Watched happening live with no way to see it.
+                    KenshiAgentTelemetry::AppendKnockoutFacts(json, *medical);
+                    // The bleed rate is whole-body blood loss and says nothing
+                    // about a wound getting worse. See
+                    // game_sources/research/wounds.
                     //
-                    // This is also what distinguishes "cannot move" from "slow":
-                    // legs damaged past the KO point make a character crawl
+                    // Legs damaged past the KO point make a character crawl
                     // until bandaged, which is movement, not immobility.
                     json << "\"body_parts\":[";
                     bool firstPart = true;
@@ -915,9 +933,7 @@ namespace
                         firstPart = false;
                         json << "{";
                         json << "\"name\":\"" << JsonEscape(partData->name) << "\",";
-                        json << "\"current_hp\":" << part->flesh << ",";
-                        json << "\"max_hp\":" << part->_maxHealth << ",";
-                        json << "\"wear_damage\":" << part->wearDamage << ",";
+                        KenshiAgentTelemetry::AppendWoundFacts(json, *part);
                         json << "\"bleeding_rate\":"
                              << part->getExtraBleedingAmount() << ",";
                         json << "\"missing\":" << JsonBool(part->isDead());
@@ -1141,7 +1157,9 @@ namespace
         // (`open_inventories_complete`) are the pattern; these were the ones
         // that stayed quiet.
         json << "\"nearby_entities_complete\":"
-             << JsonBool(nearbyCharacterCount < MAX_NEARBY_CHARACTERS)
+             << JsonListedInFull(
+                    lookedAround,
+                    nearbyCharacterCount < MAX_NEARBY_CHARACTERS)
              << ",";
         // `selection_orderable_tasks` was published here and has been removed.
         //
@@ -1159,7 +1177,7 @@ namespace
         json << ",";
         bool discoveredObjectsComplete = true;
         json << "\"discovered_objects\":[";
-        if (ou != NULL && player != NULL && selected != NULL && selected->isValid())
+        if (lookedAround)
         {
             AppendDiscoveredObjects(
                 json,
@@ -1169,8 +1187,9 @@ namespace
                 selected->getPosition(),
                 discoveredObjectsComplete);
         }
-        json << "],";
-        bool worldTargetScanAtCapacity = false;
+        json << "],\"discovered_objects_complete\":"
+             << JsonListedInFull(lookedAround, discoveredObjectsComplete) << ",";
+        bool worldTargetsComplete = true;
         json << "\"world_targets\":[";
         bool firstWorldTarget = true;
         if (player != NULL &&
@@ -1191,14 +1210,27 @@ namespace
                 std::vector<KenshiAgentTelemetry::AdvertisedTask> advertised;
                 const bool menuAsked =
                     ProbeMenuOrders(player, target, advertised);
-                if (!menuAsked ||
-                    !HasAdvertisedTask(advertised, FIRST_AID_ORDER))
+                if (!menuAsked || advertised.empty())
                 {
                     continue;
                 }
                 const std::string targetId = StableEntityId(target);
                 if (targetId.empty())
                     continue;
+                const bool hasFirstAid =
+                    HasAdvertisedTask(advertised, FIRST_AID_ORDER);
+                std::string defaultTask = "first_aid";
+                if (!hasFirstAid)
+                {
+                    defaultTask = advertised[0].name;
+                    for (size_t chIdx = 0; chIdx < defaultTask.size(); ++chIdx)
+                    {
+                        defaultTask[chIdx] = static_cast<char>(
+                            std::tolower(
+                                static_cast<unsigned char>(
+                                    defaultTask[chIdx])));
+                    }
+                }
                 if (!firstWorldTarget)
                     json << ",";
                 firstWorldTarget = false;
@@ -1212,8 +1244,12 @@ namespace
                 AppendVector3(json, targetPosition);
                 json << ",\"distance\":"
                      << Distance(targetPosition, selectedPosition) << ",";
-                json << "\"context_actions\":[\"first_aid\"],";
-                json << "\"default_task\":\"first_aid\",";
+                if (hasFirstAid)
+                    json << "\"context_actions\":[\"first_aid\"],";
+                else
+                    json << "\"context_actions\":[],";
+                json << "\"default_task\":\""
+                     << JsonEscape(defaultTask) << "\",";
                 KenshiAgentTelemetry::AppendAdvertisedTasks(
                     json,
                     true,
@@ -1238,17 +1274,8 @@ namespace
                 selectedPosition,
                 WORLD_CONTEXT_TARGET_RADIUS,
                 BUILDING,
-                MAX_OUTER_WORLD_CONTEXT_BUILDINGS,
+                MAX_SCANNED_BUILDINGS,
                 selected);
-            worldTargetScanAtCapacity =
-                IsWorldTargetScanAtCapacity(
-                    static_cast<unsigned int>(nearBuildings.size()),
-                    static_cast<unsigned int>(
-                        MAX_NEAR_WORLD_CONTEXT_BUILDINGS)) ||
-                IsWorldTargetScanAtCapacity(
-                    static_cast<unsigned int>(outerBuildings.size()),
-                    static_cast<unsigned int>(
-                        MAX_OUTER_WORLD_CONTEXT_BUILDINGS));
             std::vector<NaturalResourceTargetSnapshot> candidates;
             std::map<std::string, RootObject*> candidateObjects;
             AppendNaturalResourceCandidates(
@@ -1263,6 +1290,13 @@ namespace
                 selectedPosition,
                 candidates,
                 candidateObjects);
+            // The wide search covers the near one, so only its limit matters.
+            worldTargetsComplete =
+                !IsWorldTargetScanAtCapacity(
+                    static_cast<unsigned int>(outerBuildings.size()),
+                    static_cast<unsigned int>(
+                        MAX_SCANNED_BUILDINGS)) &&
+                candidateObjects.size() <= MAX_WORLD_CONTEXT_TARGETS;
             std::vector<NaturalResourceTargetSnapshot> targets =
                 SelectNearestNaturalResourceTargets(
                     candidates,
@@ -1300,7 +1334,13 @@ namespace
                 json << SerializeNaturalResourceTarget(*it);
             }
         }
-        json << "],";
+        json << "],\"world_targets_complete\":"
+             << JsonListedInFull(lookedAround, worldTargetsComplete) << ",";
+        bool placesComplete = true;
+        json << "\"places\":[";
+        AppendPlaces(json, selected, characters, placesComplete);
+        json << "],\"places_complete\":"
+             << JsonListedInFull(lookedAround, placesComplete) << ",";
         bool knownMapDestinationsTruncated = false;
         json << "\"known_map_destinations\":[";
         if (selected != NULL && selected->isValid())
@@ -1364,7 +1404,11 @@ namespace
                 json << "}";
             }
         }
-        json << "],";
+        json << "],\"known_map_destinations_complete\":"
+             << JsonListedInFull(
+                    lookedAround && shou != NULL && shou->townList != NULL,
+                    !knownMapDestinationsTruncated)
+             << ",";
         json << "\"warnings\":["
              << "\"Partial telemetry only: body-part wounds, "
              << "getting-eaten state, imprisonment/enslavement, "
@@ -1377,17 +1421,6 @@ namespace
         {
             json << ",\"The live ShopTrader registry exceeded its bounded capacity; "
                  << "shop_inventory_owner is incomplete.\"";
-        }
-        if (worldTargetScanAtCapacity)
-        {
-            json << ",\"The nearby building scan reached its bounded capacity; "
-                 << "world_targets may be incomplete.\"";
-        }
-        if (knownMapDestinationsTruncated)
-        {
-            json << ",\"The discovered settlement list exceeded its bounded "
-                 << "capacity; known_map_destinations contains the nearest "
-                 << "markers only.\"";
         }
         json
              << "]";
@@ -1531,10 +1564,10 @@ namespace
     // Watching the file is the same handshake with the middleman removed. The
     // update hook already runs every frame on the game thread, which is exactly
     // where a request has to be read anyway.
-    bool NativeCommandRequestChanged()
+    KenshiAgentTelemetry::RequestFileWatch::Stamp NativeCommandRequestStamp()
     {
         if (g_outputDirectory.empty())
-            return false;
+            return 0;
         std::wstring path = g_outputDirectory;
         if (!path.empty() && path[path.size() - 1] != L'\\')
             path += L'\\';
@@ -1546,34 +1579,17 @@ namespace
                 GetFileExInfoStandard,
                 &attributes))
         {
-            return false;
+            return 0;
         }
         const FILETIME& written = attributes.ftLastWriteTime;
-        if (written.dwLowDateTime != g_pendingRequestWriteLow ||
-            written.dwHighDateTime != g_pendingRequestWriteHigh)
-        {
-            // Changed this frame. Note it and wait: reading now can catch a
-            // half-written file, which the hotkey handshake used to make
-            // impossible by only firing once the writer had finished. Measured
-            // live, an otherwise valid request came back `malformed_request`
-            // three times in a row for exactly this reason.
-            g_pendingRequestWriteLow = written.dwLowDateTime;
-            g_pendingRequestWriteHigh = written.dwHighDateTime;
-            return false;
-        }
-        if (written.dwLowDateTime == g_lastRequestWriteLow &&
-            written.dwHighDateTime == g_lastRequestWriteHigh)
-        {
-            return false;
-        }
-        // A first sighting is not a new request: the file may have been left by
-        // an earlier session, and replaying it would issue a command nobody
-        // asked for this run.
-        const bool firstSighting =
-            g_lastRequestWriteLow == 0 && g_lastRequestWriteHigh == 0;
-        g_lastRequestWriteLow = written.dwLowDateTime;
-        g_lastRequestWriteHigh = written.dwHighDateTime;
-        return !firstSighting;
+        return (static_cast<KenshiAgentTelemetry::RequestFileWatch::Stamp>(
+                    written.dwHighDateTime) << 32) |
+            written.dwLowDateTime;
+    }
+
+    bool NativeCommandRequestChanged()
+    {
+        return g_requestFileWatch.Changed(NativeCommandRequestStamp());
     }
 
     void PlayerInterfaceUpdateHook(PlayerInterface* player)
@@ -1706,6 +1722,9 @@ __declspec(dllexport) void startPlugin()
     g_processGeneration = CreateProcessGeneration();
     ResetSessionState();
     g_outputDirectory = KenshiAgentTelemetry::ResolveTelemetryDirectory();
+    // Before anything is published: a request can only be meant for this
+    // session if it is written after this session has said it exists.
+    g_requestFileWatch.Arm(NativeCommandRequestStamp());
     WriteStatus(
         "starting",
         "Installing Kenshi title/player/context telemetry and ShopTrader lifecycle hooks.");

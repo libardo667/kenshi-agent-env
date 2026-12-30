@@ -23,12 +23,15 @@ from ..core.planning import (
     PlanEnvelope,
     PlanStep,
 )
+from ..core.telemetry import NativeCommandAcknowledgement, NativeCommandStatus
 from ..core.transport import (
+    ActionReceipt,
     CommandDispatchContext,
     Transition,
 )
 from ..core.world import WorldStateRevision
 from ..input_boundary import ExecutionToken
+from ..native_results import explain_native_result
 from ..operation_authority import AuthorizationDecision
 from ..operation_definitions import BoundOperation, OperationTerminal, TerminalOwner
 from ..planning import (
@@ -71,6 +74,71 @@ def _authored_recipient_kwargs(bound: BoundOperation) -> dict[str, Any]:
         "authored_selection": list(basis.selection),
         "authored_explicit_recipients": list(basis.explicit_recipients),
     }
+
+
+def _latest_acknowledgement(
+    receipt: ActionReceipt,
+    observation: Observation,
+    command_id: str,
+    *,
+    succeeded: bool,
+) -> NativeCommandAcknowledgement | None:
+    """What the mod last said about this order, not what it said on taking it.
+
+    This does not ask whether the observation is later than the receipt. A
+    revision counts telemetry and camera frames separately, and the reading taken
+    at dispatch often has the newer frame, so neither is later than the other.
+    Every finished walk of the live run of 2026-12-30 was reported to the agent as
+    "accepted: issued" for that reason. The mod's answers about one order only
+    move forward, so the sequence they were given at settles it.
+    """
+
+    held = receipt.native_acknowledgement
+    if observation.telemetry is None:
+        return held
+    latest = observation.telemetry.controller_commands.command_for(
+        # An order adopted from an earlier command keeps that command's ID.
+        held.command_id if held is not None else command_id
+    )
+    if latest is None:
+        return held
+    if (
+        held is not None
+        and held.status is not NativeCommandStatus.ACCEPTED
+        and latest.status is NativeCommandStatus.ACCEPTED
+    ):
+        return held
+    if succeeded and latest.status in {
+        NativeCommandStatus.CANCELLED,
+        NativeCommandStatus.REJECTED,
+    }:
+        # The operation got what it was for without this order finishing, as when
+        # the attackers are gone before a retreat is. Whoever handled it decides
+        # whether it worked.
+        return held
+    return latest
+
+
+def _unfinished(handled: OperationResult, receipt: ActionReceipt) -> dict[str, str]:
+    """How the receipt of an operation that did not succeed says so.
+
+    Being cut short to ask the agent is not a failure. The order goes on without
+    anybody watching, and may turn out to have finished in the meantime.
+    """
+
+    message = handled.reason or receipt.message
+    if not handled.handed_back:
+        return {
+            "error_type": f"Operation{handled.status.value.capitalize()}",
+            "message": message,
+        }
+    answer = receipt.native_acknowledgement
+    if answer is not None and answer.status is NativeCommandStatus.COMPLETED:
+        message += (
+            f" Kenshi has finished this order since: {answer.reason}."
+            f"{explain_native_result(answer.reason)}"
+        )
+    return {"error_type": "OperationInterrupted", "message": message}
 
 
 def _no_causal_transition_reason(
@@ -166,6 +234,7 @@ class KernelResult:
     staged_patch: object | None = None
     interrupted: bool = False
     pause_before_replan: bool = False
+    handed_back: bool = False
 
 
 class ExecutionKernel:
@@ -358,6 +427,7 @@ class ExecutionKernel:
                 staged_patch=handled.staged_patch,
                 interrupted=handled.status is OperationStatus.INTERRUPTED,
                 pause_before_replan=handled.pause_before_replan,
+                handed_back=handled.handed_back,
             )
 
         if bound.definition.controller_verified or (
@@ -600,6 +670,41 @@ class ExecutionKernel:
                         ),
                     }
                 )
+            elif (
+                receipt.completed_at_revision is None
+                or transition.observation.world_revision.is_later_than(
+                    receipt.completed_at_revision
+                )
+            ):
+                start_rev = receipt.started_after_revision or command.based_on_revision
+                receipt = receipt.model_copy(
+                    update={
+                        "completed_at_revision": transition.observation.world_revision,
+                        "causal_revision_advanced": (
+                            transition.observation.world_revision.is_later_than(
+                                start_rev
+                            )
+                        ),
+                    }
+                )
+            receipt = receipt.model_copy(
+                update={
+                    "native_acknowledgement": _latest_acknowledgement(
+                        receipt,
+                        transition.observation,
+                        command.command_id,
+                        succeeded=handled.succeeded,
+                    )
+                }
+            )
+            transition = transition.model_copy(update={"receipt": receipt})
+            if (
+                handled.status is not OperationStatus.SUCCEEDED
+                and transition.receipt.error_type is None
+            ):
+                receipt = transition.receipt.model_copy(
+                    update=_unfinished(handled, transition.receipt)
+                )
                 transition = transition.model_copy(update={"receipt": receipt})
             try:
                 latest = self.hooks.observe_transition(
@@ -624,6 +729,17 @@ class ExecutionKernel:
                     reason=f"Command causality validation failed: {exc}",
                 )
         elif transition is not None:
+            if (
+                handled.status is not OperationStatus.SUCCEEDED
+                and transition.receipt.error_type is None
+            ):
+                transition = transition.model_copy(
+                    update={
+                        "receipt": transition.receipt.model_copy(
+                            update=_unfinished(handled, transition.receipt)
+                        )
+                    }
+                )
             latest = self.hooks.observe_transition(
                 request.plan,
                 request.step,

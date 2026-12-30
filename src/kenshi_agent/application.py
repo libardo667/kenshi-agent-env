@@ -44,6 +44,7 @@ from .memory_compaction import (
     MemoryCompactionError,
     build_lossless_compaction_candidate,
 )
+from .objective_inbox import ObjectiveInbox
 from .planners import (
     HeuristicPlanner,
     OpenAIPlanner,
@@ -666,6 +667,7 @@ async def _run_command(
             scenario=config.runtime.scenario,
             scenario_attestation=config.runtime.scenario_attestation,
             reporter=reporter,
+            objective_inbox=ObjectiveInbox(run_dir),
         )
         summary = await runtime.run(
             max_steps=args.steps or config.runtime.max_steps,

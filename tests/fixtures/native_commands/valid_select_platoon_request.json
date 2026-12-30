@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.6",
+  "command_id": "cmd-12468ace13579bdf02468ace13579bd2",
+  "command": "select_platoon",
+  "control_mode": "native_assisted",
+  "identity_session_id": "session-0000000000000001-0000000000000001",
+  "based_on_revision": {
+    "telemetry_sequence": 23,
+    "frame_sequence": 8,
+    "capability_epoch": 2,
+    "observed_at_monotonic": 31.5
+  },
+  "selected_character_ids": [
+    "entity-bark"
+  ],
+  "target_id": "platoon-Nameless_1",
+  "context_action": "",
+  "bearing_degrees": 0.0,
+  "distance_units": 0.0,
+  "minimum_output_quantity": 1,
+  "destination_id": "",
+  "section_name": "",
+  "save_name": "",
+  "game_start_id": "",
+  "slot_x": 0,
+  "slot_y": 0,
+  "dialogue_option_index": -1,
+  "dialogue_option_text": "",
+  "paused": false,
+  "speed_multiplier": 0.0,
+  "quantity": 0,
+  "item_name": "",
+  "unit_price": 0
+}

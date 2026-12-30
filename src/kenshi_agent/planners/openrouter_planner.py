@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ..affordances import (
     AffordanceChoiceError,
@@ -22,6 +22,7 @@ from ..hosted_continuation import (
     CONTINUE_STRUCTURED_JSON_SUFFIX,
     TRUNCATED_FINISH_REASONS,
     assistant_continuation,
+    structured_json_was_truncated,
 )
 from ..planner_context import render_planner_payload
 from .base import (
@@ -81,6 +82,43 @@ def _json_body(content: str) -> str:
     if start > 0 and end > start:
         text = text[start : end + 1]
     return text
+
+
+def _strip_trailing_json_commas(text: str) -> str:
+    """Remove trailing commas before `}` or `]` outside JSON string literals."""
+
+    out: list[str] = []
+    in_string = False
+    escaped = False
+    length = len(text)
+    index = 0
+    while index < length:
+        ch = text[index]
+        if in_string:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            index += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            index += 1
+            continue
+        if ch == ",":
+            lookahead = index + 1
+            while lookahead < length and text[lookahead] in " \t\r\n":
+                lookahead += 1
+            if lookahead < length and text[lookahead] in "}]":
+                index += 1
+                continue
+        out.append(ch)
+        index += 1
+    return "".join(out)
 
 
 def _field(value: object, name: str) -> object | None:
@@ -418,7 +456,17 @@ class OpenRouterPlanner(Planner):
             response_parts.append(
                 message.content if isinstance(message.content, str) else ""
             )
-            if diagnostics.finish_reason not in TRUNCATED_FINISH_REASONS:
+            truncated = diagnostics.finish_reason in TRUNCATED_FINISH_REASONS
+            if not truncated:
+                combined_so_far = "".join(response_parts)
+                if combined_so_far.strip():
+                    try:
+                        response_model.model_validate_json(
+                            _strip_trailing_json_commas(_json_body(combined_so_far))
+                        )
+                    except ValidationError as exc:
+                        truncated = structured_json_was_truncated(exc)
+            if not truncated:
                 break
             aggregate = _aggregate_diagnostics(
                 segments,
@@ -472,7 +520,11 @@ class OpenRouterPlanner(Planner):
                 "completes."
             )
         try:
-            document = json.loads(_json_body(combined_response))
+            raw_json_body = _json_body(combined_response)
+            try:
+                document = json.loads(raw_json_body)
+            except json.JSONDecodeError:
+                document = json.loads(_strip_trailing_json_commas(raw_json_body))
             compiled = compile_hosted_plan_proposal(
                 document,
                 observation=observation,

@@ -92,6 +92,7 @@ class OperationMonitorPort(Protocol):
         command: CommandDispatchContext,
         token: ExecutionToken | None,
         allow_concurrent_planning: bool,
+        heed_squad_alarm: bool = True,
         finalize: MonitorFinalizer | None = None,
         observation: Observation | None = None,
     ) -> MonitoredOperationResult: ...

@@ -27,11 +27,13 @@ from ...core.operation import (
     GAME_SPEED_MULTIPLIER_BY_GEAR,
     Action,
     ActivateUIControlAction,
+    AssignCharacterToPlatoonAction,
     ConfirmCharacterEditorAction,
     ControlMode,
     KeyAction,
     OpenTradeWindowAction,
     PauseAction,
+    PerformObjectOrderAction,
     SelectDialogueOptionAction,
     SetSpeedAction,
     TransferItemAction,
@@ -56,6 +58,11 @@ from ...core.transport import (
 )
 from ...core.world import WorldStateRevision
 from ...input_boundary import ExecutionToken
+from ...native_results import explain_native_result
+from ...operation_binders import (
+    character_has_clearable_jobs,
+    is_non_character_discovered_object,
+)
 from ...telemetry import TelemetryReader, TelemetryReadError
 
 NATIVE_COMMAND_REQUEST_FILE = "native_command.request.json"
@@ -157,6 +164,11 @@ def _transfer_precondition_error(
 _TARGET_ONLY_WIRE_COMMANDS: frozenset[str] = frozenset(
     {
         native_commands.NATIVE_SQUAD_SELECTION_WIRE_COMMAND,
+        native_commands.NATIVE_ADD_SQUAD_SELECTION_WIRE_COMMAND,
+        native_commands.NATIVE_REMOVE_SQUAD_SELECTION_WIRE_COMMAND,
+        native_commands.NATIVE_SELECT_PLATOON_WIRE_COMMAND,
+        native_commands.NATIVE_SPLIT_PLATOON_WIRE_COMMAND,
+        native_commands.NATIVE_CLEAR_CHARACTER_JOBS_WIRE_COMMAND,
         native_commands.NATIVE_SQUAD_REGROUP_WIRE_COMMAND,
     }
 )
@@ -174,6 +186,63 @@ def _target_only_command_error(
         matches = [member for member in telemetry.roster if member.id == target_id]
         if len(matches) != 1:
             return "Native squad-selection target is absent or ambiguous at issue time."
+        return None
+    if wire_command == native_commands.NATIVE_ADD_SQUAD_SELECTION_WIRE_COMMAND:
+        if not telemetry.selected_character_ids_complete:
+            return "Native multi-selection addition requires complete current selection state."
+        matches = [member for member in telemetry.roster if member.id == target_id]
+        if len(matches) != 1 or matches[0].alive is False:
+            return "Native multi-selection target is absent or dead at issue time."
+        if target_id in selected_ids:
+            return "Native multi-selection target is already selected at issue time."
+        return None
+    if wire_command == native_commands.NATIVE_REMOVE_SQUAD_SELECTION_WIRE_COMMAND:
+        if not telemetry.selected_character_ids_complete:
+            return "Native multi-selection removal requires complete current selection state."
+        if len(selected_ids) < 2:
+            return "Native multi-selection removal requires at least two selected characters."
+        matches = [member for member in telemetry.roster if member.id == target_id]
+        if len(matches) != 1 or target_id not in selected_ids:
+            return "Native multi-selection removal target is absent or unselected at issue time."
+        return None
+    if wire_command == native_commands.NATIVE_SELECT_PLATOON_WIRE_COMMAND:
+        if not telemetry.platoons_complete or not telemetry.selected_character_ids_complete:
+            return "Native platoon selection requires complete platoon and selection state."
+        platoons = [platoon for platoon in telemetry.platoons if platoon.id == target_id]
+        if len(platoons) != 1:
+            return "Native platoon selection target is absent or ambiguous at issue time."
+        roster_by_id = {member.id: member for member in telemetry.roster}
+        living = [
+            mid
+            for mid in platoons[0].member_ids
+            if mid in roster_by_id and roster_by_id[mid].alive is not False
+        ]
+        if not living:
+            return "Native platoon selection target has no living members at issue time."
+        return None
+    if wire_command == native_commands.NATIVE_SPLIT_PLATOON_WIRE_COMMAND:
+        if not telemetry.platoons_complete or not telemetry.roster_complete:
+            return "Native platoon split requires complete roster and platoon state."
+        matches = [member for member in telemetry.roster if member.id == target_id]
+        if len(matches) != 1 or matches[0].alive is False:
+            return "Native platoon split target is absent or dead at issue time."
+        platoons = [
+            platoon
+            for platoon in telemetry.platoons
+            if platoon.id == matches[0].platoon_id
+        ]
+        if len(platoons) != 1 or len(platoons[0].member_ids) < 2:
+            return "Native platoon split target is already in a solo platoon at issue time."
+        return None
+    if wire_command == native_commands.NATIVE_CLEAR_CHARACTER_JOBS_WIRE_COMMAND:
+        matches = [member for member in telemetry.roster if member.id == target_id]
+        if len(matches) != 1 or matches[0].alive is False:
+            return "Native clear-jobs target is absent or dead at issue time."
+        if not character_has_clearable_jobs(matches[0]):
+            return (
+                "Native clear-jobs target has no clearable jobs or non-slave "
+                "permanent jobs at issue time."
+            )
         return None
     if wire_command == native_commands.NATIVE_SQUAD_REGROUP_WIRE_COMMAND:
         matches = [
@@ -358,22 +427,19 @@ class KenshiControlSurface:
             return await self._finish_transition(action_receipt, command)
 
         async with self.controller.safety_input_lease():
-            observation = await self._port.observe_without_capture()
-            telemetry = observation.telemetry
-            if observation.telemetry_stale or telemetry is None:
+            # Only the clock is read, so this works while something else in the
+            # snapshot cannot be.
+            clock = self.telemetry_reader.read_clock()
+            if clock.stale:
                 raise RuntimeError(
                     "Control pause requires fresh canonical telemetry inside its safety lease."
                 )
-            age = observation.telemetry_age_seconds
-            if age is None or age > self.telemetry_reader.max_age_seconds:
-                raise RuntimeError(
-                    "Control pause telemetry age is unknown or exceeds its freshness ceiling."
-                )
-            if not telemetry.game.loaded or "game.pause" not in telemetry.capabilities:
+            game = clock.snapshot.game
+            if not game.loaded or "game.pause" not in clock.snapshot.capabilities:
                 raise RuntimeError(
                     "Control pause requires a loaded game with the pause capability."
                 )
-            if telemetry.game.paused is None:
+            if game.paused is None:
                 raise RuntimeError("Control pause requires a known current pause state.")
             action_receipt = await receipt(action, started, command)
         return await self._finish_transition(action_receipt, command)
@@ -457,6 +523,18 @@ class KenshiControlSurface:
             f"pause key {self.controls_config.pause_key!r}"
         )
 
+    def paused_now(self) -> bool | None:
+        """Whether Kenshi's clock is stopped, or None when nothing fresh says."""
+
+        try:
+            result = self.telemetry_reader.read_clock()
+        except TelemetryReadError:
+            return None
+        return None if result.stale else result.snapshot.game.paused
+
+    def can_pause_without_input(self) -> bool:
+        return self._port.execute_actions and self.native_time_control_available()
+
     def native_time_control_available(self) -> bool:
         """Whether the plug-in can be asked to control the clock right now.
 
@@ -467,7 +545,7 @@ class KenshiControlSurface:
         """
 
         try:
-            result = self.telemetry_reader.read()
+            result = self.telemetry_reader.read_clock()
         except TelemetryReadError:
             return False
         return not result.stale and bool(result.snapshot.identity_session_id)
@@ -511,7 +589,7 @@ class KenshiControlSurface:
         request file changes, so nothing is sent to the desktop at all.
         """
 
-        result = self.telemetry_reader.read()
+        result = self.telemetry_reader.read_clock()
         if result.stale:
             raise RuntimeError("Refusing to control playback from stale telemetry.")
         snapshot = result.snapshot
@@ -882,7 +960,7 @@ class KenshiControlSurface:
         continue_until_terminal: bool = False,
         accepted_is_terminal_error: bool = False,
         minimum_output_quantity: int = 1,
-        running_speed_gear: int = 1,
+        running_speed_gear: int | None = None,
         stationary_speed_gear: int | None = None,
         stationary_phase_ready: StationaryPlaybackGate | None = None,
         expected_actor_id: str | None = None,
@@ -956,6 +1034,7 @@ class KenshiControlSurface:
         acknowledgement_message = (
             f"Native acknowledgement {acknowledgement.status.value!r} "
             f"for {acknowledgement.command_id}: {acknowledgement.reason}."
+            + explain_native_result(acknowledgement.reason)
         )
         messages.append(acknowledgement_message)
 
@@ -1003,6 +1082,7 @@ class KenshiControlSurface:
             messages.append(
                 "Native deferred terminal "
                 f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
+                + explain_native_result(acknowledgement.reason)
             )
             return self._accepted_native_terminal_receipt(
                 action=action,
@@ -1107,7 +1187,7 @@ class KenshiControlSurface:
         primitive_count: int,
         messages: list[str],
         semantic: SemanticActionReceipt | None,
-        running_speed_gear: int,
+        running_speed_gear: int | None,
         stationary_speed_gear: int | None,
         stationary_phase_ready: StationaryPlaybackGate | None,
     ) -> ActionReceipt:
@@ -1147,7 +1227,10 @@ class KenshiControlSurface:
                     "now owns the running movement."
                 )
                 established_speed_gear = 1
-            if running_speed_gear != established_speed_gear:
+            if (
+                running_speed_gear is not None
+                and running_speed_gear != established_speed_gear
+            ):
                 primitive_count += await self._establish_playback_gear(running_speed_gear)
                 expected = GAME_SPEED_MULTIPLIER_BY_GEAR[running_speed_gear]
                 messages.append(
@@ -1186,7 +1269,9 @@ class KenshiControlSurface:
                 primitive_count=primitive_count,
                 messages=messages,
                 semantic=semantic,
-                movement_speed_gear=running_speed_gear,
+                movement_speed_gear=(
+                    running_speed_gear if running_speed_gear is not None else 1
+                ),
                 stationary_speed_gear=stationary_speed_gear,
                 stationary_phase_ready=stationary_phase_ready,
             )
@@ -1525,7 +1610,7 @@ class KenshiControlSurface:
     def _context_action_for_person(
         self,
         wire_command: NativeWireCommand,
-        target: NearbyEntity,
+        target: NearbyEntity | WorldTarget,
         context_action: ContextActionKind | None,
     ) -> ContextActionKind | Literal[""]:
         """The order semantic a person must still advertise, or empty.
@@ -1686,10 +1771,13 @@ class KenshiControlSurface:
                 "Native command requires a current selection containing Kenshi's "
                 "exported primary."
             )
-        if expected_actor_id is not None and selected_ids != [expected_actor_id]:
+        if expected_actor_id is not None and (
+            telemetry.primary_character_id != expected_actor_id
+            or expected_actor_id not in selected_ids
+        ):
             raise RuntimeError(
-                "Native squad regrouping requires actor_id to remain the exact "
-                "current selection at issue time."
+                "Native squad regrouping requires actor_id to remain the primary "
+                "character inside the current selection at issue time."
             )
         # Preconditions first, then one build for every command.
         #
@@ -1827,8 +1915,33 @@ class KenshiControlSurface:
                     "at issue time."
                 )
             return None
+        if wire_command == native_commands.NATIVE_GO_TO_PLACE_WIRE_COMMAND:
+            if sum(place.id == target_id for place in telemetry.places) != 1:
+                return "That building is no longer nearby at issue time."
+            return None
         if wire_command == native_commands.NATIVE_TRANSFER_WIRE_COMMAND:
             return _transfer_precondition_error(action, telemetry)
+        if wire_command == native_commands.NATIVE_ASSIGN_PLATOON_WIRE_COMMAND:
+            if not isinstance(action, AssignCharacterToPlatoonAction):
+                return "Native platoon assignment requires its typed operation."
+            if not telemetry.platoons_complete or not telemetry.roster_complete:
+                return "Native platoon assignment requires complete roster and platoon state."
+            members = [member for member in telemetry.roster if member.id == action.target_id]
+            if len(members) != 1 or members[0].alive is False:
+                return "Native platoon assignment target is absent or dead at issue time."
+            platoons = [
+                platoon
+                for platoon in telemetry.platoons
+                if platoon.id == action.destination_platoon_id
+            ]
+            if len(platoons) != 1:
+                return "Native destination platoon is absent at issue time."
+            if (
+                members[0].platoon_id == platoons[0].id
+                or members[0].id in platoons[0].member_ids
+            ):
+                return "Native platoon assignment target is already in destination platoon."
+            return None
         if wire_command == native_commands.NATIVE_TRADE_WINDOW_WIRE_COMMAND:
             # Both parties, wherever they are observed. Without this the command
             # fell through to the nearby-character lookup and was refused for a
@@ -1870,24 +1983,69 @@ class KenshiControlSurface:
             return _target_only_command_error(
                 wire_command, telemetry, target_id, selected_ids
             )
+        if wire_command == native_commands.NATIVE_OBJECT_ORDER_WIRE_COMMAND:
+            if not isinstance(action, PerformObjectOrderAction):
+                return "Native object order requires a perform_object_order action."
+            if context_action is None:
+                return "Native object order requires an exact order name."
+            object_matches = [
+                found
+                for found in telemetry.orderable_objects()
+                if found.id == target_id
+                and is_non_character_discovered_object(telemetry, found)
+            ]
+            if len(object_matches) != 1:
+                return (
+                    "Native object-order target is absent or ambiguous in current "
+                    "telemetry."
+                )
+            found = object_matches[0]
+            if not found.advertised_tasks_probed:
+                return (
+                    "Native object-order target was not probed this observation, so "
+                    "what it affords is unknown rather than empty."
+                )
+            if str(context_action) not in found.orderable_task_names():
+                return (
+                    f"Native object-order target no longer advertises "
+                    f"{str(context_action)!r}."
+                )
+            return None
         if not target_id:
             return "Native approach requires an exact target_id."
         if self._world_target_advertises(wire_command, target_id, telemetry, context_action):
             return None
-        target = next(
+        target: NearbyEntity | WorldTarget | None = next(
             (entity for entity in telemetry.nearby_entities if entity.id == target_id),
             None,
         )
+        if (
+            target is None
+            and wire_command == native_commands.NATIVE_CHARACTER_ORDER_WIRE_COMMAND
+            and target_id != telemetry.primary_character_id
+        ):
+            target = next(
+                (
+                    world
+                    for world in telemetry.world_targets
+                    if world.kind == "squad_character" and world.id == target_id
+                ),
+                None,
+            )
         if target is None:
             return "Native command target is absent from current nearby telemetry."
         if require_dialogue_target and (
-            not target.is_dialogue_target() or target.conscious is not True
+            not isinstance(target, NearbyEntity)
+            or not target.is_dialogue_target()
+            or target.conscious is not True
         ):
             return (
                 "Native command target lacks exact current conscious non-hostile "
                 "dialogue evidence."
             )
-        if require_vendor_role and not target.is_confirmed_vendor():
+        if require_vendor_role and (
+            not isinstance(target, NearbyEntity) or not target.is_confirmed_vendor()
+        ):
             return "Native command target lacks exact safe current vendor evidence."
         self._context_action_for_person(wire_command, target, context_action)
         return None
@@ -1920,7 +2078,7 @@ class KenshiControlSurface:
         deadline = time.monotonic() + NATIVE_COMMAND_ACK_TIMEOUT_SECONDS
         while True:
             try:
-                result = self.telemetry_reader.read()
+                result = self.telemetry_reader.read_clock()
             except TelemetryReadError:
                 result = None
             if result is not None and not result.stale:
@@ -1934,6 +2092,7 @@ class KenshiControlSurface:
                     if (
                         acknowledgement.based_on_telemetry_sequence != basis
                         or acknowledgement.target_id != request.target_id
+                        or acknowledgement.destination_id != request.destination_id
                         or acknowledgement.bearing_degrees != request.bearing_degrees
                         or acknowledgement.distance_units != request.distance_units
                         or acknowledgement.minimum_output_quantity
@@ -2020,6 +2179,7 @@ class KenshiControlSurface:
         identity = (
             current.command,
             current.target_id,
+            current.destination_id,
             current.bearing_degrees,
             current.distance_units,
             current.minimum_output_quantity,
@@ -2031,6 +2191,7 @@ class KenshiControlSurface:
         previous_identity = (
             previous.command,
             previous.target_id,
+            previous.destination_id,
             previous.bearing_degrees,
             previous.distance_units,
             previous.minimum_output_quantity,

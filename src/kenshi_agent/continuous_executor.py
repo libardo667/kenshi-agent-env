@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .affordances import terminal_affordance_receipt
 from .condition_evaluation import evaluate_conditions
@@ -46,6 +46,8 @@ class PlanExecutionResult:
     # Which steps actually finished, so the plan outcome can say what was done
     # rather than only why the plan stopped.
     completed_step_ids: tuple[str, ...] = ()
+    # The plan was cut short to ask the agent, not because it went wrong.
+    handed_back: bool = False
 
 
 def _unmet_postcondition_reason(
@@ -111,7 +113,14 @@ class ContinuousPlanExecutor:
         observation: Observation,
         *,
         remaining_run_actions: int,
+        heed_news: bool = True,
     ) -> PlanExecutionResult:
+        """Run a plan, or as much of it as still answers what the agent knew.
+
+        The runtime's own single steps do not heed news: one of them is the
+        pause that bad news calls for.
+        """
+
         self.state_store.activate_plan(
             plan.plan_id,
             plan.plan_version,
@@ -123,6 +132,7 @@ class ContinuousPlanExecutor:
                 plan,
                 observation,
                 remaining_run_actions=remaining_run_actions,
+                heed_news=heed_news,
             )
             return result
         finally:
@@ -136,6 +146,7 @@ class ContinuousPlanExecutor:
         observation: Observation,
         *,
         remaining_run_actions: int,
+        heed_news: bool,
     ) -> PlanExecutionResult:
         plan_started_at = self.clock.monotonic()
         plan_started_observation = observation
@@ -212,6 +223,22 @@ class ContinuousPlanExecutor:
                     reason=aborted.reason,
                     reflex_decision=reflex,
                     completed_step_ids=self._completed_step_ids,
+                )
+
+            alarm = self.state_store.news if heed_news else None
+            if alarm is not None:
+                # The steps were chosen before this happened. Whether they are
+                # still what anybody wants is for the agent to say.
+                return replace(
+                    self._abort(
+                        plan,
+                        step,
+                        observation,
+                        actions_completed,
+                        f"Stopped before the step {step.step_id!r} because {alarm}. "
+                        "It was not started, and nothing after it was.",
+                    ),
+                    handed_back=True,
                 )
 
             assumptions = evaluate_conditions(plan.assumptions, observation)
@@ -436,7 +463,7 @@ class ContinuousPlanExecutor:
                     step_id = step.on_success
                     break
 
-                if step_result.pause_before_replan:
+                if step_result.pause_before_replan or step_result.handed_back:
                     self._close_affordance(
                         plan,
                         step,
@@ -461,6 +488,8 @@ class ContinuousPlanExecutor:
                         step_result.reason,
                         emit_step_cancelled=False,
                     )
+                    if step_result.handed_back:
+                        return replace(aborted, handed_back=True)
                     return self._require_pause_before_replan(
                         aborted,
                         observation,
@@ -723,16 +752,7 @@ class ContinuousPlanExecutor:
                 action=StopAction(reason="Cannot confirm a safe pause before replanning."),
                 confidence=1.0,
             )
-        return PlanExecutionResult(
-            observation=result.observation,
-            actions_completed=result.actions_completed,
-            completed=result.completed,
-            terminated=result.terminated,
-            success=result.success,
-            reason=result.reason,
-            reflex_decision=decision,
-            completed_step_ids=result.completed_step_ids,
-        )
+        return replace(result, reflex_decision=decision)
 
     @staticmethod
     def _first_non_true(

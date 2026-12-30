@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from kenshi_agent.core.telemetry import TelemetrySnapshot
+from kenshi_agent.core.telemetry import GameState, TelemetrySnapshot
 from kenshi_agent.telemetry import TelemetryReader, TelemetryReadError, write_snapshot_atomic
 
 
@@ -33,6 +33,37 @@ def test_invalid_protocol_raises(tmp_path: Path) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(TelemetryReadError):
         TelemetryReader(path, retries=1).read()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"roster": [{"id": "somebody", "name": "Somebody", "work": {"unexpected": 1}}]},
+        {"nearby_entities": "not a list"},
+        {"a_field_nobody_declared": 1},
+    ],
+)
+def test_the_clock_is_readable_when_the_rest_is_not(
+    tmp_path: Path, damage: dict[str, object]
+) -> None:
+    path = tmp_path / "telemetry.json"
+    payload = TelemetrySnapshot(
+        sequence=7,
+        identity_session_id="session-1",
+        capabilities=["game.pause"],
+        game=GameState(loaded=True, paused=False),
+    ).model_dump(mode="json")
+    path.write_text(json.dumps(payload | damage), encoding="utf-8")
+    reader = TelemetryReader(path, retries=1)
+
+    with pytest.raises(TelemetryReadError):
+        reader.read()
+
+    clock = reader.read_clock()
+    assert not clock.stale
+    assert clock.snapshot.sequence == 7
+    assert clock.snapshot.identity_session_id == "session-1"
+    assert (clock.snapshot.game.loaded, clock.snapshot.game.paused) == (True, False)
 
 
 def test_protocol_mismatch_precedes_removed_field_validation(tmp_path: Path) -> None:

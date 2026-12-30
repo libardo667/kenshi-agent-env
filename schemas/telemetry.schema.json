@@ -66,6 +66,78 @@
           "default": null,
           "title": "Max Hp"
         },
+        "stun_damage": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stun Damage"
+        },
+        "treated_hp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Treated Hp"
+        },
+        "splinted_hp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Splinted Hp"
+        },
+        "vital": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vital"
+        },
+        "robotic": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Robotic"
+        },
+        "self_healing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Self Healing"
+        },
         "cut_damage": {
           "anyOf": [
             {
@@ -257,6 +329,18 @@
           "default": null,
           "title": "Imprisoned"
         },
+        "in_bed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Bed"
+        },
         "enslaved": {
           "anyOf": [
             {
@@ -364,6 +448,42 @@
           "default": null,
           "title": "Bleeding Rate"
         },
+        "knockout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Knockout Seconds"
+        },
+        "knockout_point": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Knockout Point"
+        },
+        "held_down_by_wounds": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Held Down By Wounds"
+        },
         "food_items": {
           "anyOf": [
             {
@@ -447,7 +567,7 @@
     },
     "CharacterWorkState": {
       "additionalProperties": false,
-      "description": "Independent retained-work channels and current activity.\n\nKenshi's ordinary order queue, configured Jobs, permanent Jobs, and current\ngoal have separate owners and lifetimes. None is inferred from another.\nThe controller-issued command remains separate in ``controller_commands``.",
+      "description": "Independent retained-work channels and current activity.\n\nKenshi's ordinary order queue, configured Jobs, permanent Jobs, and current\ngoal have separate owners and lifetimes. None is inferred from another.\nThe controller-issued command remains separate in ``controller_commands``.\n\n``has_player_orders`` is Kenshi's own answer, not a summary of\n``ordinary_orders``: a lone order to get up off the ground is in the queue,\nbut Kenshi does not count it as one the player gave.",
       "properties": {
         "has_player_orders": {
           "title": "Has Player Orders",
@@ -537,6 +657,17 @@
           "default": true,
           "title": "Advertised Tasks Probed",
           "type": "boolean"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -992,6 +1123,172 @@
       "title": "KnownMapDestination",
       "type": "object"
     },
+    "MachineInput": {
+      "additionalProperties": false,
+      "description": "One thing a machine consumes, and how much of it is loaded.",
+      "properties": {
+        "item": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Item",
+          "type": "string"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "number"
+        },
+        "capacity": {
+          "title": "Capacity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "amount",
+        "capacity"
+      ],
+      "title": "MachineInput",
+      "type": "object"
+    },
+    "MachineProduction": {
+      "additionalProperties": false,
+      "description": "What a machine makes, straight from Kenshi's `ProductionBuilding`.",
+      "properties": {
+        "state": {
+          "enum": [
+            "starved",
+            "full",
+            "normal",
+            "impossible",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "output_item": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Output Item",
+          "type": "string"
+        },
+        "output_quantity": {
+          "title": "Output Quantity",
+          "type": "integer"
+        },
+        "output_capacity": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Capacity"
+        },
+        "output_full": {
+          "title": "Output Full",
+          "type": "boolean"
+        },
+        "output_empty": {
+          "title": "Output Empty",
+          "type": "boolean"
+        },
+        "inputs_empty": {
+          "title": "Inputs Empty",
+          "type": "boolean"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/MachineInput"
+          },
+          "maxItems": 64,
+          "title": "Inputs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "state",
+        "output_quantity",
+        "output_full",
+        "output_empty",
+        "inputs_empty"
+      ],
+      "title": "MachineProduction",
+      "type": "object"
+    },
+    "MachineState": {
+      "additionalProperties": false,
+      "description": "What a player reads off a machine before sending anyone to it.\n\nKenshi treats an ore deposit, a furnace, a well, a farm, a workbench and a\ngenerator as one kind of thing: people operate it, it may want inputs or\npower, and it stops when its output is full. Nothing here is inferred.",
+      "properties": {
+        "function": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Function",
+          "type": "string"
+        },
+        "needs_operating": {
+          "title": "Needs Operating",
+          "type": "boolean"
+        },
+        "needs_work_now": {
+          "title": "Needs Work Now",
+          "type": "boolean"
+        },
+        "operator_capacity": {
+          "minimum": 0,
+          "title": "Operator Capacity",
+          "type": "integer"
+        },
+        "current_operator_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Current Operator Ids",
+          "type": "array"
+        },
+        "current_operators_complete": {
+          "title": "Current Operators Complete",
+          "type": "boolean"
+        },
+        "power_wanted": {
+          "title": "Power Wanted",
+          "type": "number"
+        },
+        "power_on": {
+          "title": "Power On",
+          "type": "boolean"
+        },
+        "has_power": {
+          "title": "Has Power",
+          "type": "boolean"
+        },
+        "production": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineProduction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "function",
+        "needs_operating",
+        "needs_work_now",
+        "operator_capacity",
+        "current_operators_complete",
+        "power_wanted",
+        "power_on",
+        "has_power"
+      ],
+      "title": "MachineState",
+      "type": "object"
+    },
     "NativeCommandAcknowledgement": {
       "additionalProperties": false,
       "properties": {
@@ -1008,14 +1305,22 @@
             "approach_confirmed_vendor",
             "move_to_character",
             "select_squad_member",
+            "add_squad_member_to_selection",
+            "remove_squad_member_from_selection",
+            "select_platoon",
+            "assign_character_to_platoon",
+            "split_character_to_new_platoon",
+            "clear_character_jobs",
             "shift_body_platoon",
             "shift_into_body",
             "regroup_with_squad_member",
             "move_in_direction",
             "travel_to_map_destination",
+            "go_to_place",
             "exit_current_building",
             "perform_context_action",
             "perform_character_order",
+            "perform_object_order",
             "produce_resource_output",
             "transfer_item",
             "open_trade_window",
@@ -1077,7 +1382,7 @@
         },
         "minimum_output_quantity": {
           "default": 1,
-          "maximum": 5,
+          "maximum": 10000,
           "minimum": 1,
           "title": "Minimum Output Quantity",
           "type": "integer"
@@ -1564,6 +1869,10 @@
           ],
           "default": null,
           "title": "Within Trade Range"
+        },
+        "asks_payment": {
+          "title": "Asks Payment",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1571,9 +1880,113 @@
         "owner_kind",
         "player_owned",
         "money",
-        "total_weight"
+        "total_weight",
+        "asks_payment"
       ],
       "title": "OpenInventory",
+      "type": "object"
+    },
+    "Place": {
+      "additionalProperties": false,
+      "description": "One building nearby that has an inside.\n\nWhat it is for and who runs it, as Kenshi records it. What a shop has in\nstock is left out: a player learns that by going in.",
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        },
+        "use": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Use"
+        },
+        "residents": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Residents"
+        },
+        "keeper": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keeper"
+        },
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Faction"
+        },
+        "public": {
+          "title": "Public",
+          "type": "boolean"
+        },
+        "for_sale": {
+          "title": "For Sale",
+          "type": "boolean"
+        },
+        "locked": {
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "squad_inside_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Squad Inside Ids",
+          "type": "array"
+        },
+        "distance": {
+          "minimum": 0.0,
+          "title": "Distance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "public",
+        "for_sale",
+        "locked",
+        "distance"
+      ],
+      "title": "Place",
       "type": "object"
     },
     "PlatoonState": {
@@ -1927,19 +2340,6 @@
           "default": null,
           "title": "Character Editor Open"
         },
-        "shop_trader_name": {
-          "anyOf": [
-            {
-              "maxLength": 200,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Shop Trader Name"
-        },
         "dialogue_open": {
           "anyOf": [
             {
@@ -2107,9 +2507,16 @@
           "type": "array"
         },
         "open_inventories_complete": {
-          "default": true,
-          "title": "Open Inventories Complete",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Open Inventories Complete"
         },
         "context_menu_open": {
           "anyOf": [
@@ -2522,6 +2929,17 @@
           "title": "Output Inventory Complete",
           "type": "boolean"
         },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "screen_position": {
           "anyOf": [
             {
@@ -2622,9 +3040,16 @@
       "type": "array"
     },
     "roster_complete": {
-      "default": true,
-      "title": "Roster Complete",
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Roster Complete"
     },
     "platoons": {
       "items": {
@@ -2670,9 +3095,16 @@
       "type": "array"
     },
     "selected_character_ids_complete": {
-      "default": true,
-      "title": "Selected Character Ids Complete",
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Selected Character Ids Complete"
     },
     "active_shop_trader_count": {
       "anyOf": [
@@ -2695,9 +3127,16 @@
       "type": "array"
     },
     "nearby_entities_complete": {
-      "default": true,
-      "title": "Nearby Entities Complete",
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Nearby Entities Complete"
     },
     "world_targets": {
       "items": {
@@ -2706,18 +3145,37 @@
       "title": "World Targets",
       "type": "array"
     },
+    "world_targets_complete": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "World Targets Complete"
+    },
     "discovered_objects": {
       "items": {
         "$ref": "#/$defs/DiscoveredObject"
       },
-      "maxItems": 64,
+      "maxItems": 128,
       "title": "Discovered Objects",
       "type": "array"
     },
     "discovered_objects_complete": {
-      "default": true,
-      "title": "Discovered Objects Complete",
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Discovered Objects Complete"
     },
     "prospect_survey": {
       "anyOf": [
@@ -2736,6 +3194,37 @@
       },
       "title": "Known Map Destinations",
       "type": "array"
+    },
+    "known_map_destinations_complete": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Known Map Destinations Complete"
+    },
+    "places": {
+      "items": {
+        "$ref": "#/$defs/Place"
+      },
+      "title": "Places",
+      "type": "array"
+    },
+    "places_complete": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Places Complete"
     },
     "warnings": {
       "items": {

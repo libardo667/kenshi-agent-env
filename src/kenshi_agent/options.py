@@ -14,10 +14,12 @@ from .core.operation import (
     Action,
     ApproachDialogueTargetAction,
     ExitCurrentBuildingAction,
+    GoToPlaceAction,
     MoveInDirectionAction,
     MoveToCharacterAction,
     PerformCharacterOrderAction,
     PerformContextAction,
+    PerformObjectOrderAction,
     ProduceResourceOutputAction,
     RegroupWithSquadMemberAction,
     RespondToImmediateThreatAction,
@@ -36,6 +38,7 @@ from .core.transport import (
 from .core.world import WorldStateRevision
 from .input_boundary import ExecutionToken
 from .movement_ownership import has_keyed_native_movement_terminal
+from .native_results import explain_native_result
 from .operation_definitions import definition_for, native_wire_command_for, wire_fields_for
 from .threat_response import (
     threat_response_authority_error,
@@ -50,9 +53,11 @@ NativeMovementAction: TypeAlias = (
     | MoveToCharacterAction
     | RegroupWithSquadMemberAction
     | TravelToMapDestinationAction
+    | GoToPlaceAction
     | ExitCurrentBuildingAction
     | PerformContextAction
     | PerformCharacterOrderAction
+    | PerformObjectOrderAction
     | ProduceResourceOutputAction
     | SurveyLocalResourcesAction
 )
@@ -537,13 +542,16 @@ class StatefulNativeMovementOption:
             ]
             if (
                 len(actors) != 1
-                or telemetry.selected_character_ids != [self.action.actor_id]
+                or telemetry.primary_character_id != self.action.actor_id
+                or self.action.actor_id not in telemetry.selected_character_ids
                 or len(squad_targets) != 1
                 or self.action.target_id == self.action.actor_id
+                or self.action.target_id in telemetry.selected_character_ids
             ):
                 raise OptionLifecycleError(
-                    "Squad-regroup option requires one exact selected actor and "
-                    "one distinct current squadmate."
+                    "Squad-regroup option requires actor_id as the primary "
+                    "selected character and target_id as a distinct unselected "
+                    "current squadmate."
                 )
         if isinstance(self.action, TravelToMapDestinationAction):
             destinations = [
@@ -554,6 +562,12 @@ class StatefulNativeMovementOption:
             if len(destinations) != 1:
                 raise OptionLifecycleError(
                     "Map-travel option requires one exact currently known destination."
+                )
+        if isinstance(self.action, GoToPlaceAction):
+            place_id = self.action.place_id
+            if sum(place.id == place_id for place in telemetry.places) != 1:
+                raise OptionLifecycleError(
+                    "Going to a place requires one exact building that is nearby now."
                 )
         if isinstance(self.action, ExitCurrentBuildingAction):
             selected = telemetry.selected_characters()
@@ -630,6 +644,11 @@ class StatefulNativeMovementOption:
             self.reason = (
                 "Map-travel order dispatched; awaiting arrival at the exact known destination."
             )
+        elif isinstance(self.action, GoToPlaceAction):
+            self.reason = (
+                "Order to go to a building dispatched; awaiting everybody inside it, "
+                "or at its door when it is locked."
+            )
         elif isinstance(self.action, MoveToCharacterAction):
             self.reason = (
                 "Exact-character walk dispatched; awaiting its keyed native arrival terminal."
@@ -697,12 +716,21 @@ class StatefulNativeMovementOption:
         if acknowledgement is None:
             self.reason = "Native movement was dispatched; awaiting a matching acknowledgement."
             return self._poll_result()
+        awaiting_dispatch_transition = (
+            self.transition is None and self.task is not None and not self.task.done()
+        )
         if not self._matches(acknowledgement):
-            self.status = OptionStatus.FAILED
-            self.reason = (
-                "Native movement acknowledgement identity did not match the "
-                "dispatched command vector and selection."
-            )
+            if awaiting_dispatch_transition:
+                self.reason = (
+                    "Native movement acknowledgement identity did not match the "
+                    "dispatched command vector and selection; awaiting the dispatch transition."
+                )
+            else:
+                self.status = OptionStatus.FAILED
+                self.reason = (
+                    "Native movement acknowledgement identity did not match the "
+                    "dispatched command vector and selection."
+                )
             return self._poll_result()
         if acknowledgement.status is NativeCommandStatus.ACCEPTED:
             if isinstance(self.action, ProduceResourceOutputAction):
@@ -718,12 +746,20 @@ class StatefulNativeMovementOption:
         elif acknowledgement.status is NativeCommandStatus.COMPLETED:
             required = _required_native_terminal_reasons(self.action)
             if required and acknowledgement.reason not in required:
-                self.status = OptionStatus.FAILED
-                self.reason = (
-                    "Native operation claimed terminal completion without its "
-                    f"required proof: reported {acknowledgement.reason!r}, "
-                    f"expected one of {', '.join(sorted(required))}."
-                )
+                if awaiting_dispatch_transition:
+                    self.reason = (
+                        "Native operation claimed terminal completion without its "
+                        f"required proof: reported {acknowledgement.reason!r}, "
+                        f"expected one of {', '.join(sorted(required))}; "
+                        "awaiting the dispatch transition."
+                    )
+                else:
+                    self.status = OptionStatus.FAILED
+                    self.reason = (
+                        "Native operation claimed terminal completion without its "
+                        f"required proof: reported {acknowledgement.reason!r}, "
+                        f"expected one of {', '.join(sorted(required))}."
+                    )
             elif self.transition is None:
                 self.reason = (
                     "Kenshi completed the exact native movement order; "
@@ -732,13 +768,21 @@ class StatefulNativeMovementOption:
             else:
                 self.status = OptionStatus.SUCCEEDED
                 self.reason = (
-                    f"Kenshi completed the exact native movement order: {acknowledgement.reason}."
+                    f"Kenshi finished this order: {acknowledgement.reason}."
+                    + explain_native_result(acknowledgement.reason)
                 )
+        elif awaiting_dispatch_transition:
+            self.reason = (
+                f"Kenshi ended the native movement as "
+                f"{acknowledgement.status.value!r}: {acknowledgement.reason}; "
+                "awaiting the dispatch transition."
+            )
         else:
             self.status = OptionStatus.FAILED
             self.reason = (
                 f"Kenshi ended the native movement as "
                 f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
+                + explain_native_result(acknowledgement.reason)
             )
         return self._poll_result()
 
@@ -904,6 +948,8 @@ class StatefulApproachOption:
         self.latest_status: ApproachStatus | None = None
         self.task: asyncio.Task[Transition] | None = None
         self.transition: Transition | None = None
+        self.command: CommandDispatchContext | None = None
+        self.native_command_id: str | None = None
         self.reason = "Approach option has not been prepared."
 
     def prepare(self, observation: Observation) -> OptionPoll:
@@ -948,6 +994,10 @@ class StatefulApproachOption:
     ) -> asyncio.Task[Transition]:
         if self.status is not OptionStatus.PREPARED:
             raise OptionLifecycleError("Approach option must be prepared before start.")
+        if command is not None:
+            self.command = command.model_copy(deep=True)
+            if self.native_command_id is None:
+                self.native_command_id = command.command_id
         self.status = OptionStatus.RUNNING
         self.reason = (
             "Dialogue interaction dispatched; monitoring the exact target."
@@ -979,6 +1029,8 @@ class StatefulApproachOption:
                 return self._poll_result()
             if self.transition is None:
                 self.transition = task.result()
+                if update is None:
+                    self.latest_observation = self.transition.observation.model_copy(deep=True)
                 if not self.transition.receipt.accepted and not self.transition.receipt.executed:
                     self.status = OptionStatus.FAILED
                     self.reason = (
@@ -986,6 +1038,33 @@ class StatefulApproachOption:
                         f"{self.transition.receipt.message}"
                     )
                     return self._poll_result()
+                receipt_ack = self.transition.receipt.native_acknowledgement
+                if receipt_ack is not None:
+                    self.native_command_id = receipt_ack.command_id
+
+        awaiting_dispatch_transition = (
+            self.transition is None and self.task is not None and not self.task.done()
+        )
+        acknowledgement = self._current_acknowledgement()
+        if (
+            acknowledgement is not None
+            and acknowledgement.status
+            in {NativeCommandStatus.CANCELLED, NativeCommandStatus.REJECTED}
+        ):
+            if awaiting_dispatch_transition:
+                self.reason = (
+                    f"Kenshi ended the native approach as "
+                    f"{acknowledgement.status.value!r}: {acknowledgement.reason}; "
+                    "awaiting the dispatch transition."
+                )
+            else:
+                self.status = OptionStatus.FAILED
+                self.reason = (
+                    f"Kenshi ended the native approach as "
+                    f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
+                    + explain_native_result(acknowledgement.reason)
+                )
+            return self._poll_result()
 
         # Drive the deterministic monitor from the latest world state.
         if update is not None:
@@ -1013,6 +1092,20 @@ class StatefulApproachOption:
             else:
                 self.reason = status.reason
         return self._poll_result()
+
+    def _current_acknowledgement(self) -> NativeCommandAcknowledgement | None:
+        if self.native_command_id is None:
+            return None
+        observation = self.latest_observation
+        if observation is not None and observation.telemetry is not None:
+            acknowledgement = observation.telemetry.controller_commands.command_for(
+                self.native_command_id
+            )
+            if acknowledgement is not None:
+                return acknowledgement
+        if self.transition is not None:
+            return self.transition.receipt.native_acknowledgement
+        return None
 
     async def cancel(self, reason: str) -> OptionPoll:
         if self.status in {

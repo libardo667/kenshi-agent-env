@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "conclusion": "In one live run in Squin, all 13 orders to go into an open building ended with everybody sent inside, and all 5 orders to go to a shop locked for the night ended at its door.",
+  "run_id": "20261230-town-01",
+  "captured_at_utc": "2026-12-30T04:24:00Z",
+  "binary_identity": {
+    "mod_dll_sha256": "2655d0d0588545879583ed92cc6dfad3f963d563882b5c7fc195417622f7902e",
+    "native_source_tree": "0e26fd5154ecb02d9f0faea0facb5e923916ca44"
+  },
+  "orders": [
+    {
+      "command_id": "cmd-5b7630c8fcee4d348aa56be9b7676ce7",
+      "offered_as": "go_inside",
+      "place": "shop 'General Shop', run by Trade Goods",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 1,
+      "accepted_at_telemetry_sequence": 416,
+      "terminal_at_telemetry_sequence": 423
+    },
+    {
+      "command_id": "cmd-827e0bebc35d473e95f722c2e94d1d35",
+      "offered_as": "go_inside",
+      "place": "shop 'Travel Gear', run by Takao",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 1,
+      "accepted_at_telemetry_sequence": 671,
+      "terminal_at_telemetry_sequence": 705
+    },
+    {
+      "command_id": "cmd-66e9b0eb947d4e35a61e68e880f6b0d1",
+      "offered_as": "go_inside",
+      "place": "shop 'Travel Gear', run by Takao",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 988,
+      "terminal_at_telemetry_sequence": 1037
+    },
+    {
+      "command_id": "cmd-1aac61a154a444c8b448a47fed59aad7",
+      "offered_as": "go_inside",
+      "place": "bar 'Bar', run by Carp",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 1065,
+      "terminal_at_telemetry_sequence": 1098
+    },
+    {
+      "command_id": "cmd-b1da3c58763d4dc7bdfaadd6a63e7e1b",
+      "offered_as": "go_inside",
+      "place": "shop 'Travel Gear', run by Takao",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 1337,
+      "terminal_at_telemetry_sequence": 1383
+    },
+    {
+      "command_id": "cmd-2351d60dbc33402bbbc64b718cfae8d2",
+      "offered_as": "go_inside",
+      "place": "bar 'Bar', run by Carp",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 1463,
+      "terminal_at_telemetry_sequence": 1497
+    },
+    {
+      "command_id": "cmd-8365839ad0bf4fd4bb0a5d60f82217a5",
+      "offered_as": "go_inside",
+      "place": "shop 'General Shop', run by Trade Goods",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 1659,
+      "terminal_at_telemetry_sequence": 1680
+    },
+    {
+      "command_id": "cmd-09109bc41afa4af588fd4544bfb31845",
+      "offered_as": "go_inside",
+      "place": "shop 'Travel Gear', run by Takao",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 1859,
+      "terminal_at_telemetry_sequence": 1897
+    },
+    {
+      "command_id": "cmd-7c30ae2e34cc4015b3d0dd178a9aaaf6",
+      "offered_as": "go_inside",
+      "place": "bar 'Bar', run by Carp",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2022,
+      "terminal_at_telemetry_sequence": 2061
+    },
+    {
+      "command_id": "cmd-dd6444167a8946a5932e08a539cf8a50",
+      "offered_as": "go_inside",
+      "place": "shop 'Travel Gear', run by Takao",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2190,
+      "terminal_at_telemetry_sequence": 2237
+    },
+    {
+      "command_id": "cmd-58e768f6c5a0403e8396fc5572a9415d",
+      "offered_as": "go_inside",
+      "place": "bar 'Bar', run by Carp",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2262,
+      "terminal_at_telemetry_sequence": 2296
+    },
+    {
+      "command_id": "cmd-858b0a8c3a3a42e28da13685eab9704a",
+      "offered_as": "go_to_locked_door",
+      "place": "shop 'Travel Gear', run by Takao",
+      "status": "completed",
+      "reason": "place_door_reached",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2320,
+      "terminal_at_telemetry_sequence": 2357
+    },
+    {
+      "command_id": "cmd-84c7fb0cfb3e4e1a8c65811ea04464ab",
+      "offered_as": "go_inside",
+      "place": "bar 'Bar', run by Soo",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2387,
+      "terminal_at_telemetry_sequence": 2458
+    },
+    {
+      "command_id": "cmd-70d758cb494544a88410173b74a18451",
+      "offered_as": "go_to_locked_door",
+      "place": "shop 'General Shop', run by Trade Goods",
+      "status": "completed",
+      "reason": "place_door_reached",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2616,
+      "terminal_at_telemetry_sequence": 2674
+    },
+    {
+      "command_id": "cmd-356f8f4631ca4b42a29a934b870e7021",
+      "offered_as": "go_inside",
+      "place": "bar 'Bar', run by Carp",
+      "status": "completed",
+      "reason": "place_entered",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2699,
+      "terminal_at_telemetry_sequence": 2709
+    },
+    {
+      "command_id": "cmd-4b86defb5f934ba2995e09c1cc02f727",
+      "offered_as": "go_to_locked_door",
+      "place": "shop 'General Shop', run by Trade Goods",
+      "status": "completed",
+      "reason": "place_door_reached",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2736,
+      "terminal_at_telemetry_sequence": 2753
+    },
+    {
+      "command_id": "cmd-5c7c1fb4a21c4e7eb53d2736f1eedbad",
+      "offered_as": "go_to_locked_door",
+      "place": "shop 'General Shop', run by Trade Goods",
+      "status": "completed",
+      "reason": "place_door_reached",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2776,
+      "terminal_at_telemetry_sequence": 2777
+    },
+    {
+      "command_id": "cmd-d80fa6bb22c54c88929c04cba0811a41",
+      "offered_as": "go_to_locked_door",
+      "place": "shop 'Travel Gear', run by Takao",
+      "status": "completed",
+      "reason": "place_door_reached",
+      "people_sent": 3,
+      "accepted_at_telemetry_sequence": 2806,
+      "terminal_at_telemetry_sequence": 2835
+    }
+  ],
+  "not_shown": [
+    "A group split between buildings when it is sent on.",
+    "A door that locks or unlocks during the walk.",
+    "A broken door.",
+    "A private house that people object to visitors entering."
+  ],
+  "omitted_files": [
+    {
+      "name": "events.jsonl",
+      "bytes": 73373476,
+      "sha256": "565626f28d455f05843f62be34866d4ce6975c9b54092ea9b673f8df49b5d1b0"
+    }
+  ]
+}

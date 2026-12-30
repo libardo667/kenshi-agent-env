@@ -34,6 +34,7 @@ from .core.planning import (
 from .core.telemetry import (
     CharacterState,
     NearbyEntity,
+    Place,
     TelemetrySnapshot,
 )
 from .core.transport import (
@@ -351,12 +352,62 @@ class OutcomeRecorder:
             telemetry_changes=telemetry_changes,
             movement_distance=movement_distance,
         )
+        ack_status = (
+            receipt.native_acknowledgement.status.value
+            if receipt.native_acknowledgement is not None
+            else None
+        )
+        operation_failed = bool(
+            receipt.error_type is not None
+            or not receipt.accepted
+            or ack_status in {"rejected", "cancelled"}
+        )
         contract = definition_for(receipt.action)
         controller_verified = bool(
-            contract is not None
+            not operation_failed
+            and contract is not None
             and contract.controller_verified
             and assessment is ActionOutcomeAssessment.CHANGED
         )
+        if operation_failed:
+            # "completed" is only the mod's word for its own part. A retreat can
+            # walk its whole distance with the attacker still there.
+            if semantic_status in {None, "accepted", "completed"}:
+                lower_msg = (receipt.message or "").lower()
+                if (
+                    receipt.error_type == "OptionTimeout"
+                    or "timed out" in lower_msg
+                    or "timeout" in lower_msg
+                ):
+                    semantic_status = "timed_out"
+                elif receipt.error_type in {
+                    "OptionInterrupted",
+                    "OperationInterrupted",
+                }:
+                    semantic_status = "interrupted"
+                elif ack_status in {"rejected", "cancelled"}:
+                    semantic_status = ack_status
+                else:
+                    semantic_status = "failed"
+            if assessment is not ActionOutcomeAssessment.NOT_EXECUTED:
+                failure_detail = (
+                    receipt.message.strip()
+                    or (
+                        receipt.native_acknowledgement.reason
+                        if receipt.native_acknowledgement is not None
+                        else ""
+                    )
+                    or (receipt.error_type or "operation_failed")
+                )
+                prefix = (
+                    f"The operation did not reach terminal success ({failure_detail}). "
+                )
+                if not feedback.startswith(
+                    "The operation did not reach terminal success"
+                ):
+                    feedback = prefix + feedback
+        if len(feedback) > 1000:
+            feedback = feedback[:997] + "..."
         outcome = ActionOutcome(
             outcome_id=self._ledger.next_action_outcome_id(),
             run_id=self._run_id,
@@ -596,6 +647,21 @@ class OutcomeRecorder:
             sorted(before.selected_character_ids),
             sorted(after.selected_character_ids),
         )
+        changed(
+            "active platoon",
+            before.active_platoon_id,
+            after.active_platoon_id,
+        )
+        if [(p.id, tuple(p.member_ids)) for p in before.platoons] != [
+            (p.id, tuple(p.member_ids)) for p in after.platoons
+        ]:
+            changes.append(
+                TelemetryChange(
+                    f"platoon count: {len(before.platoons)} -> {len(after.platoons)}"
+                    if len(before.platoons) != len(after.platoons)
+                    else "platoon membership changed"
+                )
+            )
         if [c.id for c in before.roster] != [c.id for c in after.roster]:
             changes.append(
                 TelemetryChange(f"roster size: {len(before.roster)} -> {len(after.roster)}")
@@ -654,10 +720,23 @@ class OutcomeRecorder:
         roster_after = {c.id: c for c in after.roster}
         selected_id = selected_after.id if selected_after is not None else None
         for member_id in sorted(roster_before.keys() & roster_after.keys()):
-            if member_id == selected_id:
-                continue
             member_before = roster_before[member_id]
             member_after = roster_after[member_id]
+            if member_before.platoon_id != member_after.platoon_id:
+                changes.append(
+                    TelemetryChange(
+                        f"{member_after.name} platoon: "
+                        f"{member_before.platoon_id!r} -> {member_after.platoon_id!r}"
+                    )
+                )
+            changes.extend(
+                TelemetryChange(label)
+                for label in cls._building_changes(
+                    before, after, member_after, was_indoors=member_before.indoors
+                )
+            )
+            if member_id == selected_id:
+                continue
             if member_before.indoors != member_after.indoors:
                 changes.append(
                     TelemetryChange(
@@ -743,6 +822,44 @@ class OutcomeRecorder:
                     if not any(change.label == label for change in changes):
                         changes.append(TelemetryChange(label))
         return changes
+
+    @staticmethod
+    def _building_changes(
+        before: TelemetrySnapshot,
+        after: TelemetrySnapshot,
+        member: CharacterState,
+        *,
+        was_indoors: bool | None,
+    ) -> list[str]:
+        """Which building somebody went into or came out of, by name.
+
+        Going from one shop straight into the next leaves `indoors` as it was, so
+        without this the agent is told nothing of where it now stands.
+        """
+
+        if not {"world.places"} <= set(before.capabilities) & set(after.capabilities):
+            return []
+
+        def inside(snapshot: TelemetrySnapshot) -> Place | None:
+            return next(
+                (place for place in snapshot.places if member.id in place.squad_inside_ids),
+                None,
+            )
+
+        old, new = inside(before), inside(after)
+        if new is not None and (old is None or old.id != new.id):
+            # The list covers what is around whoever is selected, so a building
+            # can come into it with somebody who was in there all along.
+            was_elsewhere = (
+                old is not None
+                or was_indoors is False
+                or any(place.id == new.id for place in before.places)
+            )
+            return [f"{member.name} is now inside {new.label()}"] if was_elsewhere else []
+        # A building missing from the list is no proof that anybody left it.
+        if old is not None and new is None and member.indoors is False:
+            return [f"{member.name} came out of {old.label()}"]
+        return []
 
     @classmethod
     def _telemetry_changes(

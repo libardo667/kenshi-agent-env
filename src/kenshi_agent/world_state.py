@@ -21,6 +21,7 @@ from .core.transport import new_command_id
 from .core.world import WorldStateRevision
 from .planning import PlanningClock, SystemPlanningClock
 from .runtime_context_menu_evidence import ContextMenuEvidenceTracker
+from .squad_alarm import SquadWatch
 
 if TYPE_CHECKING:
     # Only a parameter annotation: state is read by an adapter, it does not own one.
@@ -286,6 +287,13 @@ _ENTITY_LIST_CAPABILITIES = frozenset(
 )
 
 
+_NEW_OBJECTIVE = "you were given a new objective"
+
+
+def _both(*clauses: str | None) -> str | None:
+    return " and ".join(clause for clause in clauses if clause) or None
+
+
 class WorldStateStore:
     """Single-writer-style bounded state stream for all continuous consumers."""
 
@@ -320,6 +328,11 @@ class WorldStateStore:
         self.event_sink = event_sink
         self.metrics = WorldStateMetrics()
         self._latest: Observation | None = None
+        self.squad = SquadWatch()
+        self._objective: str | None = None
+        self._objective_told: str | None = None
+        self._objective_answered: str | None = None
+        self._objective_request: str | None = None
         self._history: deque[Observation] = deque(maxlen=history_limit)
         self._deltas: deque[StateDelta] = deque(maxlen=delta_limit)
         self._journal: deque[WorldEvent] = deque(maxlen=event_limit)
@@ -387,6 +400,76 @@ class WorldStateStore:
             if (command := self._copy_command(item)) is not None
         ]
 
+    @property
+    def news(self) -> str | None:
+        """What the agent has to be asked about before it goes on, as one clause."""
+
+        return _both(self.squad.news, self.objective_news)
+
+    @property
+    def objective_news(self) -> str | None:
+        return _NEW_OBJECTIVE if self._objective != self._objective_told else None
+
+    @property
+    def unanswered(self) -> str | None:
+        """All that has happened since the agent last decided, as one clause."""
+
+        return _both(
+            self.squad.unanswered,
+            _NEW_OBJECTIVE if self._objective != self._objective_answered else None,
+        )
+
+    def told(self, observation: Observation) -> None:
+        """The agent is being asked about this observation, so it can see that much."""
+
+        self.squad.told(observation)
+        self._objective_told = observation.objective
+        self._confirm_objective_was_shown()
+
+    def answered(self) -> None:
+        """The agent has decided, knowing what it was last told."""
+
+        self.squad.answered()
+        self._objective_answered = self._objective_told
+
+    def _confirm_objective_was_shown(self) -> None:
+        """Tell whoever sent an objective that the agent has been asked with it.
+
+        Holding it is not enough: a run can end before it asks anything again.
+        """
+
+        if self._objective_request is None or self._objective != self._objective_told:
+            return
+        self.record_event(
+            "objective_shown",
+            revision=self._latest.world_revision if self._latest is not None else None,
+            payload={"request_id": self._objective_request, "objective": self._objective},
+        )
+        self._objective_request = None
+
+    def set_objective(self, objective: str, *, request_id: str) -> None:
+        """Replace what the run is for.
+
+        This store owns the objective from the first snapshot on. Whatever an
+        environment or an older decorated observation carries cannot undo it.
+        """
+
+        previous, self._objective = self._objective, objective
+        if self._latest is not None:
+            self._latest = self._latest.model_copy(update={"objective": objective})
+            self._latest_semantic_payload = self._semantic_payload(self._latest)
+        self.record_event(
+            "objective_changed",
+            revision=self._latest.world_revision if self._latest is not None else None,
+            payload={
+                "request_id": request_id,
+                "objective": objective,
+                "previous_objective": previous,
+            },
+        )
+        self._objective_request = request_id
+        self._confirm_objective_was_shown()
+
     def decorate_latest(self, observation: Observation) -> Observation:
         """Refresh planner context without claiming a new world revision."""
 
@@ -402,7 +485,8 @@ class WorldStateStore:
             update={
                 field_name: getattr(observation, field_name)
                 for field_name in sorted(PLANNER_CONTEXT_FIELDS)
-            },
+            }
+            | {"objective": self._objective},
             deep=True,
         )
         self._latest = decorated
@@ -429,9 +513,13 @@ class WorldStateStore:
                 update={
                     field_name: getattr(previous, field_name)
                     for field_name in sorted(PUBLICATION_SURVIVING_FIELDS)
-                },
+                }
+                | {"objective": self._objective},
                 deep=True,
             )
+        else:
+            self._objective = canonical.objective
+            self._objective_told = self._objective_answered = canonical.objective
 
         emitted: list[WorldEvent] = []
         if capability_change is not None:
@@ -484,6 +572,7 @@ class WorldStateStore:
         canonical = canonical.model_copy(update={"recent_changes": _state_changes(delta)})
 
         self._latest = canonical
+        self.squad.see(canonical)
         self._history.append(canonical.model_copy(deep=True))
         self._deltas.append(delta)
         self.metrics.observations_published += 1
@@ -539,6 +628,17 @@ class WorldStateStore:
         )
         self._subscribers[subscription_id] = queue
         return WorldStateSubscription(self, subscription_id, queue)
+
+    async def until_news(self) -> str:
+        """Wait until there is something the agent has to hear before it goes on."""
+
+        subscription = self.subscribe()
+        try:
+            while (news := self.news) is None:
+                await subscription.get()
+            return news
+        finally:
+            subscription.close()
 
     async def wait_for(
         self,

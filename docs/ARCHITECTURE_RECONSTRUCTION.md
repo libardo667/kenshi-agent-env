@@ -1385,6 +1385,14 @@ Worth considering after reconstruction: a progress-based stall terminal that
 ends an approach when position stops changing, rather than waiting out a
 wall-clock timeout that is sized for the slowest legitimate walk.
 
+Built on 2026-12-29, along with a cause found in The Hub. Kenshi's route to
+somebody who cannot be stood next to, such as a barman behind his counter, can
+end outside the building, and from there every further order to him goes
+nowhere. Whoever is not in that person's building is now queued through its
+nearest usable door first. Attack orders, orders Kenshi turns into standing
+jobs, and buildings with no usable door are ordered directly, as before. A talk
+order ends as `movement_stalled` once nobody is on the way.
+
 ### 19.3 A run bundle cannot say why an affordance was not offered
 
 Observed repeatedly while post-morteming `reconstruction-stage-2-vertical-r2`

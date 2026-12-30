@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from kenshi_agent.tooling.overlay import (
+    LineTail,
     OverlayFeedState,
     WindowRect,
+    _hwnd_int,
     companion_layout,
     format_event,
+    format_launch_line,
     owner_process_is_alive,
     ownership_banner,
 )
@@ -348,3 +352,119 @@ def test_companion_preserves_absolute_coordinates_on_left_monitor() -> None:
     assert layout.resized_anchor is not None
     assert layout.viewer.left < 0
     assert layout.viewer.right == -832
+    assert not layout.requires_overlay_fallback
+
+
+def test_single_display_companion_tiles_viewer_and_terminal_outside_kenshi() -> None:
+    work = WindowRect(0, 0, 2496, 1592)
+    game = WindowRect(0, 0, 1920, 1080)
+    maximized_terminal = WindowRect(0, 0, 2496, 1592)
+
+    layout = companion_layout(maximized_terminal, work, game_window=game)
+
+    assert not layout.requires_overlay_fallback
+    assert layout.viewer == WindowRect(1928, 0, 2496, 1592)
+    assert not layout.viewer.intersects(game)
+    assert layout.resized_anchor == WindowRect(0, 1088, 1920, 1592)
+    assert not layout.resized_anchor.intersects(game)
+    assert not layout.resized_anchor.intersects(layout.viewer)
+
+
+def test_single_display_companion_leaves_already_tiled_terminal_untouched() -> None:
+    work = WindowRect(0, 0, 2496, 1592)
+    game = WindowRect(0, 0, 1920, 1080)
+    bottom_terminal = WindowRect(0, 1088, 1920, 1592)
+
+    layout = companion_layout(bottom_terminal, work, game_window=game)
+
+    assert not layout.requires_overlay_fallback
+    assert layout.viewer == WindowRect(1928, 0, 2496, 1592)
+    assert layout.resized_anchor is None
+
+
+def test_single_display_companion_uses_left_column_when_game_is_right_aligned() -> None:
+    work = WindowRect(0, 0, 2496, 1592)
+    game = WindowRect(576, 0, 2496, 1080)
+    maximized_terminal = WindowRect(0, 0, 2496, 1592)
+
+    layout = companion_layout(maximized_terminal, work, game_window=game)
+
+    assert not layout.requires_overlay_fallback
+    assert layout.viewer == WindowRect(0, 0, 568, 1592)
+    assert not layout.viewer.intersects(game)
+    assert layout.resized_anchor == WindowRect(576, 1088, 2496, 1592)
+    assert not layout.resized_anchor.intersects(game)
+
+
+def test_single_display_companion_uses_bottom_strip_when_no_side_column_fits() -> None:
+    work = WindowRect(0, 0, 1920, 1400)
+    game = WindowRect(0, 0, 1920, 1080)
+    maximized_terminal = WindowRect(0, 0, 1920, 1400)
+
+    layout = companion_layout(maximized_terminal, work, game_window=game)
+
+    assert not layout.requires_overlay_fallback
+    assert not layout.viewer.intersects(game)
+    assert layout.viewer.top == 1088
+    assert layout.resized_anchor is not None
+    assert not layout.resized_anchor.intersects(game)
+    assert not layout.resized_anchor.intersects(layout.viewer)
+
+
+def test_single_display_companion_requests_overlay_fallback_on_full_cover_monitor() -> None:
+    work = WindowRect(0, 0, 1920, 1040)
+    game = WindowRect(0, 0, 1920, 1080)
+    maximized_terminal = WindowRect(0, 0, 1920, 1040)
+
+    layout = companion_layout(maximized_terminal, work, game_window=game)
+
+    assert layout.requires_overlay_fallback
+    assert layout.resized_anchor is None
+    assert layout.viewer.width == 620
+    assert layout.viewer.height == 520
+
+
+def test_disjoint_game_window_on_other_monitor_preserves_dual_display_split() -> None:
+    work = WindowRect(-1920, 0, 0, 1040)
+    game_on_primary = WindowRect(0, 0, 1920, 1080)
+    terminal_on_left = WindowRect(-1920, 0, 0, 1040)
+
+    layout = companion_layout(terminal_on_left, work, game_window=game_on_primary)
+
+    assert not layout.requires_overlay_fallback
+    assert layout.resized_anchor is not None
+    assert layout.viewer.right == 0
+    assert layout.viewer.width == 380
+
+
+def test_hwnd_int_normalizes_boxed_and_unboxed_win32_handles() -> None:
+    import ctypes
+
+    assert _hwnd_int(ctypes.c_void_p(0x1234)) == 0x1234
+    assert _hwnd_int(ctypes.c_void_p(None)) == 0
+    assert _hwnd_int(0x5678) == 0x5678
+    assert _hwnd_int(None) == 0
+
+
+def test_the_window_never_loses_a_line_that_was_half_written(tmp_path: Path) -> None:
+    path = tmp_path / "launch.jsonl"
+    tail = LineTail(path)
+    assert tail.read() == []
+
+    path.write_bytes(b'{"a": 1}\n{"b"')
+    assert tail.read() == ['{"a": 1}\n']
+    assert tail.read() == []
+    with path.open("ab") as handle:
+        handle.write(b": 2}\n")
+    assert tail.read() == ['{"b": 2}\n']
+
+
+def test_launch_lines_render_and_damaged_ones_are_skipped() -> None:
+    assert format_launch_line(
+        '{"elapsed_seconds": 12.4, "message": "Starting Kenshi."}'
+    ) == ("STARTING | 12s | Starting Kenshi.", False)
+    assert format_launch_line(
+        '{"elapsed_seconds": 1, "message": "Open.", "game_window_ready": true}'
+    ) == ("STARTING | 1s | Open.", True)
+    for damaged in ("", "[]", "null", '{"message": "no time"}'):
+        assert format_launch_line(damaged) is None

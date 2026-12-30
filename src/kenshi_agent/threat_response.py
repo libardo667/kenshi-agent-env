@@ -22,6 +22,7 @@ def visible_immediate_hostile(observation: Observation) -> bool:
         return False
     return any(
         entity.disposition.value == "hostile"
+        and entity.conscious is not False
         and entity.visible is True
         and entity.distance is not None
         and entity.distance <= IMMEDIATE_THREAT_DISTANCE
@@ -30,16 +31,21 @@ def visible_immediate_hostile(observation: Observation) -> bool:
 
 
 def threat_response_health_error(observation: Observation) -> str | None:
-    """Return the first squad state that makes continued combat unsafe."""
+    """Return the first selected-actor state that makes continued combat unsafe."""
 
     telemetry = observation.telemetry
     if telemetry is None:
         return "No telemetry is available to monitor squad health."
     if "roster.health" not in telemetry.capabilities:
         return "The roster.health capability is unavailable."
-    if not telemetry.roster:
+    monitored = (
+        telemetry.selected_characters()
+        if telemetry.selected_character_ids
+        else list(telemetry.roster)
+    )
+    if not monitored:
         return "No squad members are available to monitor."
-    for member in telemetry.roster:
+    for member in monitored:
         if member.alive is not True:
             return f"{member.name} is not confirmed alive."
         if member.conscious is not True or member.down is True:
@@ -104,6 +110,7 @@ def threat_response_authority_error(
         for entity in telemetry.nearby_entities
         if entity.disposition.value == "hostile"
         and entity.visible is True
+        and entity.conscious is not False
         and entity.distance is not None
         and entity.distance <= IMMEDIATE_THREAT_DISTANCE
         and entity.position is not None
@@ -145,6 +152,7 @@ def withdrawal_move(
         for entity in telemetry.nearby_entities
         if entity.disposition.value == "hostile"
         and entity.visible is True
+        and entity.conscious is not False
         and entity.distance is not None
         and entity.distance <= IMMEDIATE_THREAT_DISTANCE
         and entity.position is not None

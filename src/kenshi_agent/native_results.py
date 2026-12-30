@@ -1,0 +1,105 @@
+"""What the mod's one-word results mean to somebody deciding what to do next.
+
+The mod answers with a short code. Some codes are clear only to whoever wrote
+them: a transfer refused with `no_room` was retried twice into the same full
+backpack in the live run of 2026-12-29. Every path that repeats one of these
+codes to the planner adds its meaning from here.
+"""
+
+from __future__ import annotations
+
+_MEANINGS: dict[str, str] = {
+    "machine_output_full": (
+        "Somebody reached it, but its output is full, so there was nothing to do. "
+        "Take some out before sending anyone back."
+    ),
+    "machine_inputs_empty": (
+        "Somebody reached it, but it has run out of an input, so there was nothing "
+        "to do. Supply it before sending anyone back."
+    ),
+    "machine_cannot_produce": (
+        "Somebody reached it, but Kenshi says this machine cannot produce as it is "
+        "set up."
+    ),
+    "item_partly_transferred": (
+        "Only some of them moved. The rest stayed where they were, most likely "
+        "because the receiving inventory has no space for more until something is "
+        "moved out. Somebody else may have room."
+    ),
+    "not_that_many": (
+        "There are fewer of these goods there than were asked for, so nothing "
+        "moved. Read how many there are now."
+    ),
+    "goods_changed": (
+        "Something else is in that slot now, so nothing moved. Read what is there."
+    ),
+    "price_changed": (
+        "These goods no longer cost what they did when they were chosen, so nothing "
+        "moved and nobody paid. Read the price again."
+    ),
+    "cant_afford": (
+        "Whoever receives the goods has too little money for that many, so "
+        "nothing moved. A smaller number may do."
+    ),
+    "payment_check_unavailable": (
+        "The mod could not ask Kenshi whether these goods have to be paid for, so "
+        "nothing moved. Moving goods will not work until the mod is repaired."
+    ),
+    "no_room": (
+        "The receiving inventory has no space for this item, so nothing moved. "
+        "Repeating it will be refused again until something is moved out. "
+        "Somebody else may have room."
+    ),
+    "destination_refused_item": (
+        "The receiving inventory would not take this item, so nothing moved."
+    ),
+    "source_inventory_not_open": (
+        "The inventory it would come from is no longer open, so nothing moved. "
+        "Read which inventories are open now and choose from those."
+    ),
+    "destination_inventory_not_open": (
+        "The inventory it would go to is no longer open, so nothing moved. When "
+        "several people are sent to loot one thing, each who arrives takes the "
+        "place of the one before. Read who is open now and give it to them."
+    ),
+    "place_entered": (
+        "Everybody who was sent is inside now, so the people, goods and machines "
+        "in here can be seen."
+    ),
+    "movement_stalled": (
+        "The mod saw no progress for ten seconds while the game was running, so it "
+        "stopped following the order. Something may be in the way, or whoever it "
+        "was watching may be busy with something else. Read where everybody is now."
+    ),
+    "context_task_started": (
+        "Kenshi has taken the order up. What comes of it, such as a window opening, "
+        "a wound closing or goods landing in a pack, follows while the game runs, so "
+        "read whether it did."
+    ),
+    "place_door_reached": (
+        "Everybody is at the door, and every way in is locked for now. A shop locks "
+        "up for the night and opens again by day."
+    ),
+    "survey_still_running": (
+        "A survey of the ground is still under way and has to finish first, which "
+        "takes less than half a minute while the game runs. Nothing was ordered."
+    ),
+    "trade_window_timeout": (
+        "Kenshi was asked for the trade window and never opened it, so there is "
+        "nothing to trade in yet."
+    ),
+    "replaced_by_newer_order": (
+        "A later order was accepted, so the mod stopped following this one."
+    ),
+    "item_count_changed": (
+        "Goods moved, but the two inventories do not add up to what was asked "
+        "for. Read both before relying on either count."
+    ),
+}
+
+
+def explain_native_result(reason: str) -> str:
+    """The meaning of one result, with a leading space, or nothing if it is plain."""
+
+    meaning = _MEANINGS.get(reason)
+    return f" {meaning}" if meaning else ""

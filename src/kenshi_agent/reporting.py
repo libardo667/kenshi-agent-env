@@ -147,12 +147,28 @@ def describe_action(action: Action) -> str:
         )
     if kind == "regroup_with_squad_member":
         return "Reuniting the selected squad member with their teammate."
+    if kind == "select_squad_member_exact":
+        return "Selecting that squad member."
+    if kind == "add_squad_member_to_selection":
+        return "Adding that squad member to the current selection."
+    if kind == "remove_squad_member_from_selection":
+        return "Removing that squad member from the current selection."
+    if kind == "select_platoon":
+        return "Switching to that squad and selecting its members."
+    if kind == "assign_character_to_platoon":
+        return "Moving that character into the target squad."
+    if kind == "split_character_to_new_platoon":
+        return "Splitting that character into a new squad."
+    if kind == "clear_character_jobs":
+        return "Clearing that squad member's standing jobs."
     if kind == "move_in_direction":
         return _spoken_sentence(
             "Moving with this goal: " + cast(str, values["expected_effect"])
         )
     if kind == "travel_to_map_destination":
         return "Traveling to the selected map destination."
+    if kind == "go_to_place":
+        return "Walking over to that building."
     if kind == "exit_current_building":
         return "Leaving the building."
     if kind == "move_to_character":
@@ -171,6 +187,8 @@ def describe_receipt(receipt: ActionReceipt) -> str:
     if acknowledgement is not None:
         native_results = {
             "map_destination_reached": "I reached the map destination.",
+            "place_entered": "I went inside.",
+            "place_door_reached": "I am at the door, and it is locked.",
             "walk_destination_reached": "I reached the walking destination.",
             "dialogue_started": "The conversation has started.",
             "context_task_started": "The task has started.",
@@ -318,6 +336,10 @@ class ConsoleDecisionReporter:
             f"{duration:.2f}s | {detail}\n\n"
         )
         self._say(describe_receipt(receipt), key="result")
+
+    def objective_changed(self, objective: str) -> None:
+        self._write(f"\n*** NEW OBJECTIVE ***\n{objective}\n\n")
+        self._say("I have a new objective.", key="state")
 
     def error(self, *, step_index: int, label: str, message: str) -> None:
         self._write(f"[{self._clock()}] step {step_index:02d}  {label} | {message}\n\n")

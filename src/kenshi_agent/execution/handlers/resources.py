@@ -31,6 +31,11 @@ from ..types import OperationHandler
 from .kenshi_surface import KenshiControlSurface
 from .movement import AtomicMovementHandler, NativeMovementHandler
 
+# The mod gives up on a window, a reply or a confirmation after ten seconds and
+# says which it was. This has to outlast that, or the wait ends first and the
+# reason is never read.
+UI_TERMINAL_TIMEOUT_SECONDS = 12.0
+
 
 def _selected_resource_operator_is_active(
     telemetry: TelemetrySnapshot,
@@ -356,12 +361,6 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_PRODUCE_RESOURCE_WIRE_COMMAND,
             require_dialogue_target=False,
             minimum_output_quantity=action.minimum_output_quantity,
-            # Command acceptance may still mean a long approach. Traverse at
-            # normal speed and accelerate only after the later engine-owned
-            # accepted-operator set proves that work is local and stationary.
-            running_speed_gear=1,
-            stationary_speed_gear=3,
-            stationary_phase_ready=_selected_resource_operator_is_active,
         )
 
 
@@ -396,7 +395,7 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_TRADE_WINDOW_WIRE_COMMAND,
             require_dialogue_target=False,
             await_terminal_without_playback=True,
-            deferred_terminal_timeout_seconds=10.0,
+            deferred_terminal_timeout_seconds=UI_TERMINAL_TIMEOUT_SECONDS,
         )
 
     async def _execute_close_active_interface(
@@ -458,7 +457,7 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_CONFIRM_CHARACTER_EDITOR_WIRE_COMMAND,
             require_dialogue_target=False,
             await_terminal_without_playback=True,
-            deferred_terminal_timeout_seconds=10.0,
+            deferred_terminal_timeout_seconds=UI_TERMINAL_TIMEOUT_SECONDS,
         )
 
     async def _execute_select_dialogue_option(
@@ -491,7 +490,7 @@ class KenshiResourceMechanics:
             wire_command=native_commands.NATIVE_DIALOGUE_OPTION_WIRE_COMMAND,
             require_dialogue_target=False,
             await_terminal_without_playback=True,
-            deferred_terminal_timeout_seconds=10.0,
+            deferred_terminal_timeout_seconds=UI_TERMINAL_TIMEOUT_SECONDS,
         )
 
     async def _execute_activate_ui_control(
@@ -531,10 +530,10 @@ class KenshiResourceMechanics:
         started: datetime,
         command: CommandDispatchContext,
     ) -> ActionReceipt:
-        """Move one item between two open inventories, with no pointer at all.
+        """Move goods between two open inventories, with no pointer at all.
 
-        Native code resolves the exact model slot, removes the item from the
-        source inventory, and tries to add it to the destination. Shop transfers
+        Native code resolves the exact model slot, removes the goods from the
+        source inventory, and tries to add them to the destination. Shop transfers
         use the project's explicit simplified price. A terminal acknowledgement
         still is not enough by itself: later inventory and money telemetry is the
         evidence that goods and funds actually moved.
@@ -544,7 +543,10 @@ class KenshiResourceMechanics:
             action_kind=action.kind,
             contract_version=operations.TRANSFER_ITEM_DEFINITION.version,
             target_id=action.source_owner_id,
-            resolved_label=f"{action.item_name} to {action.destination_owner_id}",
+            resolved_label=(
+                f"{action.quantity} {action.item_name} "
+                f"to {action.destination_owner_id}"
+            ),
             source_revision=command.based_on_revision,
             revalidation=(
                 "Re-proved both inventories open and the named item still in its "

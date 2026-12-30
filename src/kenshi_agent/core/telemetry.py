@@ -9,6 +9,8 @@ from math import inf, sqrt
 from typing import ClassVar, Literal
 
 from pydantic import (
+    BaseModel,
+    ConfigDict,
     Field,
     field_validator,
     model_validator,
@@ -137,6 +139,17 @@ class BodyPartState(StrictModel):
     name: str
     current_hp: float | None = None
     max_hp: float | None = None
+    # Counted against `current_hp` for standing or falling; wears off by itself.
+    stun_damage: float | None = None
+    # Damage that is bandaged or repaired and turning back into health. Whatever is neither
+    # health nor treated is an open wound, which gets worse by itself.
+    treated_hp: float | None = None
+    splinted_hp: float | None = None
+    # Losing enough of a vital part knocks its owner out, and then kills them.
+    vital: bool | None = None
+    robotic: bool | None = None
+    # Bandages itself while its owner is awake.
+    self_healing: bool | None = None
     cut_damage: float | None = None
     wear_damage: float | None = None
     bleeding_rate: float | None = None
@@ -229,6 +242,10 @@ class CharacterWorkState(StrictModel):
     Kenshi's ordinary order queue, configured Jobs, permanent Jobs, and current
     goal have separate owners and lifetimes. None is inferred from another.
     The controller-issued command remains separate in ``controller_commands``.
+
+    ``has_player_orders`` is Kenshi's own answer, not a summary of
+    ``ordinary_orders``: a lone order to get up off the ground is in the queue,
+    but Kenshi does not count it as one the player gave.
     """
 
     has_player_orders: bool
@@ -237,18 +254,6 @@ class CharacterWorkState(StrictModel):
     jobs: TaskCollection
     permanent_jobs: TaskCollection
     current_activity: TaskEntry | None
-
-    @model_validator(mode="after")
-    def direct_order_predicate_matches_complete_collection(self) -> CharacterWorkState:
-        """Reject contradictions only where complete enumeration proves them."""
-
-        if self.ordinary_orders.completeness is TaskCollectionCompleteness.COMPLETE:
-            has_enumerated_orders = bool(self.ordinary_orders.items)
-            if self.has_player_orders != has_enumerated_orders:
-                raise ValueError(
-                    "has_player_orders must agree with a complete ordinary_orders collection"
-                )
-        return self
 
     @property
     def has_retained_work(self) -> bool:
@@ -278,6 +283,8 @@ class CharacterState(StrictModel):
     crippled: bool | None = None
     getting_eaten: bool | None = None
     imprisoned: bool | None = None
+    # Wounds do not get worse in a bed.
+    in_bed: bool | None = None
     enslaved: bool | None = None
     in_combat: bool | None = None
     stealth: bool | None = None
@@ -298,6 +305,13 @@ class CharacterState(StrictModel):
     hunger: float | None = None
     blood: float | None = None
     bleeding_rate: float | None = None
+    # Game seconds before this person can wake at all.
+    knockout_seconds: float | None = None
+    # A vital part's health minus stun below this puts them on the ground. Below
+    # zero, and lower for tougher people.
+    knockout_point: float | None = None
+    # A vital part went past that point, so all of them must be back above zero.
+    held_down_by_wounds: bool | None = None
     # Kenshi's own count, and not to be trusted against `inventory`: measured
     # live it reported 0 while the character carried two Greenfruit and a Water.
     # `inventory` names what is actually held; prefer it, and never conclude
@@ -364,7 +378,13 @@ class NearbyEntity(StrictModel):
         that arrives in telemetry is the one that goes back out as a command.
         """
 
-        return tuple(sorted(task.name.lower() for task in self.advertised_tasks))
+        return tuple(
+            sorted(
+                lowered
+                for task in self.advertised_tasks
+                if _is_wire_order_name(lowered := task.name.lower())
+            )
+        )
 
     def order_evidence(self, order: str) -> frozenset[AdvertisedTaskSource]:
         """Which probes vouched for one order on this person.
@@ -544,6 +564,100 @@ class ProspectSurvey(StrictModel):
     readings: list[ProspectReading] = Field(default_factory=list, max_length=32)
 
 
+class MachineInput(StrictModel):
+    """One thing a machine consumes, and how much of it is loaded."""
+
+    item: str = Field(default="", max_length=200)
+    amount: float
+    capacity: int
+
+
+class MachineProduction(StrictModel):
+    """What a machine makes, straight from Kenshi's `ProductionBuilding`."""
+
+    # Kenshi's own note from the last time it updated the machine. It goes
+    # stale both ways, above all in a paused game: an untouched machine can be
+    # full and say `normal`, and one just supplied still says `starved`.
+    # `output_full` and `inputs_empty` are asked fresh, so trust those.
+    state: Literal["starved", "full", "normal", "impossible", "unknown"]
+    output_item: str = Field(default="", max_length=200)
+    output_quantity: int
+    output_capacity: int | None = None
+    output_full: bool
+    output_empty: bool
+    # Whether some input it needs has run out.
+    inputs_empty: bool
+    inputs: list[MachineInput] = Field(default_factory=list, max_length=64)
+
+
+class MachineState(StrictModel):
+    """What a player reads off a machine before sending anyone to it.
+
+    Kenshi treats an ore deposit, a furnace, a well, a farm, a workbench and a
+    generator as one kind of thing: people operate it, it may want inputs or
+    power, and it stops when its output is full. Nothing here is inferred.
+    """
+
+    function: str = Field(min_length=1, max_length=80)
+    needs_operating: bool
+    needs_work_now: bool
+    operator_capacity: int = Field(ge=0)
+    current_operator_ids: list[str] = Field(default_factory=list, max_length=64)
+    current_operators_complete: bool
+    power_wanted: float
+    power_on: bool
+    has_power: bool
+    production: MachineProduction | None = None
+
+    @property
+    def output_is_full(self) -> bool:
+        return self.production is not None and self.production.output_full
+
+    def summary(self) -> str:
+        """Say what operating this machine would achieve right now.
+
+        Short whatever Kenshi reports, because it is quoted inside offers whose
+        length is limited. The full reading stays in the telemetry beside it.
+        """
+
+        parts: list[str] = []
+        made = self.production
+        if made is not None:
+            stock = f"{made.output_quantity}"
+            if made.output_capacity is not None:
+                stock += f"/{made.output_capacity}"
+            if made.output_item:
+                stock += f" {made.output_item[:40]}"
+            if made.output_full:
+                parts.append(
+                    f"Output is FULL ({stock}): working it makes nothing until "
+                    "some is taken out."
+                )
+            else:
+                parts.append(f"Output holds {stock}.")
+            # Empty ones first: those are what stops it.
+            wanted = sorted(made.inputs, key=lambda item: item.amount > 0)
+            if wanted:
+                listed = ", ".join(
+                    f"{item.item[:40] or 'an input'} {item.amount:g}/{item.capacity}"
+                    for item in wanted[:3]
+                )
+                more = f" and {len(wanted) - 3} more" if len(wanted) > 3 else ""
+                parts.append(f"Inputs loaded: {listed}{more}.")
+            if made.inputs_empty and made.inputs and not made.output_full:
+                parts.append("It is stopped for lack of inputs.")
+            if made.state == "impossible":
+                parts.append("Kenshi says it cannot produce as it is set up.")
+        if self.power_wanted > 0 and not self.has_power:
+            parts.append("It has no power.")
+        if self.operator_capacity > 0:
+            working = len(self.current_operator_ids)
+            parts.append(f"{working}/{self.operator_capacity} people working it.")
+        if made is not None and not self.needs_operating:
+            parts.append("It runs without anyone working it.")
+        return " ".join(parts)
+
+
 class DiscoveredObject(StrictModel):
     """One nearby object and what Kenshi says it can be ordered to do.
 
@@ -564,6 +678,26 @@ class DiscoveredObject(StrictModel):
     distance: float = Field(ge=0.0)
     advertised_tasks: list[AdvertisedTask] = Field(default_factory=list, max_length=64)
     advertised_tasks_probed: bool = True
+    # None for anything Kenshi does not treat as a usable machine.
+    machine: MachineState | None = None
+
+    def orderable_task_names(self) -> tuple[str, ...]:
+        """Lowercased wire-ready task names Kenshi currently advertises on this object."""
+
+        return tuple(
+            sorted(
+                lowered
+                for task in self.advertised_tasks
+                if _is_wire_order_name(lowered := task.name.lower())
+            )
+        )
+
+    def order_evidence(self, order: str) -> frozenset[AdvertisedTaskSource]:
+        """Which probes vouched for one order on this object."""
+
+        return frozenset(
+            task.source for task in self.advertised_tasks if task.name.lower() == order
+        )
 
 
 class ResourceOutputItem(StrictModel):
@@ -572,6 +706,17 @@ class ResourceOutputItem(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     quantity: int = Field(ge=0)
     item_type: int
+
+
+def _is_wire_order_name(value: str) -> bool:
+    """Whether a lowercased advertised task name satisfies wire snake_case."""
+
+    return (
+        bool(value)
+        and len(value) <= 80
+        and "a" <= value[0] <= "z"
+        and all(("a" <= ch <= "z") or ("0" <= ch <= "9") or ch == "_" for ch in value)
+    )
 
 
 class WorldTarget(StrictModel):
@@ -602,6 +747,7 @@ class WorldTarget(StrictModel):
         max_length=128,
     )
     output_inventory_complete: bool = False
+    machine: MachineState | None = None
     screen_position: Vec2 | None = None
     # What Kenshi itself says the current selection may order this target to
     # do, discovered by probing its TaskType vocabulary rather than by the
@@ -612,6 +758,24 @@ class WorldTarget(StrictModel):
     # False means this target was outside the per-snapshot probe budget, so an
     # empty `advertised_tasks` says nothing about what it affords.
     advertised_tasks_probed: bool = False
+
+    def orderable_task_names(self) -> tuple[str, ...]:
+        """Lowercased wire-ready task names Kenshi currently advertises on this target."""
+
+        return tuple(
+            sorted(
+                lowered
+                for task in self.advertised_tasks
+                if _is_wire_order_name(lowered := task.name.lower())
+            )
+        )
+
+    def order_evidence(self, order: str) -> frozenset[AdvertisedTaskSource]:
+        """Which probes vouched for one order on this target."""
+
+        return frozenset(
+            task.source for task in self.advertised_tasks if task.name.lower() == order
+        )
 
     @model_validator(mode="after")
     def validate_resource_operator_state(self) -> WorldTarget:
@@ -654,6 +818,37 @@ class KnownMapDestination(StrictModel):
     # already local while another selected member was still far away.
     distance: float = Field(ge=0.0)
     has_gates: bool | None = None
+
+
+class Place(StrictModel):
+    """One building nearby that has an inside.
+
+    What it is for and who runs it, as Kenshi records it. What a shop has in
+    stock is left out: a player learns that by going in.
+    """
+
+    id: str = Field(min_length=1, max_length=200)
+    name: str = Field(max_length=200)
+    # Kenshi's own purpose for the building; null when it was given none.
+    use: str | None = Field(default=None, max_length=80)
+    # Kenshi's name for the group that lives or trades there.
+    residents: str | None = Field(default=None, max_length=200)
+    keeper: str | None = Field(default=None, max_length=200)
+    faction: str | None = Field(default=None, max_length=200)
+    # Open to visitors by day. People may object to anybody walking into the rest.
+    public: bool
+    for_sale: bool
+    # The squad cannot walk in: every door is locked, and none of them is theirs.
+    locked: bool
+    squad_inside_ids: list[str] = Field(default_factory=list)
+    distance: float = Field(ge=0.0)
+
+    def label(self) -> str:
+        """What a player would call it, without where it is."""
+
+        kind = (self.use or "building").replace("_", " ")
+        named = f"{kind} {self.name!r}" if self.name else kind
+        return f"{named}, run by {self.keeper}" if self.keeper else named
 
 
 # This is intentionally a planner-policy radius, not a duplicate of the native
@@ -984,6 +1179,25 @@ class InventorySlotItem(StrictModel):
     w: int = Field(ge=0)
     h: int = Field(ge=0)
 
+    def same_goods_as(self, other: InventorySlotItem) -> bool:
+        """Whether the two are interchangeable to somebody trading them.
+
+        Kenshi gives some goods a slot each, so several slots can hold the same
+        thing. A worse-made sword of the same name has another price.
+        """
+
+        return (
+            self.item_name,
+            self.item_type,
+            self.item_base_value,
+            self.item_sell_value,
+        ) == (
+            other.item_name,
+            other.item_type,
+            other.item_base_value,
+            other.item_sell_value,
+        )
+
 
 class InventorySectionView(StrictModel):
     """One named grid within an inventory."""
@@ -995,6 +1209,13 @@ class InventorySectionView(StrictModel):
     width: int = Field(ge=0)
     height: int = Field(ge=0)
     items: list[InventorySlotItem] = Field(default_factory=list, max_length=128)
+
+    def count_of(self, goods: InventorySlotItem) -> int:
+        """How many of the same goods this section holds, over all its slots."""
+
+        return sum(
+            item.item_quantity for item in self.items if item.same_goods_as(goods)
+        )
 
 
 class OpenInventory(StrictModel):
@@ -1025,6 +1246,22 @@ class OpenInventory(StrictModel):
     # every transfer, and the only signal was `OUT_OF_RANGE` after the attempt.
     # None means the engine could not be asked, which is silence, not a denial.
     within_trade_range: bool | None = None
+    # Whether goods passing between this inventory and the squad are bought and
+    # sold: its owner is a person Kenshi opened a money trade with. The mod
+    # charges by this same rule. A shop's crate or a body asks for nothing.
+    asks_payment: bool
+
+    def price_of(self, item: InventorySlotItem, *, going_to: OpenInventory) -> int | None:
+        """What the receiver pays for one, or None when nobody pays.
+
+        The mod charges by the same rule, and refuses a price that is not its own.
+        """
+
+        if self.asks_payment and going_to.player_owned:
+            return item.item_base_value
+        if going_to.asks_payment and self.player_owned:
+            return item.item_sell_value
+        return None
 
 
 class UIState(StrictModel):
@@ -1035,12 +1272,6 @@ class UIState(StrictModel):
     # directly: an empty roster during recruitment is not a world with nobody
     # to control, and its exact CONFIRM control is not a generic close button.
     character_editor_open: bool | None = None
-    # Kenshi's own `InventoryGUI::getNPCTrader()`: who the player is trading
-    # with for money, or None. This is the switch a transfer uses to decide
-    # between the engine's priced adjudicator and a plain inventory move, and
-    # it is exported because a switch that silently reads None would move a
-    # shopkeeper's goods for free.
-    shop_trader_name: str | None = Field(default=None, max_length=200)
     dialogue_open: bool | None = None
     dialogue_target_id: str | None = None
     dialogue_options: list[str] | None = None
@@ -1078,8 +1309,9 @@ class UIState(StrictModel):
     # serves and this is what anything general asks.
     open_inventories: list[OpenInventory] = Field(default_factory=list, max_length=8)
     # A bounded export is not an empty world. False means the count stopped, not
-    # that nothing else was open.
-    open_inventories_complete: bool = True
+    # that nothing else was open. Null, here and for every list below, means
+    # nobody said: the mod had nobody to look around from, or is too old to tell.
+    open_inventories_complete: bool | None = None
     context_menu_open: bool | None = None
     # A visible menu can outlive its target or briefly overlap a delayed old
     # menu. Keep that distinction instead of flattening every failed read to
@@ -1167,16 +1399,22 @@ basis with nobody to receive the operation.
 # target's advertised actions".
 NATIVE_TRANSFER_WIRE_COMMAND = "transfer_item"
 NATIVE_TRADE_WINDOW_WIRE_COMMAND = "open_trade_window"
+NATIVE_ASSIGN_PLATOON_WIRE_COMMAND = "assign_character_to_platoon"
 
 # Commands addressed by two parties rather than one.
 NATIVE_COMMANDS_NAMING_TWO_PARTIES: frozenset[str] = frozenset(
-    {NATIVE_TRANSFER_WIRE_COMMAND, NATIVE_TRADE_WINDOW_WIRE_COMMAND}
+    {
+        NATIVE_TRANSFER_WIRE_COMMAND,
+        NATIVE_TRADE_WINDOW_WIRE_COMMAND,
+        NATIVE_ASSIGN_PLATOON_WIRE_COMMAND,
+    }
 )
 
 NATIVE_COMMANDS_NAMING_AN_ACTION: frozenset[str] = frozenset(
     {
         "perform_context_action",
         "perform_character_order",
+        "perform_object_order",
         # Kenshi's own TradeWindowType - money_trading, looting, auto - rides in
         # the action field, so a pairing always says which kind it is.
         "open_trade_window",
@@ -1188,11 +1426,20 @@ NATIVE_COMMANDS_NAMING_A_TARGET: frozenset[str] = frozenset(
         "approach_confirmed_vendor",
         "move_to_character",
         "select_squad_member",
+        "add_squad_member_to_selection",
+        "remove_squad_member_from_selection",
+        "select_platoon",
+        "assign_character_to_platoon",
+        "split_character_to_new_platoon",
+        "clear_character_jobs",
         "regroup_with_squad_member",
         "travel_to_map_destination",
+        "go_to_place",
         "perform_context_action",
         # Names the exact person the order is issued against.
         "perform_character_order",
+        # Names the exact world object the order is issued against.
+        "perform_object_order",
         # Kenshi's TradeWindowType rides in the action field.
         "open_trade_window",
         "produce_resource_output",
@@ -1260,9 +1507,15 @@ def require_consistent_wire_shape(
         if not destination_id:
             raise ValueError(f"a {command} {subject} requires a destination")
         if destination_id == target_id:
+            if command == NATIVE_ASSIGN_PLATOON_WIRE_COMMAND:
+                raise ValueError(
+                    f"a {command} {subject} must name distinct character and platoon IDs"
+                )
             raise ValueError(f"a {command} {subject} must name two different inventories")
         if command == NATIVE_TRANSFER_WIRE_COMMAND and not section_name:
             raise ValueError(f"a {command} {subject} requires a source section")
+        if command != NATIVE_TRANSFER_WIRE_COMMAND and section_name:
+            raise ValueError(f"only a transfer {subject} may name a section")
     elif destination_id or section_name:
         raise ValueError(f"only a transfer {subject} may name a destination or a section")
     if command == "load_game":
@@ -1308,6 +1561,12 @@ NativeWireCommand = Literal[
     "approach_confirmed_vendor",
     "move_to_character",
     "select_squad_member",
+    "add_squad_member_to_selection",
+    "remove_squad_member_from_selection",
+    "select_platoon",
+    "assign_character_to_platoon",
+    "split_character_to_new_platoon",
+    "clear_character_jobs",
     # Diagnostic probe only; no operation definition maps to it. See
     # game_sources/research/body_shift/.
     "shift_body_platoon",
@@ -1315,9 +1574,11 @@ NativeWireCommand = Literal[
     "regroup_with_squad_member",
     "move_in_direction",
     "travel_to_map_destination",
+    "go_to_place",
     "exit_current_building",
     "perform_context_action",
     "perform_character_order",
+    "perform_object_order",
     "produce_resource_output",
     # One transfer between two open inventories, whatever owns them. Native
     # inventory-model movement and the project's explicit shop-pricing rule make
@@ -1370,7 +1631,7 @@ class NativeCommandAcknowledgement(StrictModel):
     distance_units: float = Field(default=0.0, ge=0.0, le=2000.0)
     # Retained in the acknowledgement so an adopted resource-production
     # command cannot silently satisfy a later request for a larger yield.
-    minimum_output_quantity: int = Field(default=1, ge=1, le=5)
+    minimum_output_quantity: int = Field(default=1, ge=1, le=10_000)
     # A transfer names two inventories and one slot. `target_id` is the source
     # owner; these are the rest of the address. Native code resolves the item
     # through `InventorySection::getItemAt(x, y)`, so the model slot names the
@@ -1504,6 +1765,64 @@ class NativeControlState(StrictModel):
         )
 
 
+class GameClock(BaseModel):
+    """Whether a world is loaded and whether time is passing in it."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    loaded: bool = False
+    paused: bool | None = None
+
+
+class ClockCommands(BaseModel):
+    """The mod's answers that can be read, leaving out any that cannot.
+
+    Pausing waits for one answer. Another one nobody can read, or more of them
+    than expected, says nothing about it.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    available: bool = False
+    commands: list[NativeCommandAcknowledgement] = Field(default_factory=list)
+
+    @field_validator("commands", mode="before")
+    @classmethod
+    def keep_the_readable(cls, value: object) -> list[NativeCommandAcknowledgement]:
+        readable: list[NativeCommandAcknowledgement] = []
+        for item in value if isinstance(value, list) else []:
+            try:
+                readable.append(NativeCommandAcknowledgement.model_validate(item))
+            except ValueError:
+                continue
+        return readable
+
+    def command_for(self, command_id: str) -> NativeCommandAcknowledgement | None:
+        return next(
+            (item for item in self.commands if item.command_id == command_id),
+            None,
+        )
+
+
+class ClockSnapshot(BaseModel):
+    """The few facts needed to pause Kenshi and to see that it paused.
+
+    The full snapshot is all or nothing: one row the schema did not expect makes
+    all of it unreadable. Stopping the clock is what a run does when it can no
+    longer trust what it reads, so it must not depend on the rest being readable.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    sequence: int = Field(ge=0)
+    captured_at: datetime
+    identity_session_id: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+    game: GameClock = Field(default_factory=GameClock)
+    selected_character_ids: list[str] = Field(default_factory=list)
+    controller_commands: ClockCommands = Field(default_factory=ClockCommands)
+
+
 class TelemetrySnapshot(StrictModel):
     protocol_version: Literal["2.0.0"] = "2.0.0"
     sequence: int = Field(default=0, ge=0)
@@ -1516,7 +1835,7 @@ class TelemetrySnapshot(StrictModel):
     ui: UIState = Field(default_factory=UIState)
     controller_commands: NativeControlState = Field(default_factory=NativeControlState)
     roster: list[CharacterState] = Field(default_factory=list)
-    roster_complete: bool = True
+    roster_complete: bool | None = None
     platoons: list[PlatoonState] = Field(default_factory=list)
     # Absence is not proof that no platoons exist. Producers must opt into the
     # complete topology claim after exporting membership and the active tab.
@@ -1524,7 +1843,7 @@ class TelemetrySnapshot(StrictModel):
     active_platoon_id: str | None = None
     primary_character_id: str | None = None
     selected_character_ids: list[str] = Field(default_factory=list)
-    selected_character_ids_complete: bool = True
+    selected_character_ids_complete: bool | None = None
     # Despite the historical wire name, this is the number of lifecycle-tracked
     # ShopTrader character objects loaded in the session. It is not the number
     # of open trades and must never confer current UI authority.
@@ -1534,7 +1853,7 @@ class TelemetrySnapshot(StrictModel):
     # sphere is genuinely unbounded, so a cap is honest; reporting a capped
     # result as the whole world is not. An agent cannot act on "nobody else is
     # near" and "we stopped counting" the same way.
-    nearby_entities_complete: bool = True
+    nearby_entities_complete: bool | None = None
     # `selection_orderable_tasks` was published here and has been removed. It
     # split the order question into "may this selection issue this order at
     # all" and "does the order apply to that target", because a wrong combined
@@ -1542,23 +1861,70 @@ class TelemetrySnapshot(StrictModel):
     # `isOrderValidForSelection` returned true for all 291 vocabulary entries,
     # so the selection half discriminates nothing and nothing consults it now.
     world_targets: list[WorldTarget] = Field(default_factory=list)
+    # False when there were more ore deposits or buildings than the mod counts.
+    world_targets_complete: bool | None = None
     # Every nearby object the discovery scan reached this snapshot, with what
     # Kenshi says it affords. Bounded and rotating, so this is a moving window
     # over the world rather than a complete inventory of it.
     discovered_objects: list[DiscoveredObject] = Field(
         default_factory=list,
-        max_length=64,
+        max_length=128,
     )
     # Whether discovery saw the categories out, or filled its budget. Each
     # category scan is bounded, and one that hit its limit has stopped looking
-    # rather than finished looking.
-    discovered_objects_complete: bool = True
+    # rather than finished looking. The categories also take turns, so one
+    # snapshot rarely covers them all.
+    discovered_objects_complete: bool | None = None
     # The most recent survey, or none if this run has not run one. It persists
     # until another replaces it, so a later observation can still read what the
     # last survey found.
     prospect_survey: ProspectSurvey | None = None
     known_map_destinations: list[KnownMapDestination] = Field(default_factory=list)
+    # False when there were more known towns than the mod reports, nearest first.
+    known_map_destinations_complete: bool | None = None
+    # Every building with an inside within 3,000 units, nearest first.
+    places: list[Place] = Field(default_factory=list)
+    # False when the mod's search for buildings did not cover them all.
+    places_complete: bool | None = None
     warnings: list[str] = Field(default_factory=list)
+
+    def orderable_objects(self) -> list[DiscoveredObject]:
+        """Everything a world order may be aimed at, each with one reading.
+
+        Discovery stops at what is close by, while ore deposits are listed in
+        `world_targets` from much farther out with the same menu Kenshi gave
+        for the near ones. The mod takes orders on both, so a deposit must not
+        lose its orders for being a walk away.
+
+        Repeats inside `discovered_objects` are kept, so a reference that
+        names two entries stays ambiguous for whoever resolves it.
+        """
+
+        deposits = {
+            target.id: DiscoveredObject(
+                id=target.id,
+                name=target.name,
+                category="BUILDING",
+                distance=target.distance,
+                advertised_tasks=target.advertised_tasks,
+                advertised_tasks_probed=target.advertised_tasks_probed,
+                machine=target.machine,
+            )
+            for target in self.world_targets
+            if target.kind == "natural_resource"
+        }
+        objects: list[DiscoveredObject] = []
+        for found in self.discovered_objects:
+            deposit = deposits.pop(found.id, None)
+            if (
+                deposit is not None
+                and deposit.advertised_tasks_probed
+                and not found.advertised_tasks_probed
+            ):
+                found = deposit
+            objects.append(found)
+        objects.extend(deposits.values())
+        return objects
 
     def selected_characters(self) -> list[CharacterState]:
         """Resolve the complete selected set without consulting roster order."""

@@ -16,6 +16,22 @@ NATIVE_NEW_GAME_WIRE_COMMAND: Literal["new_game"] = "new_game"
 NATIVE_SQUAD_SELECTION_WIRE_COMMAND: Literal["select_squad_member"] = (
     "select_squad_member"
 )
+NATIVE_ADD_SQUAD_SELECTION_WIRE_COMMAND: Literal["add_squad_member_to_selection"] = (
+    "add_squad_member_to_selection"
+)
+NATIVE_REMOVE_SQUAD_SELECTION_WIRE_COMMAND: Literal[
+    "remove_squad_member_from_selection"
+] = "remove_squad_member_from_selection"
+NATIVE_SELECT_PLATOON_WIRE_COMMAND: Literal["select_platoon"] = "select_platoon"
+NATIVE_ASSIGN_PLATOON_WIRE_COMMAND: Literal["assign_character_to_platoon"] = (
+    "assign_character_to_platoon"
+)
+NATIVE_SPLIT_PLATOON_WIRE_COMMAND: Literal["split_character_to_new_platoon"] = (
+    "split_character_to_new_platoon"
+)
+NATIVE_CLEAR_CHARACTER_JOBS_WIRE_COMMAND: Literal["clear_character_jobs"] = (
+    "clear_character_jobs"
+)
 NATIVE_SQUAD_REGROUP_WIRE_COMMAND: Literal["regroup_with_squad_member"] = (
     "regroup_with_squad_member"
 )
@@ -25,6 +41,7 @@ NATIVE_SHIFT_BODY_WIRE_COMMAND: Literal["shift_into_body"] = "shift_into_body"
 NATIVE_MAP_TRAVEL_WIRE_COMMAND: Literal["travel_to_map_destination"] = (
     "travel_to_map_destination"
 )
+NATIVE_GO_TO_PLACE_WIRE_COMMAND: Literal["go_to_place"] = "go_to_place"
 NATIVE_EXIT_BUILDING_WIRE_COMMAND: Literal["exit_current_building"] = (
     "exit_current_building"
 )
@@ -33,6 +50,9 @@ NATIVE_CONTEXT_ACTION_WIRE_COMMAND: Literal["perform_context_action"] = (
 )
 NATIVE_CHARACTER_ORDER_WIRE_COMMAND: Literal["perform_character_order"] = (
     "perform_character_order"
+)
+NATIVE_OBJECT_ORDER_WIRE_COMMAND: Literal["perform_object_order"] = (
+    "perform_object_order"
 )
 NATIVE_PRODUCE_RESOURCE_WIRE_COMMAND: Literal["produce_resource_output"] = (
     "produce_resource_output"

@@ -57,6 +57,75 @@ namespace KenshiAgentTelemetry
         bool structurallyRecognized;
     };
 
+    // Kenshi's own verdict on one machine, copied from
+    // `ProductionBuilding::productionState`. An ore deposit, a furnace, a
+    // well, a farm and a workbench all answer this the same way.
+    enum MachineProductionState
+    {
+        MACHINE_PRODUCTION_UNKNOWN,
+        MACHINE_PRODUCTION_STARVED,
+        MACHINE_PRODUCTION_FULL,
+        MACHINE_PRODUCTION_NORMAL,
+        MACHINE_PRODUCTION_IMPOSSIBLE
+    };
+
+    const char* MachineProductionStateName(MachineProductionState state);
+
+    // What a player reads off a machine's own panel before sending anyone.
+    struct MachineSnapshot
+    {
+        MachineSnapshot();
+
+        // False for anything that is not a usable machine. Nothing below
+        // means anything then, and nothing is serialized.
+        bool present;
+        std::string function;
+        bool needsOperating;
+        bool needsWorkNow;
+        int operatorCapacity;
+        std::vector<std::string> currentOperatorIds;
+        bool currentOperatorsComplete;
+        double powerWanted;
+        bool powerOn;
+        bool hasPower;
+
+        // False when the machine makes nothing, such as a bed or a turret.
+        bool produces;
+        MachineProductionState productionState;
+        std::string outputItem;
+        int outputQuantity;
+        // Below zero when Kenshi states no capacity for it.
+        int outputCapacity;
+        bool outputFull;
+        bool outputEmpty;
+        // Kenshi's answer to whether some input it needs has run out.
+        bool inputsEmpty;
+
+        struct Input
+        {
+            Input();
+
+            std::string item;
+            double amount;
+            int capacity;
+        };
+
+        std::vector<Input> inputs;
+    };
+
+    // Why somebody who reached this machine has nothing to do there, or an
+    // empty string when the machine is not the explanation.
+    //
+    // Only an order to work the machine can end for one of these reasons.
+    // Emptying a full deposit is the cure for `machine_output_full`, so an
+    // order to do that which failed must never be answered with it.
+    const char* MachineIdleReason(
+        bool orderedToWorkIt,
+        const MachineSnapshot& machine);
+
+    // Writes `"machine":{...}`, or `"machine":null` when there is none.
+    void AppendMachine(std::ostream& json, const MachineSnapshot& machine);
+
     struct NaturalResourceTargetSnapshot
     {
         NaturalResourceTargetSnapshot();
@@ -89,6 +158,7 @@ namespace KenshiAgentTelemetry
         };
 
         std::vector<OutputItem> outputInventory;
+        MachineSnapshot machine;
     };
 
     // Serialize the discovered vocabulary for one target, including whether it

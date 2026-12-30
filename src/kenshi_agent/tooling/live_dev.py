@@ -5,19 +5,23 @@ import asyncio
 import csv
 import ctypes
 import hashlib
+import importlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import (
     AbstractContextManager,
     contextmanager,
     nullcontext,
+    suppress,
 )
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -32,10 +36,12 @@ from ..core.observation import Observation
 from ..core.operation import (
     ControlMode,
     HotkeyAction,
+    KeyAction,
 )
 from ..core.scenario import MANAGED_SAVE_NAME, ScenarioFixtureManifest
 from ..core.telemetry import (
     TITLE_SCREEN_NATIVE_COMMANDS,
+    ClockSnapshot,
     NativeCommandStatus,
     NativeWireCommand,
     ScenarioIdentity,
@@ -54,7 +60,7 @@ from ..scenario_validation import (
     attest_loaded_scenario,
     validate_current_scenario,
 )
-from ..telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
+from ..telemetry import ClockRead, TelemetryRead, TelemetryReader, TelemetryReadError
 from ..terminal_state import terminal_window_title
 from .affordance_watch import (
     AffordanceMenu,
@@ -690,7 +696,7 @@ def _native_startup_evidence_path(config: AppConfig) -> Path:
 
 
 def _native_request_for_snapshot(
-    snapshot: TelemetrySnapshot,
+    snapshot: TelemetrySnapshot | ClockSnapshot,
     *,
     command: NativeWireCommand,
     save_name: str = "",
@@ -718,6 +724,68 @@ def _native_request_for_snapshot(
     )
 
 
+# The mod looks for a request every frame and publishes telemetry twice a second,
+# so by the next few title readings an answer is there or is not coming.
+_UNANSWERED_TITLE_READINGS = 20
+
+
+# Long enough for a world still being filled in to settle, short enough that
+# nobody is hurt in one the launcher cannot read.
+_UNREADABLE_WORLD_SECONDS = 3.0
+_ABANDONED_WORLD_SECONDS = 10.0
+# A world that was asked for took about 35 seconds to load on the laptop. This is
+# not the launch's own timeout: giving up early is what brought the launch here.
+_ABANDONED_LOAD_SECONDS = 120.0
+# Kenshi cannot be loading a world before it has shown its title screen, so this
+# only has to outlast a report caught half-written.
+_UNSTARTED_GAME_SECONDS = 2.0
+_PROCESS_CHECK_SECONDS = 2.0
+
+
+@dataclass(slots=True)
+class _WorldLoad:
+    """How far a launch got in asking the title screen for a world."""
+
+    # Whoever sits at the game can load a world from here too, asked or not.
+    title_seen: bool = False
+    request: NativeCommandRequest | None = None
+    title_identity: str | None = None
+    title_sequence: int = 0
+
+    def is_unanswered(self, snapshot: TelemetrySnapshot | ClockSnapshot) -> bool:
+        """Whether Kenshi has sat at its title screen too long to have heard."""
+
+        return (
+            self.request is not None
+            and snapshot.controller_commands.command_for(self.request.command_id) is None
+            and snapshot.identity_session_id == self.title_identity
+            and snapshot.sequence - self.title_sequence >= _UNANSWERED_TITLE_READINGS
+        )
+
+    def is_not_coming(self, snapshot: TelemetrySnapshot | ClockSnapshot) -> bool:
+        if self.request is None:
+            return True
+        answer = snapshot.controller_commands.command_for(self.request.command_id)
+        return self.is_unanswered(snapshot) or (
+            answer is not None and answer.status is NativeCommandStatus.REJECTED
+        )
+
+
+def _another_world_is_loaded(
+    reader: TelemetryReader,
+    previous_identity: str | None,
+) -> bool:
+    try:
+        clock = reader.read_clock()
+    except TelemetryReadError:
+        return False
+    return (
+        not clock.stale
+        and clock.snapshot.game.loaded
+        and clock.snapshot.identity_session_id != previous_identity
+    )
+
+
 def _raise_if_native_rejected(
     snapshot: TelemetrySnapshot,
     request: NativeCommandRequest,
@@ -742,12 +810,18 @@ async def _dispatch_native_startup_command(
     save_name: str = "",
     game_start_id: str = "",
     health_check: Callable[[], None] | None = None,
+    load: _WorldLoad | None = None,
 ) -> TelemetrySnapshot:
-    """Issue one exact title transition without acquiring desktop input."""
+    """Issue one exact title transition without acquiring desktop input.
+
+    `load` is filled in just before the request is written, so that a caller
+    knows a world may be on its way however this ends.
+    """
 
     if command not in TITLE_SCREEN_NATIVE_COMMANDS:
         raise ValueError(f"{command!r} is not a native title-screen command.")
     capability = f"control.{command}"
+    load = load if load is not None else _WorldLoad()
     readiness_deadline = time.monotonic() + timeout
     while True:
         if health_check is not None:
@@ -763,6 +837,7 @@ async def _dispatch_native_startup_command(
             initial = None
         if initial is not None and not initial.stale:
             candidate = initial.snapshot
+            load.title_seen = load.title_seen or not candidate.game.loaded
             if (
                 not candidate.game.loaded
                 and candidate.ui.active_screen == "title"
@@ -790,9 +865,14 @@ async def _dispatch_native_startup_command(
             "Title telemetry unexpectedly named selected characters; no startup "
             "request was written."
         )
+    title_identity = snapshot.identity_session_id
+    load.request = request
+    load.title_identity = title_identity
+    load.title_sequence = snapshot.sequence
     write_native_command_request_atomic(_native_request_path(config), request)
 
-    title_identity = snapshot.identity_session_id
+    unreadable_since: float | None = None
+    unreadable: TelemetryReadError | None = None
     saw_acceptance = False
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -805,9 +885,17 @@ async def _dispatch_native_startup_command(
             )
         try:
             current = reader.read()
-        except TelemetryReadError:
+        except TelemetryReadError as exc:
+            if unreadable_since is None:
+                if _another_world_is_loaded(reader, title_identity):
+                    unreadable_since = time.monotonic()
+                    unreadable = exc
+            elif time.monotonic() - unreadable_since >= _UNREADABLE_WORLD_SECONDS:
+                break
             await asyncio.sleep(0.1)
             continue
+        unreadable_since = None
+        unreadable = None
         if current.stale:
             await asyncio.sleep(0.1)
             continue
@@ -815,6 +903,11 @@ async def _dispatch_native_startup_command(
         saw_acceptance = (
             _raise_if_native_rejected(current_snapshot, request) or saw_acceptance
         )
+        if not saw_acceptance and load.is_unanswered(current_snapshot):
+            raise LaunchFailed(
+                f"Kenshi is still at its title screen and the mod never answered "
+                f"{command}, so the world was not loaded."
+            )
         if (
             current_snapshot.game.loaded
             and bool(current_snapshot.roster)
@@ -841,11 +934,131 @@ async def _dispatch_native_startup_command(
             )
             return current_snapshot
         await asyncio.sleep(0.1)
+    if unreadable is not None:
+        raise LaunchFailed(f"The world loaded, but its state is unreadable: {unreadable}")
     acceptance = " after native acceptance" if saw_acceptance else ""
     raise TimeoutError(
         f"Timed out waiting for {command} to produce a loaded player squad"
         f"{acceptance}."
     )
+
+
+async def _load_world_paused(
+    config: AppConfig,
+    reader: TelemetryReader,
+    controller: InputController,
+    *,
+    command: NativeWireCommand,
+    timeout: float,
+    save_name: str = "",
+    game_start_id: str = "",
+    health_check: Callable[[], None] | None = None,
+    process_names: Callable[[], set[str]] | None = None,
+) -> None:
+    """Load a world from the title screen and hand it over paused.
+
+    However this ends early, Ctrl+C included, nobody will be watching the world
+    it may have loaded, so that world must not be left running.
+    """
+
+    load = _WorldLoad()
+    try:
+        await _dispatch_native_startup_command(
+            config,
+            reader,
+            controller,
+            command=command,
+            save_name=save_name,
+            game_start_id=game_start_id,
+            timeout=timeout,
+            health_check=health_check,
+            load=load,
+        )
+        await _ensure_native_launch_pause(
+            config, reader, controller, timeout=timeout, health_check=health_check
+        )
+        await _confirm_ready_to_play(
+            reader, controller, timeout=timeout, health_check=health_check
+        )
+    except (Exception, asyncio.CancelledError):
+        # Said here, because not every caller that ends this way prints an error.
+        print(
+            "The launch is ending early. Making sure it leaves no world running, "
+            "which can take until Kenshi has finished loading.",
+            file=sys.stderr,
+            flush=True,
+        )
+        outcome = await _pause_abandoned_world(
+            config,
+            reader,
+            controller,
+            load=load,
+            process_names=process_names or _running_process_names,
+        )
+        print(outcome, file=sys.stderr, flush=True)
+        raise
+
+
+async def _pause_abandoned_world(
+    config: AppConfig,
+    reader: TelemetryReader,
+    controller: InputController,
+    *,
+    load: _WorldLoad,
+    process_names: Callable[[], set[str]],
+) -> str:
+    """Pause any world there is or may soon be, and say what became of it.
+
+    Kenshi stops reporting while it loads, and its last report still says that it
+    is at the title screen. So once a world has been asked for, only an answer
+    that it is not coming means there is none. Without a request there can still
+    be one, because somebody at the game may have clicked Continue.
+    """
+
+    deadline = time.monotonic() + (
+        _ABANDONED_LOAD_SECONDS if load.title_seen else _UNSTARTED_GAME_SECONDS
+    )
+    appeared = False
+    at_title = False
+    problem = "the mod reported nothing fresh"
+    next_process_check = 0.0
+    while time.monotonic() < deadline:
+        try:
+            clock = reader.read_clock()
+            at_title = not clock.stale and not clock.snapshot.game.loaded
+            if clock.stale:
+                if time.monotonic() >= next_process_check:
+                    next_process_check = time.monotonic() + _PROCESS_CHECK_SECONDS
+                    if "kenshi_x64.exe" not in process_names():
+                        return "Kenshi has closed, so no world is running."
+            elif clock.snapshot.game.loaded:
+                if not appeared:
+                    appeared = True
+                    deadline = time.monotonic() + _ABANDONED_WORLD_SECONDS
+                await _ensure_native_launch_pause(
+                    config, reader, controller, timeout=_ABANDONED_WORLD_SECONDS
+                )
+                return "The loaded world is paused."
+            elif load.is_not_coming(clock.snapshot):
+                return "This launch loaded no world."
+        except Exception as exc:
+            # Whatever went wrong, the world is still to be paused.
+            problem = str(exc) or type(exc).__name__
+        await asyncio.sleep(0.1)
+    if not appeared and not load.title_seen:
+        return "This launch loaded no world: it never saw Kenshi's title screen."
+    if not appeared and at_title:
+        return (
+            f"Kenshi was still at its title screen {_ABANDONED_LOAD_SECONDS:g} seconds "
+            "later. Should a world appear after all, it will be running, so pause it "
+            "there."
+        )
+    if not appeared:
+        return (
+            f"Kenshi was still loading after {_ABANDONED_LOAD_SECONDS:g} more seconds. "
+            "Its world will be running when it appears, so pause it there."
+        )
+    return f"Kenshi could not be paused, so its world may be running: {problem}"
 
 
 async def _ensure_native_launch_pause(
@@ -855,10 +1068,10 @@ async def _ensure_native_launch_pause(
     *,
     timeout: float,
     health_check: Callable[[], None] | None = None,
-) -> TelemetrySnapshot:
+) -> None:
     """Pause a freshly loaded world through the native request watcher."""
 
-    return await _dispatch_native_loaded_cleanup(
+    await _dispatch_native_loaded_cleanup(
         config,
         reader,
         controller,
@@ -890,17 +1103,27 @@ async def _dispatch_native_loaded_cleanup(
     command: Literal["pause", "close_active_interface"],
     timeout: float,
     health_check: Callable[[], None] | None = None,
-) -> TelemetrySnapshot:
-    """Run one loaded-world cleanup command with exact terminal evidence."""
+) -> int:
+    """Run one loaded-world cleanup command with exact terminal evidence.
 
-    initial = reader.read()
+    Returns the telemetry sequence that proved it. Pausing reads only the clock,
+    so it still works when something else in the snapshot cannot be read.
+    """
+
+    def read() -> TelemetryRead | ClockRead:
+        return reader.read_clock() if command == "pause" else reader.read()
+
+    def settled(snapshot: TelemetrySnapshot | ClockSnapshot) -> bool:
+        if isinstance(snapshot, ClockSnapshot) or command == "pause":
+            return snapshot.game.paused is True
+        return not _blocking_interface_open(snapshot)
+
+    initial = read()
     if initial.stale:
         raise LaunchFailed(f"Native {command} cleanup requires fresh telemetry.")
     snapshot = initial.snapshot
-    if command == "pause" and snapshot.game.paused is True:
-        return snapshot
-    if command == "close_active_interface" and not _blocking_interface_open(snapshot):
-        return snapshot
+    if settled(snapshot):
+        return snapshot.sequence
     capability = "game.pause" if command == "pause" else "control.close_active_interface"
     if (
         not snapshot.game.loaded
@@ -928,7 +1151,7 @@ async def _dispatch_native_loaded_cleanup(
                 f"Native {command} cleanup failed because {terminal_title!r} appeared."
             )
         try:
-            current = reader.read()
+            current = read()
         except TelemetryReadError:
             await asyncio.sleep(0.1)
             continue
@@ -962,18 +1185,13 @@ async def _dispatch_native_loaded_cleanup(
             expected_reason = (
                 "world_paused" if command == "pause" else "active_interface_closed"
             )
-            state_confirmed = (
-                current_snapshot.game.paused is True
-                if command == "pause"
-                else not _blocking_interface_open(current_snapshot)
-            )
             if (
                 current_snapshot.sequence > snapshot.sequence
                 and acknowledgement.status is NativeCommandStatus.COMPLETED
                 and acknowledgement.reason == expected_reason
-                and state_confirmed
+                and settled(current_snapshot)
             ):
-                return current_snapshot
+                return current_snapshot.sequence
         await asyncio.sleep(0.1)
     raise TimeoutError(f"Timed out waiting for native {command} cleanup.")
 
@@ -1004,21 +1222,23 @@ def _validate_calibrated_client_rect(
     )
 
 
-async def _observe_loaded_paused_health(
+async def _confirm_ready_to_play(
     reader: TelemetryReader,
     controller: InputController,
     *,
-    duration_seconds: float,
+    timeout: float,
     health_check: Callable[[], None] | None = None,
 ) -> None:
-    if duration_seconds <= 0:
-        return
-    initial = reader.read()
-    if initial.stale:
-        raise LaunchFailed("Post-load health observation began with stale telemetry.")
-    initial_sequence = initial.snapshot.sequence
-    last_sequence = initial_sequence
-    deadline = time.monotonic() + duration_seconds
+    """Return as soon as the mod reports a world the agent can act in.
+
+    The mod publishes from Kenshi's own game loop, so two new publications of a
+    loaded, paused squad mean the game is up and reading the mod's requests.
+    Waiting any longer proves nothing about later. During play, the run stops if
+    a crash window appears, and a graphics reset is reported when it ends.
+    """
+
+    first_sequence: int | None = None
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if health_check is not None:
             health_check()
@@ -1027,31 +1247,66 @@ async def _observe_loaded_paused_health(
         except (OSError, RuntimeError, ValueError):
             title = None
         if title is not None:
-            raise LaunchFailed(
-                f"Post-load health observation failed because {title!r} appeared."
-            )
+            raise LaunchFailed(f"Kenshi stopped after loading: {title!r} appeared.")
         try:
             result = reader.read()
-        except TelemetryReadError as exc:
-            raise LaunchFailed(
-                f"Post-load health observation lost telemetry: {exc}"
-            ) from exc
+        except TelemetryReadError:
+            await asyncio.sleep(0.1)
+            continue
         snapshot = result.snapshot
-        if (
-            result.stale
-            or not snapshot.game.loaded
-            or not snapshot.roster
-            or snapshot.game.paused is not True
-        ):
-            raise LaunchFailed(
-                "Post-load health observation lost a fresh loaded paused squad."
-            )
-        last_sequence = max(last_sequence, snapshot.sequence)
-        await asyncio.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
-    if last_sequence <= initial_sequence:
-        raise LaunchFailed(
-            "Post-load health observation saw no advancing telemetry sequence."
+        if not result.stale:
+            if not snapshot.game.loaded or snapshot.game.paused is not True:
+                raise LaunchFailed(
+                    "The loaded world stopped being loaded and paused before the "
+                    "agent could take over."
+                )
+            if snapshot.roster and snapshot.controller_commands.available:
+                if first_sequence is None:
+                    first_sequence = snapshot.sequence
+                elif snapshot.sequence >= first_sequence + 2:
+                    return
+        await asyncio.sleep(0.1)
+    raise TimeoutError(
+        "Timed out waiting for the mod to keep reporting a loaded, paused squad."
+    )
+
+
+class _LaunchProgress:
+    """Say what a launch is doing, on the console and in the agent window."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path
+        self._started = time.monotonic()
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+
+    def say(self, message: str, *, game_window_ready: bool = False) -> None:
+        elapsed = time.monotonic() - self._started
+        print(f"[{elapsed:5.1f}s] {message}")
+        if self._path is None:
+            return
+        line = json.dumps(
+            {
+                "elapsed_seconds": round(elapsed, 1),
+                "message": message,
+                "game_window_ready": game_window_ready,
+            }
         )
+        with self._path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+
+@dataclass(slots=True)
+class _LaunchSession:
+    """What a launch hands to the run that follows it."""
+
+    status: _LaunchProgress
+    # Started before Kenshi is, and read again when the run ends, so a graphics
+    # reset anywhere in between is reported.
+    monitor: GpuTdrMonitor | None = None
+    # Work that can happen while Kenshi loads instead of after it.
+    while_loading: Callable[[], None] | None = None
 
 
 async def _perform_launch(
@@ -1061,7 +1316,10 @@ async def _perform_launch(
     monitor: GpuTdrMonitor | None,
     scenario_manifest: ScenarioFixtureManifest | None = None,
     game_start: AuthoredGameStart | None = None,
+    *,
+    session: _LaunchSession,
 ) -> None:
+    status = session.status
     health_check = monitor.raise_if_new if monitor is not None else None
     _disable_re_kenshi_startup_panel(_re_kenshi_settings_path())
     launched_at = datetime.now(UTC)
@@ -1070,9 +1328,12 @@ async def _perform_launch(
         # Start Kenshi's installed bootstrap. It resolves the settings and mod
         # order, then RE_Kenshi replaces it with the patched child executable.
         # A shortcut or direct archived-child launch is not an authority.
+        status.say("Starting Kenshi.")
         os.startfile(target, cwd=str(target.parent))  # type: ignore[attr-defined]
     else:
-        print("Resuming the existing full-size native Kenshi window.")
+        status.say("Resuming the existing full-size native Kenshi window.")
+    if session.while_loading is not None:
+        session.while_loading()
     await _wait_until(
         lambda: controller.client_rect().width > 0,
         args.timeout,
@@ -1089,6 +1350,7 @@ async def _perform_launch(
             controller=controller,
             health_check=health_check,
         )
+    status.say("Kenshi's window is open. Waiting for the mod.", game_window_ready=True)
     status_path = config.telemetry.file.parent / "plugin_status.json"
     await _wait_until(
         lambda: _plugin_ready(status_path, launched_at),
@@ -1097,54 +1359,29 @@ async def _perform_launch(
         controller=controller,
         health_check=health_check,
     )
-    await asyncio.sleep(2.0)
     if monitor is not None:
         monitor.raise_if_new(force=True)
 
     if args.continue_game:
+        status.say("The mod is running. Loading the world from the title screen.")
         reader = _telemetry_read(config)
+        command: NativeWireCommand = "continue_game"
+        save_name = game_start_id = ""
         if scenario_manifest is not None:
-            await _dispatch_native_startup_command(
-                config,
-                reader,
-                controller,
-                command="load_game",
-                save_name=scenario_manifest.managed_save_name,
-                timeout=args.timeout,
-                health_check=health_check,
-            )
+            command, save_name = "load_game", scenario_manifest.managed_save_name
         elif game_start is not None:
-            await _dispatch_native_startup_command(
-                config,
-                reader,
-                controller,
-                command="new_game",
-                game_start_id=game_start.start_id,
-                timeout=args.timeout,
-                health_check=health_check,
-            )
-        else:
-            await _dispatch_native_startup_command(
-                config,
-                reader,
-                controller,
-                command="continue_game",
-                timeout=args.timeout,
-                health_check=health_check,
-            )
-        await _ensure_native_launch_pause(
+            command, game_start_id = "new_game", game_start.start_id
+        await _load_world_paused(
             config,
             reader,
             controller,
+            command=command,
+            save_name=save_name,
+            game_start_id=game_start_id,
             timeout=args.timeout,
             health_check=health_check,
         )
-        await _observe_loaded_paused_health(
-            reader,
-            controller,
-            duration_seconds=config.launch.post_load_health_seconds,
-            health_check=health_check,
-        )
+        status.say("The world is loaded and paused. Handing over to the agent.")
         if game_start is not None:
             result = reader.read()
             if result.stale:
@@ -1203,11 +1440,17 @@ async def _launch(
     args: argparse.Namespace,
     *,
     manage_display_lease: bool = True,
+    session: _LaunchSession | None = None,
 ) -> int:
     if os.name != "nt":
         raise SystemExit("The live developer launcher must run with Windows Python.")
     config = load_config(_config_path(args))
+    if session is None:
+        session = _LaunchSession(_LaunchProgress())
     monitor = GpuTdrMonitor() if config.launch.monitor_gpu_tdr else None
+    session.monitor = monitor
+    if not args.preflight_only:
+        session.status.say("Checking Steam, memory and graphics.")
     scenario_manifest: ScenarioFixtureManifest | None = None
     game_start: AuthoredGameStart | None = None
     display_context: AbstractContextManager[None] = nullcontext()
@@ -1318,6 +1561,7 @@ async def _launch(
                 monitor,
                 scenario_manifest,
                 game_start,
+                session=session,
             )
     except (
         DisplayLeaseError,
@@ -1363,7 +1607,7 @@ async def _close_kenshi_safely(
     if "kenshi_x64.exe" not in process_names():
         raise LaunchFailed("Kenshi is not running.")
 
-    initial = telemetry.read()
+    initial = telemetry.read_clock()
     if initial.stale:
         raise LaunchFailed("Safe close requires fresh telemetry.")
     if initial.snapshot.game.loaded and initial.snapshot.game.paused is not True:
@@ -1389,7 +1633,7 @@ async def _close_kenshi_safely(
             timeout=timeout_seconds,
         )
         current = telemetry.read()
-        if current.stale or current.snapshot.sequence < closed.sequence:
+        if current.stale or current.snapshot.sequence < closed:
             raise LaunchFailed("Safe close lost fresh native interface-close evidence.")
     safe_state = _validate_safe_close_snapshot(
         current.snapshot.model_dump(mode="json"),
@@ -1419,7 +1663,7 @@ async def _recover_kenshi_safe_state(
     if "kenshi_x64.exe" not in process_names():
         return "not_running"
 
-    initial = telemetry.read()
+    initial = telemetry.read_clock()
     if initial.stale:
         raise LaunchFailed("Interrupted recovery requires fresh telemetry.")
     if initial.snapshot.game.loaded and initial.snapshot.game.paused is not True:
@@ -1431,7 +1675,14 @@ async def _recover_kenshi_safe_state(
             timeout=timeout_seconds,
         )
 
-    current = telemetry.read()
+    try:
+        current = telemetry.read()
+    except TelemetryReadError as exc:
+        if initial.snapshot.game.loaded:
+            raise LaunchFailed(
+                f"Kenshi is paused, but the rest of its state is unreadable: {exc}"
+            ) from exc
+        raise
     if current.stale:
         raise LaunchFailed("Interrupted recovery requires fresh telemetry.")
     active_command_ids = {
@@ -1460,7 +1711,7 @@ async def _recover_kenshi_safe_state(
             timeout=timeout_seconds,
         )
         current = telemetry.read()
-        if current.stale or current.snapshot.sequence < closed.sequence:
+        if current.stale or current.snapshot.sequence < closed:
             raise LaunchFailed("Recovery lost fresh native interface-close evidence.")
     return _validate_safe_close_snapshot(
         current.snapshot.model_dump(mode="json"),
@@ -1518,11 +1769,64 @@ async def _wait_for_paused_native_commands_terminal(
             continue
 
 
+def _quicksave_finished(log: bytes) -> bool:
+    """Whether Kenshi's own log shows a quicksave started and then completed."""
+
+    started = False
+    for line in log.decode("utf-8", "replace").splitlines():
+        if "[SaveFileSystem] Saving " in line:
+            started = line.rstrip().lower().endswith("\\quicksave")
+        elif started and "[SaveFileSystem] Done." in line:
+            return True
+    return False
+
+
+async def _quicksave(
+    controller: InputController,
+    info_log: Path,
+    *,
+    timeout_seconds: float,
+) -> None:
+    """Press Kenshi's quicksave key and wait for Kenshi to log it as done.
+
+    Kenshi writes a save as many files from its own thread, so quiet files are
+    not evidence that it has finished. It logs that itself.
+    """
+
+    before = info_log.stat().st_size
+    await controller.execute_safety(KeyAction(key="f5", hold_seconds=0.15))
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        await asyncio.sleep(0.1)
+        with info_log.open("rb") as handle:
+            handle.seek(before)
+            if _quicksave_finished(handle.read()):
+                return
+    raise LaunchFailed(
+        "Kenshi did not log a finished quicksave, so it was left open and paused."
+    )
+
+
 async def _close(args: argparse.Namespace) -> int:
-    if os.name != "nt":
+    if not _windows_runtime():
         raise SystemExit("The live developer stop command must run with Windows Python.")
     config = load_config(_config_path(args))
     try:
+        if args.save:
+            state = await _recover_kenshi_safe_state(
+                config,
+                _controller(config),
+                _telemetry_read(config),
+                timeout_seconds=args.timeout,
+                process_names=_running_process_names,
+            )
+            if state == "loaded_paused":
+                await _quicksave(
+                    _controller(config),
+                    _kenshi_root() / "kenshi_info.log",
+                    timeout_seconds=args.timeout,
+                )
+                print("Quicksaved.")
         safe_state = await _close_kenshi_safely(
             config,
             _controller(config),
@@ -1987,7 +2291,6 @@ def _telemetry_payload(result: TelemetryRead) -> dict[str, object]:
         # instead: is a shop trade open, whose windows are up, and can they
         # reach each other. A digest that omits the subject of the current work
         # is a digest you read once and then stop trusting.
-        "shop_trader_name": snapshot.ui.shop_trader_name,
         "open_inventories": [
             {
                 "owner_name": inventory.owner_name,
@@ -1995,6 +2298,7 @@ def _telemetry_payload(result: TelemetryRead) -> dict[str, object]:
                 "owner_kind": inventory.owner_kind,
                 "player_owned": inventory.player_owned,
                 "within_trade_range": inventory.within_trade_range,
+                "asks_payment": inventory.asks_payment,
                 "money": inventory.money,
                 "sections": [
                     {
@@ -2018,6 +2322,7 @@ def _telemetry_payload(result: TelemetryRead) -> dict[str, object]:
             destination.model_dump(mode="json", exclude_none=True)
             for destination in snapshot.known_map_destinations
         ],
+        "places": [place.model_dump(mode="json") for place in snapshot.places],
         "world_target_count": len(snapshot.world_targets),
         "context_targets": [
             target.model_dump(mode="json")
@@ -2291,13 +2596,73 @@ def _agent_argv(
     return argv
 
 
+def _new_run_id() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+
+
+@contextmanager
+def _agent_window(
+    args: argparse.Namespace,
+    config: AppConfig,
+    run_id: str,
+    *,
+    launch_log: Path | None = None,
+) -> Iterator[None]:
+    """Show what the agent is doing beside the game, for a run that plays it."""
+
+    if args.control != "live" or not config.safety.automatic_takeover_enabled:
+        yield
+        return
+    command = [
+        sys.executable,
+        "-m",
+        "kenshi_agent.tooling.overlay",
+        "--log",
+        str(config.paths.runs_dir / run_id / "events.jsonl"),
+        "--title",
+        "Kenshi Control Ownership",
+        "--layout",
+        "companion",
+        "--owner-pid",
+        str(os.getpid()),
+        "--window-title-contains",
+        config.capture.window_title_contains,
+    ]
+    if launch_log is not None:
+        command += ["--launch-log", str(launch_log)]
+    window = subprocess.Popen(command, cwd=Path.cwd())
+    try:
+        yield
+    finally:
+        _terminate_owned_process(window)
+
+
+def _preload_model_client(config: AppConfig) -> None:
+    """Import the model library in the background while Kenshi loads.
+
+    It takes several seconds on Windows and nothing else is using them. A
+    failure is left alone: the run imports it again and reports it properly.
+    """
+
+    if config.planner.kind not in {"openai", "openrouter"} and not config.advisor.enabled:
+        return
+
+    def load() -> None:
+        with suppress(Exception):
+            importlib.import_module("openai")
+            importlib.import_module("openai.lib._pydantic")
+
+    threading.Thread(target=load, name="model-client-preload", daemon=True).start()
+
+
 def _run_agent(
     args: argparse.Namespace,
     *,
     manage_display_lease: bool = True,
+    session: _LaunchSession | None = None,
 ) -> int:
     config = load_config(_config_path(args))
-    run_id = args.run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    run_id = args.run_id or _new_run_id()
     scenario_attestation_path: Path | None = None
     try:
         if args.scenario is not None:
@@ -2323,9 +2688,12 @@ def _run_agent(
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 4
-    event_log = config.paths.runs_dir / run_id / "events.jsonl"
     display_context: AbstractContextManager[None] = nullcontext()
-    monitor: GpuTdrMonitor | None = None
+    monitor = session.monitor if session is not None else None
+    # A launch opened the window already, to show its own progress in it.
+    agent_window: AbstractContextManager[None] = (
+        nullcontext() if session is not None else _agent_window(args, config, run_id)
+    )
     try:
         if manage_display_lease and args.control != "plan-only" and os.name == "nt":
             display_context = _prepared_display_context(config, args)
@@ -2338,35 +2706,10 @@ def _run_agent(
 
     result: int | None = None
     try:
-        with display_context:
-            overlay: subprocess.Popen[bytes] | None = None
-            if (
-                args.control == "live"
-                and config.safety.automatic_takeover_enabled
-            ):
-                overlay = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-m",
-                        "kenshi_agent.tooling.overlay",
-                        "--log",
-                        str(event_log),
-                        "--title",
-                        "Kenshi Control Ownership",
-                        "--layout",
-                        "companion",
-                        "--owner-pid",
-                        str(os.getpid()),
-                    ],
-                    cwd=Path.cwd(),
-                )
-            try:
-                result = agent_main(argv)
-                if monitor is not None:
-                    monitor.raise_if_new(force=True)
-            finally:
-                if overlay is not None:
-                    _terminate_owned_process(overlay)
+        with display_context, agent_window:
+            result = agent_main(argv)
+            if monitor is not None:
+                monitor.raise_if_new(force=True)
     except (
         DisplayLeaseError,
         GpuTdrDetected,
@@ -2408,14 +2751,24 @@ def _launch_and_run(args: argparse.Namespace) -> int:
 
     try:
         config = load_config(_config_path(args))
+        if args.run_id is None:
+            args.run_id = _new_run_id()
+        launch_log = config.paths.runs_dir / ".launch" / f"{args.run_id}.jsonl"
+        session = _LaunchSession(
+            _LaunchProgress(launch_log),
+            while_loading=lambda: _preload_model_client(config),
+        )
         display_context = _prepared_display_context(config, args)
-        with display_context:
+        with (
+            display_context,
+            _agent_window(args, config, args.run_id, launch_log=launch_log),
+        ):
             launch_result = asyncio.run(
-                _launch(args, manage_display_lease=False)
+                _launch(args, manage_display_lease=False, session=session)
             )
             if launch_result != 0:
                 return launch_result
-            return _run_agent(args, manage_display_lease=False)
+            return _run_agent(args, manage_display_lease=False, session=session)
     except (
         DisplayLeaseError,
         FileNotFoundError,

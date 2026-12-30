@@ -24,13 +24,21 @@ from kenshi_agent.core.telemetry import (
     AdvertisedTask,
     AdvertisedTaskSource,
     CharacterState,
+    CharacterWorkState,
     Disposition,
     GameState,
     NearbyEntity,
+    TaskCollection,
+    TaskCollectionCompleteness,
+    TaskEntry,
     TelemetrySnapshot,
     UIState,
 )
 from kenshi_agent.core.world import WorldStateRevision
+from kenshi_agent.execution.handlers.movement import (
+    CHARACTER_ORDER_TERMINAL_TIMEOUT_SECONDS,
+    KenshiMovementMechanics,
+)
 from kenshi_agent.operation_definitions import bind_perform_character_order
 
 MENU = AdvertisedTaskSource.MENU
@@ -306,3 +314,150 @@ def test_the_order_name_reaching_the_wire_is_the_one_telemetry_published() -> No
     assert offer.operation_arguments["order"] == "choose_enemy_and_attack"
     assert offer.operation_arguments["target_id"] == "e-bandit"
     assert entity.orderable_task_names() == ("choose_enemy_and_attack",)
+
+
+def _empty_tasks() -> TaskCollection:
+    return TaskCollection(
+        items=[],
+        completeness=TaskCollectionCompleteness.COMPLETE,
+        known_total=0,
+    )
+
+
+def _work_with_current_activity(task_name: str, subject_id: str) -> CharacterWorkState:
+    return CharacterWorkState(
+        has_player_orders=False,
+        ordinary_orders=_empty_tasks(),
+        jobs_enabled=True,
+        jobs=_empty_tasks(),
+        permanent_jobs=_empty_tasks(),
+        current_activity=TaskEntry(
+            task_value=14,
+            task_name=task_name,
+            subject_id=subject_id,
+            description=None,
+            position=None,
+        ),
+    )
+
+
+def test_already_held_follow_order_is_withheld_only_when_whole_selection_holds_it() -> None:
+    stay_close = AdvertisedTask(value=14, name="STAY_CLOSE_TO_TARGET", source=MENU)
+    bodyguard = AdvertisedTask(value=15, name="BODYGUARD", source=MENU)
+    guard = _person(
+        "e-guard",
+        "Hundred Guardian",
+        tasks=[stay_close, bodyguard],
+        disposition=Disposition.NEUTRAL,
+    )
+    other_guard = _person(
+        "e-guard-2",
+        "Second Guardian",
+        tasks=[stay_close, bodyguard],
+        disposition=Disposition.NEUTRAL,
+    )
+    observation = _world(guard, other_guard)
+    assert observation.telemetry is not None
+
+    # Even before holding any order, `bodyguard` is suppressed when
+    # `stay_close_to_target` is simultaneously advertised on the same target.
+    offers_before = [
+        (o.semantic, o.operation_arguments["target_id"])
+        for o in offered_affordances(observation)
+        if o.operation_kind == "perform_character_order"
+    ]
+    assert set(offers_before) == {
+        ("stay_close_to_target", "e-guard"),
+        ("stay_close_to_target", "e-guard-2"),
+    }
+
+    # Once every selected squadmate already holds STAY_CLOSE_TO_TARGET on e-guard,
+    # e-guard is withheld while e-guard-2 remains offered.
+    leaf_following = observation.telemetry.roster[0].model_copy(
+        update={"work": _work_with_current_activity("STAY_CLOSE_TO_TARGET", "e-guard")}
+    )
+    all_holding = observation.model_copy(
+        update={
+            "telemetry": observation.telemetry.model_copy(
+                update={"roster": [leaf_following]}
+            )
+        }
+    )
+    offers_holding = [
+        (o.semantic, o.operation_arguments["target_id"])
+        for o in offered_affordances(all_holding)
+        if o.operation_kind == "perform_character_order"
+    ]
+    assert set(offers_holding) == {("stay_close_to_target", "e-guard-2")}
+
+    # If a second selected squadmate does NOT yet hold the order on e-guard,
+    # e-guard is offered again so the whole selection can adopt it.
+    ruka_idle = CharacterState(
+        id="char-ruka",
+        name="Ruka",
+        alive=True,
+        conscious=True,
+        work=CharacterWorkState(
+            has_player_orders=False,
+            ordinary_orders=_empty_tasks(),
+            jobs_enabled=True,
+            jobs=_empty_tasks(),
+            permanent_jobs=_empty_tasks(),
+            current_activity=None,
+        ),
+    )
+    partial_holding = observation.model_copy(
+        update={
+            "telemetry": observation.telemetry.model_copy(
+                update={
+                    "selected_character_ids": ["char-leaf", "char-ruka"],
+                    "roster": [leaf_following, ruka_idle],
+                }
+            )
+        }
+    )
+    offers_partial = [
+        (o.semantic, o.operation_arguments["target_id"])
+        for o in offered_affordances(partial_holding)
+        if o.operation_kind == "perform_character_order"
+    ]
+    assert ("stay_close_to_target", "e-guard") in set(offers_partial)
+
+
+def test_character_order_passes_extended_deferred_terminal_timeout() -> None:
+    import asyncio
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from kenshi_agent.core.transport import CommandDispatchContext, new_command_id
+
+    captured_kwargs: dict[str, object] = {}
+
+    class StubSurface:
+        controls_config = SimpleNamespace(native_movement_pulse_seconds=0.35)
+
+        async def run_native_order(self, *_args: object, **kwargs: object) -> object:
+            captured_kwargs.update(kwargs)
+            return "sentinel-receipt"
+
+    mechanics = KenshiMovementMechanics(StubSurface())  # type: ignore[arg-type]
+    command = CommandDispatchContext(
+        command_id=new_command_id(),
+        based_on_revision=WorldStateRevision(telemetry_sequence=1, capability_epoch=1),
+    )
+    result = asyncio.run(
+        mechanics._execute_character_order(
+            PerformCharacterOrderAction(
+                target_id="e-bandit",
+                order="choose_enemy_and_attack",
+            ),
+            datetime.now(UTC),
+            command,
+        )
+    )
+    assert result == "sentinel-receipt"
+    assert CHARACTER_ORDER_TERMINAL_TIMEOUT_SECONDS == 12.0
+    assert (
+        captured_kwargs["deferred_terminal_timeout_seconds"]
+        == CHARACTER_ORDER_TERMINAL_TIMEOUT_SECONDS
+    )

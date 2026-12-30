@@ -1,4 +1,5 @@
 import argparse
+import importlib.util
 import os
 import pty
 import select
@@ -6,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
@@ -200,7 +202,7 @@ def test_dev_help_is_local_and_describes_the_complete_supported_surface(
 
     assert result.returncode == 0
     assert (
-        "{verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export}"
+        "{verify-portable,doctor,launch,run,tui,telemetry,affordances,snapshot,recover,stop,scenario,setup,generation-manifest,capability-manifest,trajectory-export,objective,remote}"
     ) in result.stdout
     assert "Windows live Python" not in result.stderr
 
@@ -227,6 +229,8 @@ def test_every_help_page_is_local(tmp_path: Path) -> None:
         "setup",
         "generation-manifest",
         "capability-manifest",
+        "objective",
+        "remote",
     ):
         result = subprocess.run(
             [str(REPO_ROOT / "dev"), command, "--help"],
@@ -407,6 +411,43 @@ def test_interrupted_dev_run_still_invokes_supported_recovery(tmp_path: Path) ->
     assert not lifecycle_error.exists(), (
         "supported recovery started while the interrupted run still held authority"
     )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the ./dev wrapper is WSL-only")
+def test_a_stop_signal_during_child_startup_cannot_orphan_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The signal lands after the child exists but before ``./dev`` has its handle."""
+
+    loader = SourceFileLoader("dev_wrapper", str(REPO_ROOT / "dev"))
+    spec = importlib.util.spec_from_loader("dev_wrapper", loader)
+    assert spec is not None
+    wrapper = importlib.util.module_from_spec(spec)
+    loader.exec_module(wrapper)
+    children: list[subprocess.Popen[bytes]] = []
+    start_child = subprocess.Popen
+
+    def interrupted_start(*args, **kwargs):
+        child = start_child(["sleep", "30"])
+        children.append(child)
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(0.05)
+        return child
+
+    monkeypatch.setattr(wrapper.subprocess, "Popen", interrupted_start)
+    previous = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+    wrapper._GATE.install()
+    try:
+        with pytest.raises(wrapper._SignalExit) as stopped:
+            wrapper._run_windows(Path("python.exe"), [], environment={})
+        assert stopped.value.status == 143
+        assert children[0].poll() is not None, "the interrupted run is still alive"
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        for child in children:
+            child.kill()
+            child.wait()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the ./dev wrapper is WSL-only")

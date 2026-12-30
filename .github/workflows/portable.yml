@@ -35,6 +35,9 @@ jobs:
           version: "0.13.6"
           enable-cache: true
       - name: Audit locked dependencies
-        run: uv audit --locked
+        # Pillow's ImageMath can crash when it divides the lowest 32-bit integer by
+        # -1, and no release fixes it yet. Nothing here uses ImageMath. This stops
+        # applying by itself once the advisory names a fixed version.
+        run: uv audit --locked --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
       - name: Run the portable gate
         run: ./dev verify-portable
