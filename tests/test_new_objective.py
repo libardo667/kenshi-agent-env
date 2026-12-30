@@ -15,6 +15,8 @@ from test_continuous_runtime import (
     SquadUnderWayEnvironment,
     SquadUnderWayPlanner,
     ThinkingPlanner,
+    ThreatResponseEnvironment,
+    ThreatResponsePlanner,
     read_events,
     runtime_for,
 )
@@ -23,7 +25,7 @@ from kenshi_agent.core.lifecycle import MonitorDisposition
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import Action, ControlMode
 from kenshi_agent.objective_inbox import OBJECTIVE_FILE, ObjectiveInbox
-from kenshi_agent.planners.base import Planner
+from kenshi_agent.planners.base import Planner, PlannerOutput
 from kenshi_agent.world_state import WorldStateStore
 
 FIRST = "Mine copper"
@@ -46,7 +48,9 @@ class Errand(SquadUnderWayEnvironment):
         return super().observation().model_copy(update={"objective": FIRST})
 
 
-def run_errand(tmp_path: Path, planner_for: Any) -> tuple[Errand, Any]:
+def run_errand(
+    tmp_path: Path, planner_for: Any, *, max_steps: int = 4, attacked: bool = False
+) -> tuple[Errand, Any]:
     async def scenario() -> tuple[Errand, Any]:
         clock = FakeClock()
         pump_clock = ManualPumpClock()
@@ -69,10 +73,13 @@ def run_errand(tmp_path: Path, planner_for: Any) -> tuple[Errand, Any]:
             planner.thinking if isinstance(planner, ThinkingPlanner) else environment.under_way
         )
         try:
-            run = asyncio.create_task(runtime.run(max_steps=4))
+            run = asyncio.create_task(runtime.run(max_steps=max_steps))
             sent = False
             for _ in range(2000):
-                if waiting_for.is_set() and not sent:
+                if waiting_for.is_set() and attacked and not environment.zill_fighting:
+                    environment.zill_fighting = True
+                    waiting_for.clear()
+                elif waiting_for.is_set() and not sent:
                     send(tmp_path, SECOND)
                     sent = True
                 pump_clock.advance(0.1)
@@ -149,8 +156,9 @@ def test_nothing_older_can_undo_a_new_objective() -> None:
     assert store.news is not None, "it was asked about the old one"
     store.told(current)
     assert store.news is None
-    store.set_objective(SECOND, request_id="two")
-    assert store.news is None, "the same words again are not news"
+    assert store.unanswered == "you were given a new objective"
+    store.answered()
+    assert store.unanswered is None
 
 
 def test_the_inbox_hands_over_each_objective_once(tmp_path: Path) -> None:
@@ -166,3 +174,111 @@ def test_the_inbox_hands_over_each_objective_once(tmp_path: Path) -> None:
     assert inbox.take() is None
     send(tmp_path, SECOND, "two")
     assert inbox.take() is not None
+
+
+def shown_requests(store: WorldStateStore) -> list[object]:
+    return [
+        event.payload["request_id"]
+        for event in store.events(event_type="objective_shown")
+    ]
+
+
+def test_an_objective_counts_as_given_once_the_agent_is_asked_with_it() -> None:
+    environment = Errand(clock=FakeClock())
+    store = WorldStateStore()
+    before = store.publish(environment.observation()).observation
+    store.set_objective(SECOND, request_id="one")
+    store.told(before)
+    assert shown_requests(store) == []
+
+    assert store.latest is not None
+    store.told(store.latest)
+    store.told(store.latest)
+    assert shown_requests(store) == ["one"]
+    # The same words again: the agent already has them, and nobody is disturbed.
+    store.set_objective(SECOND, request_id="two")
+    assert store.news is None
+    assert shown_requests(store) == ["one", "two"]
+
+
+def test_a_run_that_ends_first_never_says_the_agent_was_given_it(tmp_path: Path) -> None:
+    _, planner = run_errand(
+        tmp_path,
+        lambda environment: SquadUnderWayPlanner(environment, UNDER_WAY_ACTIONS[0].values[0]),
+        max_steps=1,
+    )
+
+    assert [item.objective for item in planner.shown] == [FIRST]
+    recorded = (tmp_path / "events.jsonl").read_text(encoding="utf-8")
+    assert "objective_changed" in recorded
+    assert "objective_shown" not in recorded
+
+
+class ReconsideringPlanner(ThinkingPlanner):
+    """Never finishes the first two answers, then stops."""
+
+    async def decide(self, observation: Observation) -> PlannerOutput:
+        if len(self.shown) < 2:
+            self.shown.append(observation)
+            self.thinking.set()
+            await self.ready.wait()
+        return await super().decide(observation)
+
+
+def test_a_dropped_question_does_not_drop_what_it_was_about(tmp_path: Path) -> None:
+    """Whoever watches a fight start is likely to send something at once."""
+
+    _, planner = run_errand(tmp_path, lambda _: ReconsideringPlanner(2), attacked=True)
+
+    assert len(planner.shown) == 3
+    assert "Zill got into a fight" in (planner.shown[1].planner_feedback or "")
+    last = planner.shown[2].planner_feedback or ""
+    assert "Zill got into a fight" in last
+    assert "you were given a new objective" in last
+
+
+def test_a_new_objective_ends_a_fight_response_which_pauses_as_it_always_does(
+    tmp_path: Path,
+) -> None:
+    """Telling somebody to run is most useful in the middle of a fight."""
+
+    async def scenario() -> tuple[ThreatResponseEnvironment, ThreatResponsePlanner]:
+        clock = FakeClock()
+        pump_clock = ManualPumpClock()
+        environment = ThreatResponseEnvironment(clock=clock)
+        planner = ThreatResponsePlanner()
+        runtime, logger = runtime_for(
+            tmp_path,
+            environment,
+            planner,
+            clock,
+            observation_pump_enabled=True,
+            observation_clock=pump_clock,
+            concurrent_option_planning_enabled=False,
+            control_mode=ControlMode.NATIVE_ASSISTED,
+            max_native_assisted_actions_per_plan=1,
+        )
+        try:
+            run = asyncio.create_task(runtime.run(max_steps=3))
+            await asyncio.wait_for(environment.response_started.wait(), timeout=1.0)
+            store = runtime.coordinator._state_store
+            assert store is not None
+            store.set_objective(SECOND, request_id="one")
+            for _ in range(12):
+                pump_clock.advance(0.1)
+                await asyncio.sleep(0)
+            await asyncio.wait_for(run, timeout=2.0)
+        finally:
+            logger.close()
+        return environment, planner
+
+    environment, planner = asyncio.run(scenario())
+    assert planner.calls == 2
+    assert environment.paused is True
+    outcome = next(
+        event["payload"]
+        for event in read_events(tmp_path / "events.jsonl")
+        if event["event_type"] == "plan_outcome"
+    )
+    assert "you were given a new objective" in json.dumps(outcome)
+    assert "handed_back" in json.dumps(outcome)

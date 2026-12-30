@@ -502,8 +502,10 @@ class RunCoordinator:
                 squad_news = state_store.squad.news
                 reflex = pending_reflex or self.reflexes.decide(observation)
                 pending_reflex = None
+                pausing_to_ask = False
                 if reflex is None and squad_news != news_paused_for:
                     reflex = _pause_to_ask(observation, squad_news)
+                    pausing_to_ask = reflex is not None
                 if reflex is not None:
                     # Asked for once: a pause that does not take must not keep
                     # the agent from being asked at all.
@@ -521,7 +523,9 @@ class RunCoordinator:
                         source="reflex",
                         planner_latency_seconds=0.0,
                     )
-                    steps_completed += completed
+                    # The runtime wanted this pause, not the agent, so it is not
+                    # one of the turns the agent was given.
+                    steps_completed += 0 if pausing_to_ask else completed
                     continue
 
                 planning_started = monotonic()
@@ -545,7 +549,7 @@ class RunCoordinator:
                     planner_observation = planner_observation.model_copy(
                         update={"planner_feedback": effective_feedback}
                     )
-                news = state_store.news
+                news = state_store.unanswered
                 if news is not None and news not in (effective_feedback or ""):
                     planner_observation = planner_observation.model_copy(
                         update={
@@ -914,6 +918,7 @@ class RunCoordinator:
                     self.planner_context.decorate(observation)
                 )
                 plan_started_at = datetime.now(UTC)
+                state_store.answered()
                 self._plan_event(
                     "plan_accepted",
                     plan_id=plan.plan_id,
@@ -1155,7 +1160,9 @@ class RunCoordinator:
         alarm = asyncio.ensure_future(state_store.until_news())
         try:
             await asyncio.wait({working, alarm}, return_when=asyncio.FIRST_COMPLETED)
-            if alarm.done() and alarm.exception() is None:
+            # Read from the store itself: the alarm only looks when a snapshot is
+            # published, and an answer can arrive just before one is.
+            if state_store.news is not None:
                 return None
             return await working
         finally:

@@ -285,7 +285,7 @@ class ThreatResponseHandler:
                 context,
                 allow_concurrent=False,
                 # It is the answer to a fight, and it watches the squad itself.
-                heed_news=False,
+                heed_squad_alarm=False,
                 finalize=option.finish,
             )
         finally:
@@ -305,7 +305,7 @@ async def run_prepared_option(
     context: OperationContext,
     *,
     allow_concurrent: bool = True,
-    heed_news: bool = True,
+    heed_squad_alarm: bool = True,
     finalize: MonitorFinalizer | None = None,
 ) -> OperationResult:
     try:
@@ -333,7 +333,7 @@ async def run_prepared_option(
         command=context.command,
         token=context.token,
         allow_concurrent_planning=allow_concurrent,
-        heed_news=heed_news,
+        heed_squad_alarm=heed_squad_alarm,
         finalize=finalize,
         observation=observation,
     )

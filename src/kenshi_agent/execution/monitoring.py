@@ -120,7 +120,7 @@ class OperationMonitor:
         command: CommandDispatchContext,
         token: ExecutionToken | None,
         allow_concurrent_planning: bool,
-        heed_news: bool = True,
+        heed_squad_alarm: bool = True,
         finalize: MonitorFinalizer | None = None,
         observation: Observation | None = None,
     ) -> MonitoredOperationResult:
@@ -210,11 +210,13 @@ class OperationMonitor:
                 elif option_task in done:
                     option.poll()
 
-                if heed_news:
-                    # Kept once seen: the order may still be on its way to
-                    # Kenshi, and its receipt has to arrive before leaving it.
+                # Kept once seen: the order may still be on its way to Kenshi,
+                # and its receipt has to arrive before leaving it.
+                if heed_squad_alarm:
                     alarm = self.state_store.news or alarm
                     squad_alarm = squad_alarm or self.state_store.squad.news is not None
+                else:
+                    alarm = self.state_store.objective_news or alarm
                 if (
                     alarm is not None
                     and option.transition is not None

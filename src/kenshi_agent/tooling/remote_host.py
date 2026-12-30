@@ -174,13 +174,27 @@ class Host:
         logs = sorted(self.state.glob("*.log"), key=lambda path: path.stat().st_mtime)
         return logs[-1].stem if logs else None
 
-    def newest_run_folder(self) -> str | None:
-        """The run being written to, for one started without a name of its own."""
+    def run_being_written(self) -> str | None:
+        """The run in progress, for one started without a name of its own.
 
-        logs = sorted(
-            (self.repo / "runs").glob("*/events.jsonl"), key=lambda path: path.stat().st_mtime
-        )
-        return logs[-1].parent.name if logs else None
+        Judged by its log growing. The newest folder may be of a run that is
+        over, while the one in progress has not made its own yet.
+        """
+
+        def sizes() -> dict[Path, int]:
+            return {
+                path: path.stat().st_size
+                for path in (self.repo / "runs").glob("*/events.jsonl")
+            }
+
+        before = sizes()
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            time.sleep(0.2)
+            for path, size in sizes().items():
+                if size > before.get(path, 0):
+                    return path.parent.name
+        return None
 
     # -- Game state ------------------------------------------------------
 
@@ -666,9 +680,9 @@ def objective(host: Host, request: dict[str, Any]) -> int:
     wrappers = host.wrappers()
     if not wrappers:
         raise HostError("No agent is running. Start one with this as its --objective.")
-    run_id = next(iter(wrappers.values())) or host.newest_run_folder()
+    run_id = next(iter(wrappers.values())) or host.run_being_written()
     if run_id is None:
-        raise HostError("The agent has not begun yet. Try again once it is playing.")
+        raise HostError("The run is still starting. Try again once the agent is playing.")
     folder = host.repo / "runs" / run_id
     events = folder / "events.jsonl"
     if not _run_has_started(events):
@@ -681,22 +695,31 @@ def objective(host: Host, request: dict[str, Any]) -> int:
     )
     temporary.replace(folder / "objective.json")
     deadline = time.monotonic() + request["wait"]
+    received = False
     while time.monotonic() < deadline:
-        # Looked at before reading: a run may take it and end straight after.
+        # Looked at before reading: a run may be asked and end straight after.
         over = not host.wrappers()
         with events.open("rb") as handle:
             handle.seek(heard)
-            if request_id.encode() in handle.read():
-                say(f"The agent has it, in {run_id}.")
-                return 0
+            news = [line for line in handle.read().splitlines() if request_id.encode() in line]
+        # The run holding it is not the agent having been asked with it.
+        if any(b'"objective_shown"' in line for line in news):
+            say(f"The agent has it, in {run_id}.")
+            return 0
+        received = received or bool(news)
         if over:
             raise HostError(
-                f"{run_id} ended before the agent took the new objective. "
+                f"{run_id} ended before the agent was asked with the new objective. "
                 "Start another with this as its --objective."
             )
         time.sleep(0.2)
+    if received:
+        raise HostError(
+            f"{run_id} has the new objective but has not put it to the agent yet. It will "
+            "when it next asks the agent anything, unless the run ends first."
+        )
     raise HostError(
-        f"The new objective is waiting for {run_id}, but the agent has not taken it. "
+        f"The new objective is waiting for {run_id}, but the run has not picked it up. "
         "It may be running code from before this command existed."
     )
 

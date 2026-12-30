@@ -132,7 +132,7 @@ if command == "run":
                 break
             sent = json.loads(taken.read_text())
             with (events / "events.jsonl").open("a") as log:
-                log.write(json.dumps({"event_type": "objective_changed", **sent}) + "\\n")
+                log.write(json.dumps({"event_type": "objective_shown", **sent}) + "\\n")
             taken = fake / "nothing-more"
         time.sleep(0.05)
     print("the last line", flush=True)
@@ -498,7 +498,7 @@ def test_an_objective_the_agent_did_not_take_is_not_called_given(
     laptop.flag("ends-first")
     ended = laptop.remote("objective", "Buy food")
     assert ended.returncode != 0
-    assert "ended before the agent took" in ended.stderr
+    assert "ended before the agent was asked" in ended.stderr
     (laptop.fake / "ends-first").unlink()
 
     assert laptop.remote("start", "--run-id", "deaf").returncode == 0
@@ -506,9 +506,26 @@ def test_an_objective_the_agent_did_not_take_is_not_called_given(
     monkeypatch.setenv("PATH", laptop.env["PATH"])
     monkeypatch.setenv("FAKE", laptop.env["FAKE"])
     host = remote_host.Host({"repo": str(laptop.there), "kenshi_dir": str(laptop.kenshi)})
-    with pytest.raises(remote_host.HostError, match="has not taken it"):
+    with pytest.raises(remote_host.HostError, match="has not picked it up"):
         remote_host.objective(host, {"objective": "Buy food", "wait": 0.5})
     assert laptop.remote("pause").returncode == 0
+
+
+def test_an_unnamed_run_is_told_apart_from_an_older_one(tmp_path: Path) -> None:
+    for name in ("over", "going"):
+        folder = tmp_path / "runs" / name
+        folder.mkdir(parents=True)
+        (folder / "events.jsonl").write_text('{"event_type":"run_started"}\n')
+    host = remote_host.Host.__new__(remote_host.Host)
+    host.repo = tmp_path
+    going = tmp_path / "runs/going/events.jsonl"
+    os.utime(going, (1, 1))
+
+    writer = threading.Timer(0.5, lambda: going.write_text(going.read_text() + "{}\n"))
+    writer.start()
+    assert host.run_being_written() == "going"
+    writer.join()
+    assert host.run_being_written() is None
 
 
 def test_pause_does_not_claim_a_pause_it_cannot_see(laptop: Laptop) -> None:

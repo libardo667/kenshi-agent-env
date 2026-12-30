@@ -37,12 +37,13 @@ class _Member:
     z: float | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _News:
     sequence: int
     member_id: str
     name: str
     what: str
+    shown: bool = False
 
 
 _FIGHT = "got into a fight"
@@ -67,10 +68,24 @@ class SquadWatch:
 
     @property
     def news(self) -> str | None:
-        """What went wrong since the agent last decided, as one clause."""
+        """What went wrong that no question to the agent has shown yet, as one clause."""
 
+        return self._clause([item for item in self._news if not item.shown])
+
+    @property
+    def unanswered(self) -> str | None:
+        """What went wrong since the agent last decided, as one clause.
+
+        A question can be dropped, or answered with something unusable. What it
+        showed is then no longer news, but the agent has still not dealt with it.
+        """
+
+        return self._clause(self._news)
+
+    @staticmethod
+    def _clause(items: list[_News]) -> str | None:
         by_event: dict[str, list[str]] = {}
-        for item in self._news:
+        for item in items:
             names = by_event.setdefault(item.what, [])
             if item.name not in names:
                 names.append(item.name)
@@ -128,11 +143,17 @@ class SquadWatch:
         )
 
     def told(self, observation: Observation) -> None:
-        """The agent is deciding from this observation, so it knows that much."""
+        """The agent is being asked about this observation, so it can see that much."""
 
         telemetry = observation.telemetry
         if telemetry is not None:
-            self._news = [item for item in self._news if item.sequence > telemetry.sequence]
+            for item in self._news:
+                item.shown = item.shown or item.sequence <= telemetry.sequence
+
+    def answered(self) -> None:
+        """The agent has decided, knowing what it was shown."""
+
+        self._news = [item for item in self._news if not item.shown]
 
     def fight_was_answered(self, actor_id: str) -> None:
         """This person's response to their fight has run, whoever joined them.

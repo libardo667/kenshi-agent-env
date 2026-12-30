@@ -1483,6 +1483,7 @@ def run_between_orders(
     attacked_while_thinking: bool = False,
     already_fighting: bool = False,
     pause_works: bool = True,
+    max_steps: int = 6,
 ) -> SquadBetweenOrdersEnvironment:
     async def scenario() -> SquadBetweenOrdersEnvironment:
         clock = FakeClock()
@@ -1509,7 +1510,7 @@ def run_between_orders(
                     return
 
         try:
-            run = asyncio.create_task(runtime.run(max_steps=6))
+            run = asyncio.create_task(runtime.run(max_steps=max_steps))
             await asyncio.wait_for(planner.thinking.wait(), timeout=2.0)
             await let_time_pass(20, run)
             if attacked_while_thinking:
@@ -1572,6 +1573,14 @@ def test_a_fight_that_starts_while_the_agent_thinks_makes_it_think_again(
         if event["event_type"] == "strategic_planner_cancelled"
     ]
     assert [item["cause"] for item in cancelled] == ["squad_alarm"]
+
+
+def test_the_pause_does_not_cost_the_agent_a_turn(tmp_path: Path) -> None:
+    planner = ThinkingPlanner(2)
+    environment = run_between_orders(tmp_path, planner, max_steps=2)
+
+    assert [action.kind for action in environment.actions] == ["set_speed", "pause"]
+    assert len(planner.shown) == 2, "one of its two turns was still left"
 
 
 def test_a_known_fight_does_not_stop_the_agent_thinking_or_acting(tmp_path: Path) -> None:

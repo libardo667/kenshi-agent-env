@@ -287,6 +287,13 @@ _ENTITY_LIST_CAPABILITIES = frozenset(
 )
 
 
+_NEW_OBJECTIVE = "you were given a new objective"
+
+
+def _both(*clauses: str | None) -> str | None:
+    return " and ".join(clause for clause in clauses if clause) or None
+
+
 class WorldStateStore:
     """Single-writer-style bounded state stream for all continuous consumers."""
 
@@ -324,6 +331,8 @@ class WorldStateStore:
         self.squad = SquadWatch()
         self._objective: str | None = None
         self._objective_told: str | None = None
+        self._objective_answered: str | None = None
+        self._objective_request: str | None = None
         self._history: deque[Observation] = deque(maxlen=history_limit)
         self._deltas: deque[StateDelta] = deque(maxlen=delta_limit)
         self._journal: deque[WorldEvent] = deque(maxlen=event_limit)
@@ -393,18 +402,50 @@ class WorldStateStore:
 
     @property
     def news(self) -> str | None:
-        """What the agent has to hear before it goes on, as one clause."""
+        """What the agent has to be asked about before it goes on, as one clause."""
 
-        parts = [self.squad.news]
-        if self._objective != self._objective_told:
-            parts.append("you were given a new objective")
-        return " and ".join(part for part in parts if part) or None
+        return _both(self.squad.news, self.objective_news)
+
+    @property
+    def objective_news(self) -> str | None:
+        return _NEW_OBJECTIVE if self._objective != self._objective_told else None
+
+    @property
+    def unanswered(self) -> str | None:
+        """All that has happened since the agent last decided, as one clause."""
+
+        return _both(
+            self.squad.unanswered,
+            _NEW_OBJECTIVE if self._objective != self._objective_answered else None,
+        )
 
     def told(self, observation: Observation) -> None:
-        """The agent is deciding from this observation, so it knows that much."""
+        """The agent is being asked about this observation, so it can see that much."""
 
         self.squad.told(observation)
         self._objective_told = observation.objective
+        self._confirm_objective_was_shown()
+
+    def answered(self) -> None:
+        """The agent has decided, knowing what it was last told."""
+
+        self.squad.answered()
+        self._objective_answered = self._objective_told
+
+    def _confirm_objective_was_shown(self) -> None:
+        """Tell whoever sent an objective that the agent has been asked with it.
+
+        Holding it is not enough: a run can end before it asks anything again.
+        """
+
+        if self._objective_request is None or self._objective != self._objective_told:
+            return
+        self.record_event(
+            "objective_shown",
+            revision=self._latest.world_revision if self._latest is not None else None,
+            payload={"request_id": self._objective_request, "objective": self._objective},
+        )
+        self._objective_request = None
 
     def set_objective(self, objective: str, *, request_id: str) -> None:
         """Replace what the run is for.
@@ -426,6 +467,8 @@ class WorldStateStore:
                 "previous_objective": previous,
             },
         )
+        self._objective_request = request_id
+        self._confirm_objective_was_shown()
 
     def decorate_latest(self, observation: Observation) -> Observation:
         """Refresh planner context without claiming a new world revision."""
@@ -475,7 +518,8 @@ class WorldStateStore:
                 deep=True,
             )
         else:
-            self._objective = self._objective_told = canonical.objective
+            self._objective = canonical.objective
+            self._objective_told = self._objective_answered = canonical.objective
 
         emitted: list[WorldEvent] = []
         if capability_change is not None:

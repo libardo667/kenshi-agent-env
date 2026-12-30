@@ -162,6 +162,21 @@ def test_what_happened_after_the_agent_looked_is_still_news() -> None:
     assert squad.watch.news is None
 
 
+def test_what_the_agent_was_shown_stays_unanswered_until_it_decides() -> None:
+    squad = Squad()
+    squad.fighting = {"Zill"}
+    squad.live(1)
+    squad.watch.told(squad.last)
+    assert squad.watch.news is None
+    assert squad.watch.unanswered == "Zill got into a fight"
+
+    squad.unconscious = {"Ruka"}
+    squad.live(1)
+    squad.watch.answered()
+    # It answered about the fight; this happened after it was asked.
+    assert squad.watch.unanswered == squad.watch.news == "Ruka lost consciousness"
+
+
 def test_an_answered_fight_is_not_news_but_somebody_knocked_out_in_it_is() -> None:
     squad = Squad()
     squad.fighting, squad.unconscious = {"Zill"}, {"Ruka"}
@@ -228,5 +243,5 @@ def test_responding_to_a_threat_is_not_interrupted_by_that_threat(
         movement.ThreatResponseHandler(operation, operation, operation),  # type: ignore[arg-type]
         RespondToImmediateThreatAction(actor_id="Zill", strategy="engage"),
     )
-    assert options["heed_news"] is False
+    assert options["heed_squad_alarm"] is False
     assert squad.watch.news == "Ruka lost consciousness"
