@@ -149,7 +149,7 @@
           "path": "native/KenshiAgentTelemetry/NativeUiTelemetry.inl",
           "line": 694,
           "contains": "isTradingForMoney",
-          "source_sha256": "aa4b401f5c2d39bde43b49a97a392f08f7f9e8bf1d093d9b01f971d5e9ccd94b",
+          "source_sha256": "8cf46041a8f038cd1932bec3b0adedcdb2d430145152e4f423dca87aca556ab0",
           "enclosing_function": "struct InventoryMoneyTradeReach"
         }
       ]

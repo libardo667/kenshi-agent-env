@@ -238,32 +238,38 @@ namespace KenshiAgentTelemetry
     }
 
     // Kenshi's own chances, held to 0 to 1: it reckons some above certainty.
+    // Anything that is not a number counts as no chance.
     inline float Chance(float reckoned)
     {
-        return reckoned < 0.0f ? 0.0f : reckoned > 1.0f ? 1.0f : reckoned;
+        return reckoned > 0.0f ? (reckoned > 1.0f ? 1.0f : reckoned) : 0.0f;
     }
 
-    // What taking this item would be, and the chance that nobody notices.
+    // What it would be to take this item into that inventory, and the chance
+    // that nobody notices. Kenshi judges whoever receives the goods, so the
+    // same item can be a crime for one of the squad and a safe bet for another.
+    // Nobody is judged for a container that nobody lives by.
+    //
     // Reading the chance rolls nothing; that happens when the item is taken.
     template <class CharacterT, class WindowT, class ItemT>
     void AppendTaking(
         std::ostream& json,
-        CharacterT& taker,
+        const std::string& intoId,
+        CharacterT* receiver,
         WindowT& source,
         ItemT* item)
     {
         Crime crime = NO_CRIME;
         float unnoticed = 1.0f;
         CharacterT* victim = WhoIsRobbed<CharacterT>(source);
-        if (victim != NULL)
+        if (victim != NULL && receiver != NULL)
         {
-            if (IsProtectedFrom(victim->getFaction(), taker))
-                crime = CrimeOfTaking(taker, *victim, source, item);
+            if (IsProtectedFrom(victim->getFaction(), *receiver))
+                crime = CrimeOfTaking(*receiver, *victim, source, item);
             CharacterT* whoNotices = NULL;
-            unnoticed = taker.getStealingSuccessChance(
+            unnoticed = receiver->getStealingSuccessChance(
                 source.getCallbackObject(), item, &whoNotices);
         }
-        json << "{\"crime\":";
+        json << "{\"into_id\":\"" << intoId << "\",\"crime\":";
         if (crime == NO_CRIME)
             json << "null";
         else
@@ -276,12 +282,13 @@ namespace KenshiAgentTelemetry
     template <class CharacterT, class ItemT>
     void AppendSelling(
         std::ostream& json,
+        const std::string& intoId,
         CharacterT& keeper,
         CharacterT& seller,
         ItemT* item,
         bool refusedAsIllegal)
     {
-        json << "{\"unnoticed_chance\":"
+        json << "{\"into_id\":\"" << intoId << "\",\"unnoticed_chance\":"
              << Chance(keeper.getFencingSuccessChance(item, &seller))
              << ",\"refused_as_illegal\":" << TrueOrFalse(refusedAsIllegal)
              << "}";
@@ -495,7 +502,9 @@ namespace KenshiAgentTelemetry
                     escape,
                     person.inWhat.getRootObjectBase()->getFaction());
             json << ",\"hours_left\":";
-            if (!free && person.crimes.prisonSentenceBeganTime.isUnset())
+            // Without a sentence there are no hours to count, also for somebody
+            // whom Kenshi would let go.
+            if (person.crimes.prisonSentenceBeganTime.isUnset())
                 json << "null";
             else if (free)
                 json << 0;

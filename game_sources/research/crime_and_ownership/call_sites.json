@@ -34,9 +34,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 378,
+          "line": 385,
           "contains": "setCrime(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "bool IsNoticedTaking("
         }
       ]
@@ -56,9 +56,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 383,
+          "line": 390,
           "contains": "ImStealingDoYouNotice(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "bool IsNoticedTaking("
         }
       ]
@@ -78,9 +78,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 263,
+          "line": 269,
           "contains": "getStealingSuccessChance(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "void AppendTaking("
         }
       ]
@@ -102,7 +102,7 @@
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
           "line": 235,
           "contains": "isItOkForMeToLoot(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "Crime CrimeOfTaking("
         }
       ]
@@ -122,9 +122,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 330,
+          "line": 337,
           "contains": "stolenGoodsDetectionCheck(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "const char* Stops("
         }
       ]
@@ -144,9 +144,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 285,
+          "line": 292,
           "contains": "getFencingSuccessChance(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "void AppendSelling("
         }
       ]
@@ -166,9 +166,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 332,
+          "line": 339,
           "contains": "smugglingTradeCheck(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "const char* Stops("
         }
       ]
@@ -188,9 +188,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 345,
+          "line": 352,
           "contains": "notifyTheftFrom(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "void ChangeOwner("
         }
       ]
@@ -212,7 +212,7 @@
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
           "line": 156,
           "contains": "isStolen(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "explicit Theft("
         }
       ]
@@ -254,9 +254,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/LawSemantics.h",
-          "line": 488,
+          "line": 495,
           "contains": "isPrisonerFreeToGo(",
-          "source_sha256": "a93a0a5cbe39eae2412d0ceb5eb3dece3afaa960d5ee89d83b71d54a6946ba60",
+          "source_sha256": "db3cc491ca16df88a4048d1aeb9ddd9e5a2583e25c068321523e357b89086b41",
           "enclosing_function": "void AppendLaw("
         }
       ]

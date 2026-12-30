@@ -1254,8 +1254,8 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
     What a seller is wearing is left out: Kenshi refuses to sell it.
 
     Reach is the one exception, and it is not an exception to that principle:
-    `within_trade_range` is Kenshi's `isWithinRangeToTrade`, not a distance rule
-    invented here. An out-of-reach window refuses every move in it, so offering
+    `can_reach` is Kenshi's `isWithinRangeToTrade`, not a distance rule invented
+    here. An out-of-reach window refuses every move in it, so offering
     its contents is offering choices that cannot be dispatched - measured live,
     a trade window opened against a shopkeeper across town advertised three
     carried items and refused all three. Unknown reach still offers: None means
@@ -1272,12 +1272,10 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
         return
 
     for source in inventories:
-        if source.within_trade_range is False:
-            continue
         for destination in inventories:
             if destination.owner_id == source.owner_id:
                 continue
-            if destination.within_trade_range is False:
+            if not source.can_reach(destination):
                 continue
             for section in source.sections:
                 # Worn gear is offered. It is most of what a body has, and the
@@ -1287,6 +1285,7 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                     section.equipped
                     and source.asks_payment
                     and destination.player_owned
+                    and source.theft_into(destination) is None
                 ):
                     continue
                 for item in _different_goods(section):
@@ -1341,9 +1340,9 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                             f"({'worn, ' if section.equipped else ''}in "
                             f"{section.name!r}) to {destination.owner_name!r}."
                             + payment
-                            + taking_told(item, owner=source.owner_name)
+                            + taking_told(item, source=source, destination=destination)
                             + stolen_told(item)
-                            + (selling_told(item) if destination.asks_payment else "")
+                            + selling_told(item, destination=destination)
                         ),
                         operation_kind="transfer_item",
                         target=AffordanceTarget(

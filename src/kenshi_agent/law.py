@@ -11,6 +11,7 @@ law stays a choice like any other.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -20,11 +21,13 @@ from .core.telemetry import (
     InventorySlotItem,
     LawStanding,
     NearbyEntity,
+    OpenInventory,
     Owner,
 )
 
 LAW_RULES = (
     "Goods marked `taking` belong to somebody else. Taking them is possible, and "
+    "whoever receives them is the thief: `into_id` says for whom each chance holds. "
     "Kenshi rolls unnoticed_chance once for every slot they come from. When it "
     "fails the owner calls the guards, that item stays, and every inventory closes. "
     "Taken goods stay marked as stolen even if nobody noticed, until they are "
@@ -41,6 +44,11 @@ LAW_RULES = (
     "higher the bounty, the longer the jail sentence.",
 )
 
+NOT_REPORTED = (
+    "This version of the mod does not say who is wanted or whose goods are whose. "
+    "Goods without a mark are unknown here, not innocent."
+)
+
 SHORT_NAME = 60
 
 
@@ -54,17 +62,22 @@ def told_chance(chance: float) -> str:
     return f"{chance:.0%}"
 
 
-def taking_told(item: InventorySlotItem, *, owner: str) -> str:
-    """What taking this item means, for the offer to take it, or nothing."""
+def taking_told(
+    item: InventorySlotItem, *, source: OpenInventory, destination: OpenInventory
+) -> str:
+    """What taking this item into that inventory means, or nothing."""
 
-    taking = item.taking
+    taking = next(
+        (risk for risk in item.taking if risk.into_id == destination.owner_id), None
+    )
     if taking is None:
         return ""
     chance = told_chance(taking.unnoticed_chance)
     if taking.crime is not None:
         return (
-            f" That is {taking.crime.replace('_', ' ')} from {owner[:SHORT_NAME]!r}, "
-            f"with a {chance} chance for each slot that nobody notices."
+            f" That is {taking.crime.replace('_', ' ')} from "
+            f"{source.owner_name[:SHORT_NAME]!r}, with a {chance} chance for each slot "
+            "that nobody notices."
         )
     if taking.unnoticed_chance < 1.0:
         return (
@@ -90,10 +103,12 @@ def stolen_told(item: InventorySlotItem) -> str:
     return f" It was stolen from {whom[:SHORT_NAME]!r}{side}."
 
 
-def selling_told(item: InventorySlotItem) -> str:
-    """What selling this item risks, for the offer to sell it, or nothing."""
+def selling_told(item: InventorySlotItem, *, destination: OpenInventory) -> str:
+    """What selling this item to that buyer risks, or nothing."""
 
-    selling = item.selling
+    selling = next(
+        (risk for risk in item.selling if risk.into_id == destination.owner_id), None
+    )
     if selling is None:
         return ""
     risks = ""
@@ -173,7 +188,7 @@ def standing_digest(member: CharacterState) -> dict[str, Any]:
                 else {
                     "of": law.jail.faction,
                     "hours_left": (
-                        "no end in sight"
+                        "no sentence with an end"
                         if law.jail.hours_left is None
                         else round(law.jail.hours_left, 1)
                     ),
@@ -185,21 +200,24 @@ def standing_digest(member: CharacterState) -> dict[str, Any]:
             ),
             "escaped_prisoner": law.escaped_prisoner,
         }
-    stolen = [
-        {
-            "item": item.name,
-            "quantity": item.item_quantity or item.quantity,
-            "from": item.stolen_from,
-            "faction": item.stolen_from_faction,
-        }
-        for item in member.inventory
-        if item.stolen is True
-    ]
+    # A thief's loot can fill every slot with the same thing, so it is counted.
+    stolen: Counter[tuple[str, str, str]] = Counter()
+    banned: Counter[str] = Counter()
+    for item in member.inventory:
+        quantity = item.quantity if item.item_quantity is None else item.item_quantity
+        if item.stolen is True:
+            stolen[item.name, item.stolen_from, item.stolen_from_faction] += quantity
+        if item.illegal_here is True:
+            banned[item.name] += quantity
     if stolen:
-        entry["carries_stolen"] = stolen
-    banned = [item.name for item in member.inventory if item.illegal_here is True]
+        entry["carries_stolen"] = [
+            {"item": name, "quantity": quantity, "from": person, "faction": faction}
+            for (name, person, faction), quantity in stolen.items()
+        ]
     if banned:
-        entry["carries_banned_here"] = banned
+        entry["carries_banned_here"] = [
+            {"item": name, "quantity": quantity} for name, quantity in banned.items()
+        ]
     return entry
 
 
@@ -208,8 +226,11 @@ def roster_law_digest(roster: Sequence[CharacterState]) -> dict[str, Any]:
 
     if not roster:
         return {}
+    rules = list(LAW_RULES)
+    if any(member.law is None for member in roster):
+        rules.append(NOT_REPORTED)
     return {
-        "rules": list(LAW_RULES),
+        "rules": rules,
         "members": [standing_digest(member) for member in roster],
     }
 
@@ -259,7 +280,8 @@ def law_changes(before: CharacterState, after: CharacterState) -> list[str]:
         told.append(f"{name} is out of the cell")
     elif old.jail is not None and new.jail is not None:
         if new.jail.free_to_go and not old.jail.free_to_go:
-            told.append(f"{name} has served the sentence and is free to go")
+            served = "" if new.jail.hours_left is None else "has served the sentence and "
+            told.append(f"{name} {served}is free to go")
 
     was_slave = old.slavery.state if old.slavery is not None else None
     is_slave = new.slavery.state if new.slavery is not None else None
@@ -281,6 +303,9 @@ def leave_out_what_is_plain(telemetry: dict[str, Any]) -> None:
         character.pop("law", None)
         for item in character.get("inventory") or ():
             _drop_plain_item_facts(item)
+            # `carries_stolen` says from whom, once for all of them.
+            item.pop("stolen_from", None)
+            item.pop("stolen_from_faction", None)
     ui = telemetry.get("ui") or {}
     for inventory in ui.get("open_inventories") or ():
         for section in inventory.get("sections") or ():

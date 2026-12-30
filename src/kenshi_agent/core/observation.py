@@ -426,7 +426,9 @@ class Observation(StrictModel):
                         "owner_kind": inventory.owner_kind,
                         "player_owned": inventory.player_owned,
                         "asks_payment": inventory.asks_payment,
-                        "taken_by_id": inventory.taken_by_id,
+                        "taken_into": [
+                            _json_model(taken) for taken in inventory.taken_into
+                        ],
                         "money": inventory.money,
                         "item_count": sum(
                             len(section.items) for section in inventory.sections

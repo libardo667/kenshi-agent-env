@@ -732,8 +732,7 @@
     }
 
     // Whether goods that leave this window are taken from somebody. The
-    // telemetry and the transfer both ask here, so what an offer says it risks
-    // and what it risks cannot differ.
+    // telemetry and the transfer both ask here.
     bool InventoryWindowIsTakenFrom(InventoryGUI& window, bool paid)
     {
         RootObject* owner = window.getCallbackObject();
@@ -754,16 +753,23 @@
             window, paid, isCampingGear);
     }
 
-    // The two people whose standing decides what a transfer would mean: who
-    // would take or sell for the squad, and who would buy from it.
-    void FindTradeParties(
+    // An inventory that goods could go into, and who would be judged for it.
+    struct GoodsReceiver
+    {
+        std::string id;
+        InventoryGUI* window;
+        // Whose money is spent, and whom `TradeLaw` asks about: a backpack's
+        // window names its wearer in the first, and a crate's its keeper.
+        Character* payer;
+        Character* judged;
+    };
+
+    void FindGoodsReceivers(
         ForgottenGUI* gui,
         Character* selected,
-        Character*& ours,
-        Character*& keeper)
+        std::vector<GoodsReceiver>& receivers)
     {
-        ours = NULL;
-        keeper = NULL;
+        bool squadIsThere = false;
         for (ogre_unordered_map<hand, InventoryGUI*>::type::const_iterator it =
                  gui->inventoryWindowsOpen.begin();
              it != gui->inventoryWindowsOpen.end();
@@ -773,25 +779,58 @@
             if (window == NULL || !window->isVisible() ||
                 window->getInventory() == NULL)
                 continue;
-            Character* person =
-                KenshiAgentTelemetry::PersonBehind<Character>(
-                    it->first, *window);
-            if (person == NULL)
-                continue;
-            if (person->isPlayerCharacter())
-            {
-                if (ours == NULL || person == selected)
-                    ours = person;
-            }
-            else if (keeper == NULL &&
-                     InventoryWindowAsksPayment(gui, it->first, window))
-            {
-                keeper = person;
-            }
+            GoodsReceiver receiver;
+            receiver.id = OpenInventoryOwnerId(it->first);
+            receiver.window = window;
+            receiver.payer = KenshiAgentTelemetry::PersonBehind<Character>(
+                it->first, *window);
+            receiver.judged = window->getCallbackCharacter();
+            receivers.push_back(receiver);
+            squadIsThere = squadIsThere ||
+                (receiver.payer != NULL && receiver.payer->isPlayerCharacter());
         }
         // Looking into a crate alone, whoever looks is who would take from it.
-        if (ours == NULL && selected != NULL && selected->isValid())
-            ours = selected;
+        if (!squadIsThere && selected != NULL && selected->isValid())
+        {
+            GoodsReceiver receiver;
+            receiver.id = StableEntityId(selected);
+            receiver.window = NULL;
+            receiver.payer = selected;
+            receiver.judged = selected;
+            receivers.push_back(receiver);
+        }
+    }
+
+    // Whom goods can go to from one window as theft, and as a sale. The same
+    // questions as a transfer between the two asks, so what an offer says it
+    // risks and what it risks cannot differ.
+    void SortReceivers(
+        InventoryGUI* source,
+        Character* giver,
+        const std::vector<GoodsReceiver>& receivers,
+        std::vector<const GoodsReceiver*>& takers,
+        std::vector<const GoodsReceiver*>& buyers)
+    {
+        const TradingForMoneyFunction tradingForMoney =
+            InventoryMoneyTradeReach::ResolveTradingForMoney();
+        for (std::size_t index = 0; index < receivers.size(); ++index)
+        {
+            const GoodsReceiver& receiver = receivers[index];
+            if (receiver.window == source)
+                continue;
+            const bool paid = receiver.window != NULL &&
+                KenshiAgentTelemetry::IsBoughtAndSold(
+                    source, giver, receiver.window, receiver.payer,
+                    tradingForMoney);
+            if (InventoryWindowIsTakenFrom(*source, paid))
+                takers.push_back(&receiver);
+            else if (receiver.window != NULL && receiver.judged != NULL &&
+                     source->getCallbackCharacter() != NULL &&
+                     KenshiAgentTelemetry::IsBoughtAndSold(
+                         receiver.window, receiver.payer, source, giver,
+                         tradingForMoney))
+                buyers.push_back(&receiver);
+        }
     }
 
     // An open inventory window, found the way it was advertised: by walking the
@@ -868,9 +907,8 @@
         {
             unsigned int windowCount = 0;
             bool firstWindow = true;
-            Character* ours = NULL;
-            Character* keeper = NULL;
-            FindTradeParties(gui, selected, ours, keeper);
+            std::vector<GoodsReceiver> receivers;
+            FindGoodsReceivers(gui, selected, receivers);
             for (ogre_unordered_map<hand, InventoryGUI*>::type::const_iterator
                      it = gui->inventoryWindowsOpen.begin();
                  it != gui->inventoryWindowsOpen.end();
@@ -934,29 +972,34 @@
                 json << "\"total_weight\":" << inventory->getTotalWeight() << ",";
                 const bool asksPayment =
                     InventoryWindowAsksPayment(gui, owner, window);
-                const bool takenFrom = ours != NULL &&
-                    InventoryWindowIsTakenFrom(*window, asksPayment);
-                const bool sellsFrom = keeper != NULL &&
-                    person != NULL && person->isPlayerCharacter();
+                std::vector<const GoodsReceiver*> takers;
+                std::vector<const GoodsReceiver*> buyers;
+                SortReceivers(window, person, receivers, takers, buyers);
                 // Kenshi's own reach test between this window and the selected
-                // character, or whoever would take from it. Null when the
-                // engine could not be asked, which is silence rather than a
-                // denial.
+                // character. Null when the engine could not be asked, which is
+                // silence rather than a denial.
                 bool rangeKnown = false;
                 const bool withinRange =
                     InventoryWindowIsWithinTradeRange(
-                        window,
-                        takenFrom ? ours : selected,
-                        takenFrom,
-                        rangeKnown);
+                        window, selected, false, rangeKnown);
                 json << "\"within_trade_range\":"
                      << (rangeKnown ? JsonBool(withinRange) : "null") << ",";
                 json << "\"asks_payment\":" << JsonBool(asksPayment) << ",";
-                json << "\"taken_by_id\":";
-                if (takenFrom)
-                    json << "\"" << StableEntityId(ours) << "\",";
-                else
-                    json << "null,";
+                // Where goods from here would go as theft, and whether whoever
+                // receives them stands close enough for that.
+                json << "\"taken_into\":[";
+                for (std::size_t index = 0; index < takers.size(); ++index)
+                {
+                    bool reachKnown = false;
+                    const bool withinReach =
+                        InventoryWindowIsWithinTradeRange(
+                            window, takers[index]->judged, true, reachKnown);
+                    json << (index == 0 ? "" : ",") << "{\"id\":\""
+                         << JsonEscape(takers[index]->id)
+                         << "\",\"within_reach\":"
+                         << (reachKnown ? JsonBool(withinReach) : "null") << "}";
+                }
+                json << "],";
                 // The exact model sections and items exposed by this window.
                 json << "\"sections\":[";
                 bool firstSection = true;
@@ -1008,20 +1051,27 @@
                         firstItem = false;
                         json << "{";
                         AppendItemFacts(json, item);
-                        json << "\"taking\":";
-                        if (takenFrom)
+                        json << "\"taking\":[";
+                        for (std::size_t index = 0; index < takers.size();
+                             ++index)
+                        {
+                            json << (index == 0 ? "" : ",");
                             KenshiAgentTelemetry::AppendTaking(
-                                json, *ours, *window, item);
-                        else
-                            json << "null";
-                        json << ",\"selling\":";
-                        if (sellsFrom)
+                                json, JsonEscape(takers[index]->id),
+                                takers[index]->judged, *window, item);
+                        }
+                        json << "],\"selling\":[";
+                        for (std::size_t index = 0; index < buyers.size();
+                             ++index)
+                        {
+                            Character* buyer = buyers[index]->judged;
+                            json << (index == 0 ? "" : ",");
                             KenshiAgentTelemetry::AppendSelling(
-                                json, *keeper, *person, item,
-                                RefusesAsIllegal(keeper, item));
-                        else
-                            json << "null";
-                        json << ",\"x\":" << items[itemIndex].x << ",";
+                                json, JsonEscape(buyers[index]->id), *buyer,
+                                *window->getCallbackCharacter(), item,
+                                RefusesAsIllegal(buyer, item));
+                        }
+                        json << "],\"x\":" << items[itemIndex].x << ",";
                         json << "\"y\":" << items[itemIndex].y << ",";
                         json << "\"w\":" << items[itemIndex].w << ",";
                         json << "\"h\":" << items[itemIndex].h;

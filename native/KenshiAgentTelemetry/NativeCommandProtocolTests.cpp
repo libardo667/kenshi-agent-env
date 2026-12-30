@@ -1511,11 +1511,17 @@ namespace
         std::ostringstream item;
         item << "{";
         AppendTheft(item, &JsonEscape, Theft(loot));
-        item << "\"taking\":";
-        AppendTaking(item, thief, window, &loot);
-        item << ",\"selling\":";
-        AppendSelling(item, victim, thief, &loot, true);
-        item << "}";
+        // A squadmate who receives the same goods is judged by themselves.
+        FakePerson clumsy("Ruka", NULL);
+        clumsy.player = true;
+        clumsy.unnoticed = 0.05f;
+        item << "\"taking\":[";
+        AppendTaking(item, "id-beep", &thief, window, &loot);
+        item << ",";
+        AppendTaking(item, "id-ruka", &clumsy, window, &loot);
+        item << "],\"selling\":[";
+        AppendSelling(item, "id-trader", victim, thief, &loot, true);
+        item << "]}";
         if (item.str() != OneLine(fixtures + "/stolen_item.json"))
             return Fail("stolen goods read " + item.str());
 
@@ -1523,14 +1529,16 @@ namespace
         const char* const sentences[] =
             { "\"hours_left\":null,\"free_to_go\":false",
               "\"hours_left\":null,\"free_to_go\":false",
+              "\"hours_left\":null,\"free_to_go\":true",
               "\"hours_left\":0,\"free_to_go\":true" };
-        for (int sentence = 0; sentence < 3; ++sentence)
+        for (int sentence = 0; sentence < 4; ++sentence)
         {
             FakePerson prisoner("Beep", NULL);
             prisoner.inSomething = 2;
             prisoner.crimes.prisonSentenceToServe = 999999.0f;
-            prisoner.crimes.prisonSentenceBeganTime.unset = sentence != 0;
-            prisoner.free = sentence == 2;
+            prisoner.crimes.prisonSentenceBeganTime.unset =
+                sentence == 1 || sentence == 2;
+            prisoner.free = sentence >= 2;
             std::ostringstream jail;
             AppendLaw(jail, &JsonEscape, prisoner, &HoursForBounty);
             if (jail.str().find(sentences[sentence]) == std::string::npos)
@@ -1549,9 +1557,10 @@ namespace
         squad.standing.apparent = &ours;
         squad.player = true;
         FakeItem item(1);
-        const float reckoned[] = { -0.5f, 0.25f, 1.5f };
-        const char* const shown[] = { "0", "0.25", "1" };
-        for (int chance = 0; chance < 3; ++chance)
+        const float reckoned[] =
+            { -0.5f, 0.25f, 1.5f, std::numeric_limits<float>::quiet_NaN() };
+        const char* const shown[] = { "0", "0.25", "1", "0" };
+        for (int chance = 0; chance < 4; ++chance)
         for (int outlaws = 0; outlaws <= 1; ++outlaws)
         for (int asleep = 0; asleep <= 1; ++asleep)
         {
@@ -1561,14 +1570,16 @@ namespace
             theirs.fundamentalNPCType = outlaws == 1 ? 8 : 0;
             FakeWindow window(&keeper, false);
             std::ostringstream json;
-            AppendTaking(json, squad, window, &item);
+            AppendTaking(json, "beep", &squad, window, &item);
             json << " ";
-            AppendSelling(json, keeper, squad, &item, asleep == 1);
+            AppendSelling(json, "keeper", keeper, squad, &item, asleep == 1);
             const std::string crime = outlaws == 1 ? "null"
                 : asleep == 1 ? "\"looting\"" : "\"stealing\"";
             const std::string expected =
-                "{\"crime\":" + crime + ",\"unnoticed_chance\":" +
-                shown[chance] + "} {\"unnoticed_chance\":" + shown[chance] +
+                "{\"into_id\":\"beep\",\"crime\":" + crime +
+                ",\"unnoticed_chance\":" + shown[chance] +
+                "} {\"into_id\":\"keeper\",\"unnoticed_chance\":" +
+                shown[chance] +
                 ",\"refused_as_illegal\":" +
                 (asleep == 1 ? "true" : "false") + "}";
             if (json.str() != expected)
@@ -1578,9 +1589,15 @@ namespace
         FakeWindow crate(NULL, false);
         std::ostringstream json;
         squad.unnoticed = 0.0f;
-        AppendTaking(json, squad, crate, &item);
-        if (json.str() != "{\"crime\":null,\"unnoticed_chance\":1}")
-            return Fail("an unwatched crate read " + json.str());
+        AppendTaking(json, "beep", &squad, crate, &item);
+        // And nobody is judged when goods go from one container to the next.
+        FakePerson* nobody = NULL;
+        FakeWindow watched(&keeper, false);
+        AppendTaking(json, "beep", nobody, watched, &item);
+        const std::string harmless =
+            "{\"into_id\":\"beep\",\"crime\":null,\"unnoticed_chance\":1}";
+        if (json.str() != harmless + harmless)
+            return Fail("goods nobody watches read " + json.str());
         return 0;
     }
 

@@ -618,6 +618,7 @@ class MockTown:
         kind: str = "character",
         player_owned: bool = False,
     ) -> OpenInventory:
+        buyer = self.trading_with
         held = [
             (GOODS[name], count)
             for name, count in sorted(self._goods_of(owner_id).items())
@@ -647,12 +648,17 @@ class MockTown:
                                 item_type=goods.item_type,
                                 stolen=False,
                                 selling=(
-                                    SellingRisk(
-                                        unnoticed_chance=1.0, refused_as_illegal=False
-                                    )
+                                    [
+                                        SellingRisk(
+                                            into_id=buyer.id,
+                                            unnoticed_chance=1.0,
+                                            refused_as_illegal=False,
+                                        )
+                                    ]
                                     if player_owned
-                                    and not isinstance(self.trading_with, Deposit)
-                                    else None
+                                    and buyer is not None
+                                    and not isinstance(buyer, Deposit)
+                                    else []
                                 ),
                                 x=column * 2,
                                 y=0,

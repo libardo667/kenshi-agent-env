@@ -30,11 +30,12 @@ from kenshi_agent.core.telemetry import (
     OpenInventory,
     Owner,
     SellingRisk,
+    TakenInto,
     TakingRisk,
     TelemetrySnapshot,
     UIState,
 )
-from kenshi_agent.law import law_changes, roster_law_digest, told_chance
+from kenshi_agent.law import NOT_REPORTED, law_changes, roster_law_digest, told_chance
 from kenshi_agent.planner_context import render_planner_payload
 
 NOW = datetime(2026, 12, 30, tzinfo=UTC)
@@ -146,6 +147,16 @@ def _observation(
     )
 
 
+def _taking(crime: str | None, chance: float, into: str = "Beep") -> TakingRisk:
+    return TakingRisk(
+        into_id=f"id-{into.lower()}", crime=crime, unnoticed_chance=chance
+    )
+
+
+def _taken(into: str = "Beep", *, reach: bool | None = True) -> TakenInto:
+    return TakenInto(id=f"id-{into.lower()}", within_reach=reach)
+
+
 def _transfers(*windows: OpenInventory) -> list[AffordanceOffer]:
     return [
         offer
@@ -166,22 +177,86 @@ def _transfers(*windows: OpenInventory) -> list[AffordanceOffer]:
 def test_an_offer_to_take_says_what_that_would_be(
     crime: str | None, chance: float, told: str
 ) -> None:
-    goods = _item(taking=TakingRisk(crime=crime, unnoticed_chance=chance))
-    offers = _transfers(_window("Barman", goods), _window("Beep", ours=True))
+    goods = _item(taking=[_taking(crime, chance)])
+    offers = _transfers(
+        _window("Barman", goods, taken_into=[_taken()]), _window("Beep", ours=True)
+    )
 
     assert len(offers) == 1
     assert told in offers[0].description
 
 
-def test_a_theft_is_offered_however_bad_the_odds() -> None:
-    hopeless = _item(taking=TakingRisk(crime="stealing", unnoticed_chance=0.0))
+def test_each_of_the_squad_is_told_their_own_odds_and_their_own_reach() -> None:
+    """Kenshi judges whoever receives the goods, not whoever is selected."""
 
-    assert len(_transfers(_window("Barman", hopeless), _window("Beep", ours=True))) == 1
+    goods = _item(
+        taking=[
+            _taking("stealing", 0.9),
+            _taking("stealing", 0.05, "Ruka"),
+            _taking(None, 1.0, "Slowline"),
+        ]
+    )
+    squad = [_window(name, ours=True) for name in ("Beep", "Ruka", "Slowline")]
+
+    def told(*taken: TakenInto, selected_in_range: bool = True) -> dict[str, str]:
+        barman = _window(
+            "Barman",
+            goods,
+            taken_into=list(taken),
+            within_trade_range=selected_in_range,
+        )
+        return {
+            offer.target.label.rpartition(" ")[2]: offer.description
+            for offer in _transfers(barman, *squad)
+            if offer.target is not None
+        }
+
+    everybody = told(_taken("Beep"), _taken("Ruka"), _taken("Slowline"))
+    assert "90%" in everybody["Beep"] and "5%" not in everybody["Beep"]
+    assert "5%" in everybody["Ruka"] and "90%" not in everybody["Ruka"]
+    assert "no crime" in everybody["Slowline"]
+    # Beep is selected and too far away. The other two are close enough.
+    assert set(
+        told(
+            _taken("Beep", reach=False),
+            _taken("Ruka"),
+            _taken("Slowline", reach=None),
+            selected_in_range=False,
+        )
+    ) == {"Ruka", "Slowline"}
+
+
+def test_goods_go_for_money_to_one_and_as_theft_to_another() -> None:
+    """The price belongs to the trade between two inventories, not to the shop."""
+
+    goods = _item(taking=[_taking("stealing", 0.5, "Ruka")])
+    offers = {
+        offer.target.label: offer
+        for offer in _transfers(
+            _window("Trader", goods, asks_payment=True, taken_into=[_taken("Ruka")]),
+            _window("Beep", ours=True),
+            _window("Ruka", ours=True),
+        )
+        if offer.target is not None
+    }
+
+    assert "pays 92 cats" in offers["Raw Iron to Beep"].description
+    assert "stealing" not in offers["Raw Iron to Beep"].description
+    assert "pays" not in offers["Raw Iron to Ruka"].description
+    assert "stealing" in offers["Raw Iron to Ruka"].description
+
+
+def test_a_theft_is_offered_however_bad_the_odds() -> None:
+    hopeless = _item(taking=[_taking("stealing", 0.0)])
+
+    assert len(_transfers(
+        _window("Barman", hopeless, taken_into=[_taken()]), _window("Beep", ours=True)
+    )) == 1
 
 
 def test_selling_says_whose_the_goods_are_and_what_the_buyer_would_do() -> None:
     offers = _transfers(
-        _window("Beep", _stolen(taking=None), ours=True),
+        _window("Beep", _stolen(taking=[]), ours=True),
         _window("Trader", asks_payment=True),
     )
 
@@ -193,7 +268,13 @@ def test_selling_says_whose_the_goods_are_and_what_the_buyer_would_do() -> None:
 
 
 def test_plain_goods_are_offered_without_a_word_about_the_law() -> None:
-    plain = _item(selling=SellingRisk(unnoticed_chance=1.0, refused_as_illegal=False))
+    plain = _item(
+        selling=[
+            SellingRisk(
+                into_id="id-trader", unnoticed_chance=1.0, refused_as_illegal=False
+            )
+        ]
+    )
     offers = _transfers(
         _window("Beep", plain, ours=True), _window("Trader", asks_payment=True)
     )
@@ -218,8 +299,8 @@ def test_only_what_a_seller_wears_is_left_out() -> None:
 
 
 def test_stolen_goods_are_not_counted_with_honest_ones() -> None:
-    stolen = _stolen(taking=None, selling=None)
-    elsewhere = _stolen(x=2, taking=None, selling=None, stolen_from="Shek Guard")
+    stolen = _stolen(taking=[], selling=[])
+    elsewhere = _stolen(x=2, taking=[], selling=[], stolen_from="Shek Guard")
     offers = _transfers(
         _window("Beep", _item(x=1), stolen, elsewhere, _item(x=3), ours=True),
         _window("Chest"),
@@ -330,8 +411,15 @@ def test_agent_adviser_and_record_all_get_everybodys_standing() -> None:
     }
     assert member["record"]["slavery"]["state"] == "escaping"
     assert member["record"]["escaped_prisoner"] is True
-    assert [entry["item"] for entry in member["carries_stolen"]] == ["Katana"]
-    assert member["carries_banned_here"] == ["Hashish"]
+    assert member["carries_stolen"] == [
+        {
+            "item": "Katana",
+            "quantity": 1,
+            "from": "Barman",
+            "faction": "Shek Kingdom",
+        }
+    ]
+    assert member["carries_banned_here"] == [{"item": "Hashish", "quantity": 1}]
     assert record["law"]["bounties"][0]["amount"] == 2500
     assert [item["name"] for item in record["stolen_goods"]] == ["Katana"]
 
@@ -343,13 +431,28 @@ def test_agent_adviser_and_record_all_get_everybodys_standing() -> None:
     assert not {"stolen", "stolen_from", "taking", "selling"} & shown.keys()
 
 
-def test_what_the_mod_did_not_say_is_unknown_rather_than_innocent() -> None:
-    records = [
-        member["record"]
-        for member in roster_law_digest([_beep(None), _beep(CLEAN)])["members"]
-    ]
+def test_a_full_load_of_loot_is_counted_instead_of_listed() -> None:
+    ore = InventoryItem(
+        name="Raw Iron", item_quantity=2, stolen=True, stolen_from="Miner", illegal_here=True
+    )
+    other = ore.model_copy(update={"stolen_from": "Guard"})
+    honest = InventoryItem(name="Raw Iron", item_quantity=5, stolen=False)
+    beep = _beep(inventory=[ore] * 60 + [other, honest])
+    member = roster_law_digest([beep])["members"][0]
 
-    assert records == ["unknown", "clean"]
+    assert [(entry["from"], entry["quantity"]) for entry in member["carries_stolen"]] == [
+        ("Miner", 120),
+        ("Guard", 2),
+    ]
+    assert member["carries_banned_here"] == [{"item": "Raw Iron", "quantity": 122}]
+
+
+def test_what_the_mod_did_not_say_is_unknown_rather_than_innocent() -> None:
+    older = roster_law_digest([_beep(None), _beep(CLEAN)])
+    newer = roster_law_digest([_beep(CLEAN)])
+
+    assert [member["record"] for member in older["members"]] == ["unknown", "clean"]
+    assert set(older["rules"]) - set(newer["rules"]) == {NOT_REPORTED}
 
 
 def test_changes_with_the_law_are_reported_once_when_they_happen() -> None:
@@ -357,6 +460,10 @@ def test_changes_with_the_law_are_reported_once_when_they_happen() -> None:
     free = outlaw.model_copy(deep=True)
     assert free.jail is not None
     free.jail.free_to_go = True
+    free.jail.hours_left = 0.0
+    captive = free.model_copy(deep=True)
+    assert captive.jail is not None
+    captive.jail.hours_left = None
     later = outlaw.model_copy(deep=True)
     assert later.jail is not None
     later.jail.hours_left = 12.0
@@ -375,6 +482,8 @@ def test_changes_with_the_law_are_reported_once_when_they_happen() -> None:
     assert law_changes(_beep(outlaw), _beep(free)) == [
         "Beep has served the sentence and is free to go"
     ]
+    # Somebody who was never sentenced has served nothing.
+    assert law_changes(_beep(outlaw), _beep(captive)) == ["Beep is free to go"]
     assert "Beep is out of the cell" in law_changes(_beep(outlaw), _beep(CLEAN))
     # Kenshi forgetting a crime after a few seconds is no event.
     assert not any("committed" in told for told in law_changes(_beep(outlaw), _beep(CLEAN)))

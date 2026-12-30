@@ -1218,26 +1218,20 @@
           "type": "string"
         },
         "taking": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TakingRisk"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "items": {
+            "$ref": "#/$defs/TakingRisk"
+          },
+          "maxItems": 32,
+          "title": "Taking",
+          "type": "array"
         },
         "selling": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SellingRisk"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "items": {
+            "$ref": "#/$defs/SellingRisk"
+          },
+          "maxItems": 32,
+          "title": "Selling",
+          "type": "array"
         },
         "x": {
           "minimum": 0,
@@ -2186,18 +2180,13 @@
           "title": "Asks Payment",
           "type": "boolean"
         },
-        "taken_by_id": {
-          "anyOf": [
-            {
-              "maxLength": 200,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Taken By Id"
+        "taken_into": {
+          "items": {
+            "$ref": "#/$defs/TakenInto"
+          },
+          "maxItems": 32,
+          "title": "Taken Into",
+          "type": "array"
         }
       },
       "required": [
@@ -2515,8 +2504,13 @@
     },
     "SellingRisk": {
       "additionalProperties": false,
-      "description": "What selling one item to whoever is trading would risk.",
+      "description": "What selling one item to one buyer would risk.",
       "properties": {
+        "into_id": {
+          "maxLength": 200,
+          "title": "Into Id",
+          "type": "string"
+        },
         "unnoticed_chance": {
           "maximum": 1.0,
           "minimum": 0.0,
@@ -2529,6 +2523,7 @@
         }
       },
       "required": [
+        "into_id",
         "unnoticed_chance",
         "refused_as_illegal"
       ],
@@ -2580,10 +2575,43 @@
       "title": "Slavery",
       "type": "object"
     },
+    "TakenInto": {
+      "additionalProperties": false,
+      "description": "An inventory that goods would go into as theft.",
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "title": "Id",
+          "type": "string"
+        },
+        "within_reach": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Within Reach"
+        }
+      },
+      "required": [
+        "id",
+        "within_reach"
+      ],
+      "title": "TakenInto",
+      "type": "object"
+    },
     "TakingRisk": {
       "additionalProperties": false,
-      "description": "What taking one item from somebody else's inventory would be.",
+      "description": "What taking one item into one other inventory would be.",
       "properties": {
+        "into_id": {
+          "maxLength": 200,
+          "title": "Into Id",
+          "type": "string"
+        },
         "crime": {
           "anyOf": [
             {
@@ -2604,6 +2632,7 @@
         }
       },
       "required": [
+        "into_id",
         "crime",
         "unnoticed_chance"
       ],

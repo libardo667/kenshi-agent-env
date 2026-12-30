@@ -167,8 +167,10 @@ class Owner(StrictModel):
 
 
 class TakingRisk(StrictModel):
-    """What taking one item from somebody else's inventory would be."""
+    """What taking one item into one other inventory would be."""
 
+    # The open inventory it would go into. Kenshi judges whoever receives it.
+    into_id: str = Field(max_length=200)
     # Kenshi's own name for the crime, or null when it is none.
     crime: str | None = Field(max_length=80)
     # Kenshi's own chance that nobody notices. It is rolled for each slot.
@@ -176,8 +178,9 @@ class TakingRisk(StrictModel):
 
 
 class SellingRisk(StrictModel):
-    """What selling one item to whoever is trading would risk."""
+    """What selling one item to one buyer would risk."""
 
+    into_id: str = Field(max_length=200)
     # Below 1 only for stolen goods that this buyer would mind.
     unnoticed_chance: float = Field(ge=0.0, le=1.0)
     refused_as_illegal: bool
@@ -1272,9 +1275,9 @@ class InventorySlotItem(StrictModel):
     stolen_from: str = Field(default="", max_length=200)
     stolen_from_faction: str = Field(default="", max_length=200)
     # Null when the goods are given, bought, or the squad's own already.
-    taking: TakingRisk | None = None
+    taking: list[TakingRisk] = Field(default_factory=list, max_length=32)
     # Null when nobody is buying.
-    selling: SellingRisk | None = None
+    selling: list[SellingRisk] = Field(default_factory=list, max_length=32)
     x: int = Field(ge=0)
     y: int = Field(ge=0)
     w: int = Field(ge=0)
@@ -1325,6 +1328,15 @@ class InventorySectionView(StrictModel):
         )
 
 
+class TakenInto(StrictModel):
+    """An inventory that goods would go into as theft."""
+
+    id: str = Field(max_length=200)
+    # Whether whoever receives them stands close enough. None when nobody would
+    # receive them in person, or the engine could not be asked.
+    within_reach: bool | None
+
+
 class OpenInventory(StrictModel):
     """One inventory Kenshi currently has open, whatever owns it.
 
@@ -1357,9 +1369,32 @@ class OpenInventory(StrictModel):
     # sold: its owner is a person Kenshi opened a money trade with. The mod
     # charges by this same rule. A shop's crate or a body asks for nothing.
     asks_payment: bool
-    # Whoever would take goods out of here, when that is what it would be: the
-    # selected person, or else somebody of the squad whose inventory is open.
-    taken_by_id: str | None = Field(default=None, max_length=200)
+    # The inventories that goods from here would go into as theft. With no
+    # inventory of the squad open, the selected person's is named.
+    taken_into: list[TakenInto] = Field(default_factory=list, max_length=32)
+
+    def theft_into(self, destination: OpenInventory) -> TakenInto | None:
+        """Moving goods from here to there as theft, or None when it is not."""
+
+        for taken in self.taken_into:
+            if taken.id == destination.owner_id:
+                return taken
+        return None
+
+    def can_reach(self, destination: OpenInventory) -> bool:
+        """Whether Kenshi lets goods go from here to there. Unknown is no denial.
+
+        A thief has to stand closer than a customer, and it is whoever receives
+        the goods that has to, whoever is selected.
+        """
+
+        theft = self.theft_into(destination)
+        if theft is not None:
+            return theft.within_reach is not False
+        return (
+            self.within_trade_range is not False
+            and destination.within_trade_range is not False
+        )
 
     def price_of(self, item: InventorySlotItem, *, going_to: OpenInventory) -> int | None:
         """What the receiver pays for one, or None when nobody pays.
@@ -1367,6 +1402,8 @@ class OpenInventory(StrictModel):
         The mod charges by the same rule, and refuses a price that is not its own.
         """
 
+        if self.theft_into(going_to) is not None:
+            return None
         if self.asks_payment and going_to.player_owned:
             return item.item_base_value
         if going_to.asks_payment and self.player_owned:
