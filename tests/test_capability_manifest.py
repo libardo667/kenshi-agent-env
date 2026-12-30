@@ -57,8 +57,8 @@ def test_manifest_has_exact_categories_sorted_rows_and_linkage() -> None:
         recovery=1,
     )
     assert Counter(row.evidence_state for row in manifest.capabilities) == Counter(
-        proven=31,
-        unproven=47,
+        proven=32,
+        unproven=46,
         unsupported=1,
     )
     unsupported = next(

@@ -520,9 +520,16 @@
     },
     {
       "operation_kind": "go_to_place",
-      "proof_status": "unproven",
-      "evidence": [],
-      "note": "Compiled and covered by portable tests; no live run has used it yet. Locked buildings and groups split between buildings are the cases to watch for."
+      "proof_status": "live_proven",
+      "artifact_refs": [
+        "docs/reconstruction/go_to_place_20261230.json"
+      ],
+      "evidence": [
+        "20261230-town-01 went into open shops and bars 13 times, each ending place_entered once everybody sent was inside",
+        "20261230-town-01 went to shops locked for the night 5 times, each ending place_door_reached",
+        "docs/reconstruction/go_to_place_20261230.json preserves every order's identity, result and telemetry sequences, with the hash of the omitted run log"
+      ],
+      "note": "Live-proven for open shops and bars and for shops locked at night, with one person and with all three sent. A door that locks or unlocks during the walk, a broken door, a private house and a group split between buildings have not been seen live."
     },
     {
       "operation_kind": "travel_to_map_destination",

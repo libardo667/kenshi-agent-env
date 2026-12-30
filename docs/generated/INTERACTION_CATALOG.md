@@ -25,8 +25,8 @@ coverage proof          PASS
 PROOF STATUS
   source_proven      9
   unit_proven        9
-  live_proven       11
-  unproven           8
+  live_proven       12
+  unproven           7
   withheld           0
 
 INTERACTION CONTRACT (resolved from the sole operation registry)
@@ -40,7 +40,7 @@ INTERACTION CONTRACT (resolved from the sole operation registry)
   confirm_character_editor            global_ui          none                none             world_outcome_observed  unit_proven
   consult_advisor                     runtime_only       none                none             input_delivered         source_proven
   exit_current_building               ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
-  go_to_place                         ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
+  go_to_place                         ordinary_order     current_selection   dispatch_only    world_outcome_observed  live_proven
   move_in_direction                   ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   move_to_character                   ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   noop                                runtime_only       none                none             input_delivered         source_proven

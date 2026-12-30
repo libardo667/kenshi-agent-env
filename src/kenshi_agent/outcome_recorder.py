@@ -34,6 +34,7 @@ from .core.planning import (
 from .core.telemetry import (
     CharacterState,
     NearbyEntity,
+    Place,
     TelemetrySnapshot,
 )
 from .core.transport import (
@@ -726,6 +727,10 @@ class OutcomeRecorder:
                         f"{member_before.platoon_id!r} -> {member_after.platoon_id!r}"
                     )
                 )
+            changes.extend(
+                TelemetryChange(label)
+                for label in cls._building_changes(before, after, member_after)
+            )
             if member_id == selected_id:
                 continue
             if member_before.indoors != member_after.indoors:
@@ -813,6 +818,35 @@ class OutcomeRecorder:
                     if not any(change.label == label for change in changes):
                         changes.append(TelemetryChange(label))
         return changes
+
+    @staticmethod
+    def _building_changes(
+        before: TelemetrySnapshot,
+        after: TelemetrySnapshot,
+        member: CharacterState,
+    ) -> list[str]:
+        """Which building somebody went into or came out of, by name.
+
+        Going from one shop straight into the next leaves `indoors` as it was, so
+        without this the agent is told nothing of where it now stands.
+        """
+
+        if not {"world.places"} <= set(before.capabilities) & set(after.capabilities):
+            return []
+
+        def inside(snapshot: TelemetrySnapshot) -> Place | None:
+            return next(
+                (place for place in snapshot.places if member.id in place.squad_inside_ids),
+                None,
+            )
+
+        old, new = inside(before), inside(after)
+        if new is not None and (old is None or old.id != new.id):
+            return [f"{member.name} is now inside {new.label()}"]
+        # A building missing from the list is no proof that anybody left it.
+        if old is not None and new is None and member.indoors is False:
+            return [f"{member.name} came out of {old.label()}"]
+        return []
 
     @classmethod
     def _telemetry_changes(

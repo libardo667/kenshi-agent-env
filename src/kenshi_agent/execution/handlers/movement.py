@@ -353,8 +353,19 @@ def monitored_operation_result(monitored: MonitoredOperationResult) -> Operation
         MonitorDisposition.DETACHED_ON_SQUAD_ALARM,
         MonitorDisposition.DETACHED_ON_NEW_OBJECTIVE,
     }
+    transition = monitored.transition
+    if succeeded:
+        # The receipt was written when Kenshi took the order. What the agent reads
+        # next has to say how it ended; the kernel does the same for a failure.
+        transition = transition.model_copy(
+            update={
+                "receipt": transition.receipt.model_copy(
+                    update={"message": monitored.terminal.reason}
+                )
+            }
+        )
     return _transition_result(
-        monitored.transition,
+        transition,
         status=(
             OperationStatus.INTERRUPTED
             if interrupted

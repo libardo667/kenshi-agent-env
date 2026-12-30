@@ -113,7 +113,8 @@ def test_only_operations_with_a_recorded_live_run_claim_live_proof() -> None:
     operator run proves exact native admission independently from selection and
     queued work. The 2026-08-10 mine-to-sale bundle additionally proves the
     current productive monitor, native clock control while it remains active,
-    and the exact two-character map-travel leg to The Hub.
+    and the exact two-character map-travel leg to The Hub. The 2026-12-30 town
+    run proves walking into open buildings and up to locked ones.
 
     So the assertion is now an allowlist rather than a zero. Any other
     operation claiming live proof has to be added here by someone who has the
@@ -131,6 +132,7 @@ def test_only_operations_with_a_recorded_live_run_claim_live_proof() -> None:
     assert live_proven == {
         "open_trade_window",
         "close_active_interface",
+        "go_to_place",
         "pause",
         "perform_character_order",
         "perform_context_action",
