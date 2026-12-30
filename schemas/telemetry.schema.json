@@ -193,6 +193,60 @@
       "title": "BodyPartState",
       "type": "object"
     },
+    "Bounty": {
+      "additionalProperties": false,
+      "description": "What one faction wants somebody for.",
+      "properties": {
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Faction"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "integer"
+        },
+        "crimes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Crimes",
+          "type": "array"
+        },
+        "hours_left": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hours Left"
+        },
+        "claimed_before": {
+          "title": "Claimed Before",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "faction",
+        "amount",
+        "hours_left",
+        "claimed_before"
+      ],
+      "title": "Bounty",
+      "type": "object"
+    },
     "CameraState": {
       "additionalProperties": false,
       "properties": {
@@ -556,6 +610,17 @@
             }
           ],
           "default": null
+        },
+        "law": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LawStanding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -618,6 +683,53 @@
       "title": "ContextMenuProbe",
       "type": "string"
     },
+    "CrimeInProgress": {
+      "additionalProperties": false,
+      "description": "A crime that anybody who notices now can still raise the alarm about.",
+      "properties": {
+        "what": {
+          "maxLength": 80,
+          "title": "What",
+          "type": "string"
+        },
+        "against_faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Against Faction"
+        },
+        "against": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Against"
+        },
+        "seconds_left": {
+          "title": "Seconds Left",
+          "type": "number"
+        }
+      },
+      "required": [
+        "what",
+        "against_faction",
+        "against",
+        "seconds_left"
+      ],
+      "title": "CrimeInProgress",
+      "type": "object"
+    },
     "DiscoveredObject": {
       "additionalProperties": false,
       "description": "One nearby object and what Kenshi says it can be ordered to do.\n\nReconnaissance, not a routed affordance. `world_targets` is the surface the\ncontroller has semantic routes for; this is the surface that exists. The\ngap between them is the implementation queue, and it is derived from the\ngame rather than from anyone noticing an absence.\n\nPresence here authorizes nothing. A task appearing means Kenshi answered\nyes to \"may this selection order this object to do that\", which is a fact\nabout the game, not permission for the controller to try it.",
@@ -662,6 +774,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Owner"
             },
             {
               "type": "null"
@@ -895,6 +1018,30 @@
           "default": null,
           "title": "Stolen"
         },
+        "stolen_from": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From",
+          "type": "string"
+        },
+        "stolen_from_faction": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From Faction",
+          "type": "string"
+        },
+        "illegal_here": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Illegal Here"
+        },
         "item_name": {
           "anyOf": [
             {
@@ -1046,6 +1193,52 @@
           "title": "Item Type",
           "type": "integer"
         },
+        "stolen": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stolen"
+        },
+        "stolen_from": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From",
+          "type": "string"
+        },
+        "stolen_from_faction": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From Faction",
+          "type": "string"
+        },
+        "taking": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TakingRisk"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "selling": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SellingRisk"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "x": {
           "minimum": 0,
           "title": "X",
@@ -1079,6 +1272,47 @@
         "h"
       ],
       "title": "InventorySlotItem",
+      "type": "object"
+    },
+    "JailTime": {
+      "additionalProperties": false,
+      "description": "Somebody in a cage: a convict, a captive or a slave.",
+      "properties": {
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Faction"
+        },
+        "hours_left": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hours Left"
+        },
+        "free_to_go": {
+          "title": "Free To Go",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "faction",
+        "hours_left",
+        "free_to_go"
+      ],
+      "title": "JailTime",
       "type": "object"
     },
     "KnownMapDestination": {
@@ -1121,6 +1355,61 @@
         "distance"
       ],
       "title": "KnownMapDestination",
+      "type": "object"
+    },
+    "LawStanding": {
+      "additionalProperties": false,
+      "description": "How one person stands with every faction's law.",
+      "properties": {
+        "bounties": {
+          "items": {
+            "$ref": "#/$defs/Bounty"
+          },
+          "title": "Bounties",
+          "type": "array"
+        },
+        "crime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CrimeInProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "jail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JailTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slavery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Slavery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escaped_prisoner": {
+          "title": "Escaped Prisoner",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "crime",
+        "jail",
+        "slavery",
+        "escaped_prisoner"
+      ],
+      "title": "LawStanding",
       "type": "object"
     },
     "MachineInput": {
@@ -1755,6 +2044,29 @@
           "default": null,
           "title": "Conscious"
         },
+        "law": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LawStanding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protected_by_law": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Protected By Law"
+        },
         "advertised_tasks": {
           "items": {
             "$ref": "#/$defs/AdvertisedTask"
@@ -1873,6 +2185,19 @@
         "asks_payment": {
           "title": "Asks Payment",
           "type": "boolean"
+        },
+        "taken_by_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taken By Id"
         }
       },
       "required": [
@@ -1884,6 +2209,32 @@
         "asks_payment"
       ],
       "title": "OpenInventory",
+      "type": "object"
+    },
+    "Owner": {
+      "additionalProperties": false,
+      "description": "Whose a thing is.",
+      "properties": {
+        "faction": {
+          "maxLength": 200,
+          "title": "Faction",
+          "type": "string"
+        },
+        "player_owned": {
+          "title": "Player Owned",
+          "type": "boolean"
+        },
+        "protected_by_law": {
+          "title": "Protected By Law",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "faction",
+        "player_owned",
+        "protected_by_law"
+      ],
+      "title": "Owner",
       "type": "object"
     },
     "Place": {
@@ -2160,6 +2511,103 @@
         "task_type_values_complete"
       ],
       "title": "RuntimeContextMenu",
+      "type": "object"
+    },
+    "SellingRisk": {
+      "additionalProperties": false,
+      "description": "What selling one item to whoever is trading would risk.",
+      "properties": {
+        "unnoticed_chance": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Unnoticed Chance",
+          "type": "number"
+        },
+        "refused_as_illegal": {
+          "title": "Refused As Illegal",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "unnoticed_chance",
+        "refused_as_illegal"
+      ],
+      "title": "SellingRisk",
+      "type": "object"
+    },
+    "Slavery": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "slave",
+            "escaping",
+            "former"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "faction": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Faction"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Owner"
+        }
+      },
+      "required": [
+        "state",
+        "faction",
+        "owner"
+      ],
+      "title": "Slavery",
+      "type": "object"
+    },
+    "TakingRisk": {
+      "additionalProperties": false,
+      "description": "What taking one item from somebody else's inventory would be.",
+      "properties": {
+        "crime": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Crime"
+        },
+        "unnoticed_chance": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Unnoticed Chance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "crime",
+        "unnoticed_chance"
+      ],
+      "title": "TakingRisk",
       "type": "object"
     },
     "TaskCollection": {
@@ -2784,6 +3232,30 @@
           "default": null,
           "title": "Item Type"
         },
+        "stolen": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stolen"
+        },
+        "stolen_from": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From",
+          "type": "string"
+        },
+        "stolen_from_faction": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Stolen From Faction",
+          "type": "string"
+        },
         "selected_inventory_accepts_item": {
           "anyOf": [
             {
@@ -2933,6 +3405,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/MachineState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Owner"
             },
             {
               "type": "null"

@@ -21,6 +21,7 @@
 #include "GameplayCapabilities.generated.h"
 #include "InventoryScreenSemantics.h"
 #include "InventoryTransferSemantics.h"
+#include "LawSemantics.h"
 #include "RuntimeContextMenuSemantics.h"
 #include "WoundTelemetry.h"
 
@@ -442,13 +443,66 @@ namespace
     const int FAKE_KIND = 0;
     const int OTHER_FAKE_KIND = 0;
 
+    struct FakeFaction
+    {
+        explicit FakeFaction(const std::string& called)
+            : notARealFaction(false), fundamentalNPCType(0), isPlayer(NULL),
+              name(called)
+        {
+        }
+        const std::string& getName() { return name; }
+        bool notARealFaction;
+        int fundamentalNPCType;
+        const int* isPlayer;
+        std::string name;
+    };
+
+    struct FakeThing
+    {
+        FakeThing(const std::string& called, FakeFaction* side)
+            : name(called), faction(side)
+        {
+        }
+        std::string getName() const { return name; }
+        FakeFaction* getFaction() const { return faction; }
+        std::string name;
+        FakeFaction* faction;
+    };
+
+    struct FakeHand
+    {
+        FakeHand() : type(11), thing(NULL) {}
+        explicit FakeHand(FakeThing* what) : type(1), thing(what) {}
+        FakeThing* getRootObjectBase() const { return thing; }
+        bool operator==(const FakeHand& other) const
+        {
+            return type == other.type && thing == other.thing;
+        }
+        int type;
+        FakeThing* thing;
+    };
+
     struct FakeItem
     {
         explicit FakeItem(int count, int value = 100)
-            : quantity(count), price(value), type(1), name("Raw Iron"),
-              kind(&FAKE_KIND)
+            : isEquipped(false), quantity(count), price(value), type(1),
+              name("Raw Iron"), kind(&FAKE_KIND)
         {
         }
+        bool isStolen(bool) const { return owner.type != 11; }
+        const FakeHand& getProperOwner() const { return owner; }
+        void setProperOwner(const FakeHand& whose) { owner = whose; }
+        void notifyTheftFrom(FakeThing* robbed)
+        {
+            if (owner.type == 11)
+                owner = FakeHand(robbed);
+        }
+        static FakeHand findProperOwner(FakeThing* holder)
+        {
+            return holder == NULL ? FakeHand() : FakeHand(holder);
+        }
+        FakeHand owner;
+        bool isEquipped;
         bool isValid() const { return true; }
         std::string getName() const { return name; }
         int getItemType() const { return type; }
@@ -486,12 +540,15 @@ namespace
         FakeInventory(int count, int capacity)
             : stack(count), worn(0), taken(0), room(capacity), realStock(count),
               dropped(0), misplaced(false), keeps(false), invents(false),
-              wearsWhatItGets(false), money(0), pack(&stack), body(&worn)
+              wearsWhatItGets(false), money(0), holder(NULL), pack(&stack),
+              body(&worn)
         {
             sectionsInSearchOrder.push_back(&body);
             sectionsInSearchOrder.push_back(NULL);
             sectionsInSearchOrder.push_back(&pack);
         }
+
+        FakeThing* getOwner() { return holder; }
 
         // A shop's window follows its keeper's real stock only through this.
         void _sectionUpdateItemCallback(FakeItem* item, int before)
@@ -504,6 +561,7 @@ namespace
         {
             if (misplaced)
                 return returnCopyIfSomeLeft ? item : NULL;
+            taken.owner = item->owner;
             if (keeps)
             {
                 taken.quantity = howMany;
@@ -532,6 +590,7 @@ namespace
 
         bool tryAddItem(FakeItem* item, int quantity)
         {
+            lastOwner = item->owner;
             if (wearsWhatItGets)
             {
                 worn.quantity += quantity + item->quantity - 1;
@@ -568,6 +627,9 @@ namespace
         bool invents;
         bool wearsWhatItGets;
         int money;
+        FakeThing* holder;
+        // Whose the last thing was that somebody tried to put in here.
+        FakeHand lastOwner;
         FakeSection pack;
         FakeSection body;
         std::vector<FakeSection*> sectionsInSearchOrder;
@@ -576,6 +638,14 @@ namespace
         // The sections point into this object.
         FakeInventory(const FakeInventory&);
         FakeInventory& operator=(const FakeInventory&);
+    };
+
+    // Between friends nobody minds.
+    struct NobodyMinds
+    {
+        typedef FakeHand Owner;
+        const char* Stops(FakeItem*) { return NULL; }
+        void ChangeOwner(FakeItem*) {}
     };
 
     // Runs the watch over the write stamp each frame sees, and says which
@@ -655,6 +725,7 @@ namespace
     int TestItemsAreConservedByTransfers()
     {
         const int& kind = FAKE_KIND;
+        NobodyMinds law;
         // Every stack, request and amount of room up to a few items.
         for (int held = 1; held <= 6; ++held)
         for (int asked = 1; asked <= held; ++asked)
@@ -664,7 +735,7 @@ namespace
             FakeInventory destination(2, 2 + space);
             const KenshiAgentTelemetry::ItemMove move =
                 KenshiAgentTelemetry::MoveItems(
-                    source, destination, &source.stack, &kind, asked);
+                    source, destination, &source.stack, &kind, asked, law);
             const int expected = asked < space ? asked : space;
             const char* result = expected == asked
                 ? "item_transferred"
@@ -695,7 +766,7 @@ namespace
             FakeInventory destination(0, 20);
             source.misplaced = true;
             const std::string result = KenshiAgentTelemetry::MoveItems(
-                source, destination, &source.stack, &kind, asked).result;
+                source, destination, &source.stack, &kind, asked, law).result;
             if (result != "source_would_not_release_item" ||
                 source.stack.quantity != 5 || destination.stack.quantity != 0)
             {
@@ -714,7 +785,7 @@ namespace
             destination.wearsWhatItGets = putsItOn == 1;
             const KenshiAgentTelemetry::ItemMove move =
                 KenshiAgentTelemetry::MoveItems(
-                    source, destination, &source.worn, &kind, 1);
+                    source, destination, &source.worn, &kind, 1, law);
             if (std::string(move.result) != "item_transferred" ||
                 move.arrived != 1 || source.worn.quantity != 0 ||
                 source.stack.quantity != spare ||
@@ -747,7 +818,7 @@ namespace
             if (wrong == 2)
                 source.room = 0;
             if (std::string(KenshiAgentTelemetry::MoveItems(
-                    source, destination, &source.stack, &kind, 5).result) !=
+                    source, destination, &source.stack, &kind, 5, law).result) !=
                 "item_count_changed")
             {
                 return Fail("counts that do not add up passed as a transfer");
@@ -760,7 +831,10 @@ namespace
     int TestGoodsAreGatheredFromEverySlotThatHoldsThem()
     {
         using namespace KenshiAgentTelemetry;
-        for (int differs = 0; differs < 3; ++differs)
+        NobodyMinds law;
+        FakeFaction shopkeepers("Trade Ninjas");
+        FakeThing keeper("Barman", &shopkeepers);
+        for (int differs = 0; differs < 4; ++differs)
         for (int first = 0; first <= 2; ++first)
         for (int second = 1; second <= 2; ++second)
         for (int third = 0; third <= 2; ++third)
@@ -775,8 +849,10 @@ namespace
                 other.price = 60;
             else if (differs == 1)
                 other.name = "Iron Plates";
-            else
+            else if (differs == 2)
                 other.type = 2;
+            else
+                other.owner = FakeHand(&keeper);
             FakeItem named(second);
             FakeItem last(third);
             FakeItem* const others[] = { &other, &named, &last };
@@ -790,7 +866,7 @@ namespace
             if (CountGoods(source.pack, goods) != first + second + third)
                 return Fail("goods in several slots were not counted together");
             const ItemMove move = MoveGoods(
-                source, destination, "pack", &named, goods, asked);
+                source, destination, "pack", &named, goods, asked, 0, law);
             const int expected = asked < space ? asked : space;
             const char* result = expected == asked
                 ? "item_transferred"
@@ -843,7 +919,7 @@ namespace
         source.pack.items.push_back(entry);
         if (std::string(MoveGoods(
                 source, destination, "pack", &named,
-                Goods(named), 2).result) != "item_count_changed")
+                Goods(named), 2, 0, law).result) != "item_count_changed")
         {
             return Fail("invented goods passed as a transfer");
         }
@@ -856,6 +932,7 @@ namespace
         using namespace KenshiAgentTelemetry;
         const int BUYING = 1;
         const int SELLING = 2;
+        NobodyMinds law;
         const int shownPrices[] = { 0, 25, 100 };
         const int purses[] = { 0, 74, 75, 299, 300 };
         for (int trade = 0; trade <= 2; ++trade)
@@ -873,7 +950,7 @@ namespace
                 giver, receiver, "pack", &giver.stack,
                 trade == BUYING, trade == SELLING,
                 renamed ? "Iron Plates" : "Raw Iron",
-                shownPrices[shown], asked);
+                shownPrices[shown], asked, law);
 
             // One is worth 100, for which a shop pays 25.
             const int price = trade == BUYING ? 100 : trade == SELLING ? 25 : 0;
@@ -913,14 +990,123 @@ namespace
         return 0;
     }
 
-    struct FakePerson
+    struct FakeTime
     {
-        FakePerson() : valid(true), player(false), out(false), dead(false) {}
+        FakeTime() : passed(0.0), unset(true) {}
+        double getHoursPassed() const { return passed; }
+        bool isUnset() const { return unset; }
+        double passed;
+        bool unset;
+    };
+
+    struct FakeBounty
+    {
+        FakeBounty() : amount(0), crimes(0), bountyHasBeenClaimedOnce(false) {}
+        int amount;
+        unsigned int crimes;
+        bool bountyHasBeenClaimedOnce;
+        FakeTime bountyAssignmentStartedTime;
+    };
+
+    // Ordered by when they were added, to have one right answer to compare.
+    typedef std::vector<std::pair<FakeFaction*, FakeBounty> > FakeBounties;
+
+    struct FakeRecord
+    {
+        FakeRecord()
+            : committingCrime(0), crimeAgainstFaction(NULL),
+              crimeExpiry(0.0f), prisonSentenceToServe(0.0f)
+        {
+        }
+        void setCrime(int crime, FakeFaction* against, const FakeHand& whom)
+        {
+            committingCrime = crime;
+            crimeAgainstFaction = against;
+            crimeAgainst = whom;
+        }
+        FakeBounties bounties;
+        int committingCrime;
+        FakeFaction* crimeAgainstFaction;
+        FakeHand crimeAgainst;
+        float crimeExpiry;
+        FakeTime prisonSentenceBeganTime;
+        float prisonSentenceToServe;
+    };
+
+    struct FakeVerdict
+    {
+        explicit FakeVerdict(int answer) : value(answer) {}
+        int toInt() const { return value; }
+        int value;
+    };
+
+    struct FakeStanding
+    {
+        FakeStanding()
+            : apparent(NULL), isSlaveOf(NULL), isEscapedPrisoner(false)
+        {
+        }
+        FakeFaction* getApparentFaction() { return apparent; }
+        FakeFaction* apparent;
+        FakeFaction* isSlaveOf;
+        bool isEscapedPrisoner;
+    };
+
+    struct FakePerson : public FakeThing
+    {
+        explicit FakePerson(
+            const std::string& called = "", FakeFaction* side = NULL)
+            : FakeThing(called, side), valid(true), player(false), out(false),
+              dead(false), animal(false), backpack(false), law(false),
+              mayLoot(false), free(false), inSomething(0), slaveState(0),
+              noticesAt(0), judged(0), unnoticed(1.0f)
+        {
+        }
         bool isValid() const { return valid; }
         bool isPlayerCharacter() const { return player; }
         bool isUnconcious() const { return out; }
         bool isDead() const { return dead; }
-        bool valid, player, out, dead;
+        const int* isAnimal() const { return animal ? &FAKE_KIND : NULL; }
+        const int* hasABackpackOn() const
+        {
+            return backpack ? &FAKE_KIND : NULL;
+        }
+        bool isLawEnforcement() { return law; }
+        int isSlave() { return slaveState; }
+        bool isPrisonerFreeToGo() { return free; }
+        FakeStanding* getStateBroadcast() { return &standing; }
+        FakeHand getHandle() { return FakeHand(this); }
+        bool isItOkForMeToLoot(FakeThing*, FakeItem*) { return mayLoot; }
+        float getStealingSuccessChance(FakeThing*, FakeItem*, FakePerson**)
+        {
+            return unnoticed;
+        }
+        float getFencingSuccessChance(FakeItem*, FakeThing*)
+        {
+            return unnoticed;
+        }
+        // The first look at which something is noticed; 0 is never.
+        bool Notices() { return ++judged == noticesAt; }
+        bool ImStealingDoYouNotice(FakeThing*, FakeItem*) { return Notices(); }
+        bool stolenGoodsDetectionCheck(FakeItem* item, FakePerson*)
+        {
+            return item->isStolen(true) && Notices();
+        }
+        FakeVerdict smugglingTradeCheck(FakeItem* item, FakePerson*)
+        {
+            return FakeVerdict(item->type == CONTRABAND ? 0 : 1);
+        }
+        static const int CONTRABAND = 99;
+        bool valid, player, out, dead, animal, backpack, law, mayLoot, free;
+        int inSomething;
+        int slaveState;
+        int noticesAt;
+        int judged;
+        float unnoticed;
+        FakeStanding standing;
+        FakeRecord crimes;
+        FakeHand inWhat;
+        FakeHand slaveOwner;
     };
 
     struct FakeOwner
@@ -933,14 +1119,21 @@ namespace
     // As in Kenshi, a money trade marks both windows, and either mark counts.
     struct FakeWindow
     {
-        FakeWindow(FakePerson* who, bool money) : person(who), forMoney(money) {}
+        FakeWindow(FakePerson* who, bool money, FakeInventory* goods = NULL)
+            : person(who), what(who), forMoney(money), inventory(goods)
+        {
+        }
         FakePerson* getCallbackCharacter() { return person; }
+        FakeThing* getCallbackObject() const { return what; }
+        FakeInventory* getInventory() { return inventory; }
         static bool TradingForMoney(FakeWindow* one, FakeWindow* other)
         {
             return one->forMoney || other->forMoney;
         }
         FakePerson* person;
+        FakeThing* what;
         bool forMoney;
+        FakeInventory* inventory;
     };
 
     // Money passes only between the squad and somebody awake who trades for it.
@@ -982,6 +1175,412 @@ namespace
                 return Fail(detail.str());
             }
         }
+        return 0;
+    }
+
+    typedef KenshiAgentTelemetry::TradeLaw<
+        FakePerson, FakeWindow, FakeHand, int> FakeLaw;
+
+    // A deed is a crime unless exactly one of Kenshi's exceptions says so.
+    int TestWhoTheLawProtects()
+    {
+        using namespace KenshiAgentTelemetry;
+        FakeFaction ours("Nameless");
+        FakePerson passerBy("Beep", &ours);
+        passerBy.standing.apparent = &ours;
+        if (IsProtectedFrom(static_cast<FakeFaction*>(NULL), passerBy))
+            return Fail("the law protected what is nobody's");
+        for (int bits = 0; bits < 128; ++bits)
+        {
+            FakeFaction owner("Holy Nation");
+            FakePerson doer("Beep", &ours);
+            doer.standing.apparent = &ours;
+            owner.notARealFaction = (bits & 1) != 0;
+            owner.fundamentalNPCType = (bits & 2) != 0 ? 8 : 9;
+            if ((bits & 4) != 0)
+                doer.faction = &owner;
+            doer.law = (bits & 8) != 0;
+            doer.inSomething = (bits & 16) != 0 ? 2 : 1;
+            // Dressed as one of them. That helps nobody who was ever a slave.
+            if ((bits & 32) != 0)
+                doer.standing.apparent = &owner;
+            doer.slaveState = (bits & 64) != 0 ? 3 : 0;
+            const bool expected = (bits & 31) == 0 && (bits & 96) != 32;
+            const Ownership shown(&owner, doer);
+            if (IsProtectedFrom(&owner, doer) != expected ||
+                shown.isProtected != expected ||
+                shown.somebodys == owner.notARealFaction)
+            {
+                std::ostringstream detail;
+                detail << "the law was read wrongly in case " << bits;
+                return Fail(detail.str());
+            }
+        }
+        return 0;
+    }
+
+    int TestWhatCountsAsTaking()
+    {
+        using namespace KenshiAgentTelemetry;
+        for (int bits = 0; bits < 128; ++bits)
+        {
+            const int player = 0;
+            FakeFaction theirs("Shek Kingdom");
+            FakePerson holder("Goat", &theirs);
+            FakeWindow window(&holder, false);
+            const bool paid = (bits & 1) != 0;
+            const bool camping = (bits & 2) != 0;
+            theirs.notARealFaction = (bits & 4) != 0;
+            theirs.isPlayer = (bits & 8) != 0 ? &player : NULL;
+            if ((bits & 16) != 0)
+                holder.faction = NULL;
+            holder.animal = (bits & 32) != 0;
+            holder.backpack = (bits & 64) != 0;
+            const bool expected = (bits & 31) == 0 && (bits & 96) != 32;
+            if (IsTaking<FakePerson>(window, paid, camping) != expected)
+            {
+                std::ostringstream detail;
+                detail << "taking was " << (expected ? "missed" : "seen")
+                       << " in case " << bits;
+                return Fail(detail.str());
+            }
+        }
+        return 0;
+    }
+
+    // Three slots of one apiece change hands until somebody notices, and
+    // everything up to then is moved, marked and paid for: no more, no less.
+    int TestNobodyIsRobbedOrCheatedUnnoticed()
+    {
+        using namespace KenshiAgentTelemetry;
+        const int TAKING = 0;
+        const int SELLING = 1;
+        const int GIVING = 2;
+        for (int deed = TAKING; deed <= GIVING; ++deed)
+        for (int noticesAt = 0; noticesAt <= 4; ++noticesAt)
+        for (int asleep = 0; asleep <= 1; ++asleep)
+        for (int mayLoot = 0; mayLoot <= 1; ++mayLoot)
+        {
+            FakeFaction ours("Nameless");
+            FakeFaction theirs("Shek Kingdom");
+            FakePerson squad("Beep", &ours);
+            FakePerson keeper("Barman", &theirs);
+            squad.player = true;
+            squad.mayLoot = mayLoot == 1;
+            keeper.out = asleep == 1;
+            FakePerson& giver = deed == TAKING ? keeper : squad;
+            FakePerson& receiver = deed == TAKING ? squad : keeper;
+            receiver.noticesAt = noticesAt;
+            FakeInventory source(1, 20);
+            FakeInventory destination(0, 20);
+            source.holder = &giver;
+            destination.holder = &receiver;
+            destination.money = 1000;
+            FakeItem second(1);
+            FakeItem third(1);
+            FakeItem* const more[] = { &second, &third };
+            for (int slot = 0; slot < 2; ++slot)
+            {
+                FakeSection::SectionItem entry;
+                entry.item = more[slot];
+                source.pack.items.push_back(entry);
+            }
+            if (deed == SELLING)
+            {
+                FakeThing* const robbed = &keeper;
+                source.stack.owner = FakeHand(robbed);
+                second.owner = FakeHand(robbed);
+                third.owner = FakeHand(robbed);
+            }
+            FakeWindow from(&giver, false, &source);
+            FakeWindow to(&receiver, false, &destination);
+            FakeLaw law(from, to, false, deed == SELLING, deed == TAKING);
+            const ItemMove move = MoveAsShown(
+                source, destination, "pack", &source.stack,
+                false, deed == SELLING, "Raw Iron",
+                deed == SELLING ? 25 : 0, 3, law);
+
+            const bool noticed =
+                deed != GIVING && noticesAt > 0 && noticesAt <= 3;
+            const int moved = noticed ? noticesAt - 1 : 3;
+            const char* const result = !noticed ? "item_transferred"
+                : deed == TAKING ? "thief_detected"
+                                 : "selling_stolen_item_detected";
+            const int crime = deed != TAKING ? 0
+                : asleep == 0 ? STEALING : mayLoot == 1 ? 0 : LOOTING;
+            const int left = source.stack.quantity + second.quantity +
+                third.quantity;
+            const int paid = deed == SELLING ? 25 * moved : 0;
+            const bool marked = destination.lastOwner.thing == &keeper;
+            const bool keptClean = deed == SELLING ||
+                (source.stack.owner.type == 11 && second.owner.type == 11 &&
+                 third.owner.type == 11);
+            if (std::string(move.result) != result || move.arrived != moved ||
+                destination.stack.quantity != moved || left != 3 - moved ||
+                source.money != paid || destination.money != 1000 - paid ||
+                squad.crimes.committingCrime != crime ||
+                (crime != 0 &&
+                 (squad.crimes.crimeAgainstFaction != &theirs ||
+                  squad.crimes.crimeAgainst.thing != &keeper)) ||
+                (moved > 0 && marked != (deed != GIVING)) || !keptClean ||
+                EndsTheTrade(result) != noticed)
+            {
+                std::ostringstream detail;
+                detail << "deed " << deed << " noticed at " << noticesAt
+                       << " moved " << move.arrived << " as " << move.result
+                       << " with crime " << squad.crimes.committingCrime;
+                return Fail(detail.str());
+            }
+        }
+
+        // A crate that nobody lives by has nobody to notice, but the goods
+        // still belong to somebody.
+        {
+            FakeFaction theirs("Shek Kingdom");
+            FakePerson squad("Beep", NULL);
+            FakeThing crate("Storage Box", &theirs);
+            squad.player = true;
+            squad.noticesAt = 1;
+            FakeInventory source(1, 20);
+            FakeInventory destination(0, 20);
+            source.holder = &crate;
+            FakeWindow from(NULL, false, &source);
+            FakeWindow to(&squad, false, &destination);
+            FakeLaw law(from, to, false, false, true);
+            const ItemMove move = MoveAsShown(
+                source, destination, "pack", &source.stack, false, false,
+                "Raw Iron", 0, 1, law);
+            if (move.arrived != 1 || squad.crimes.committingCrime != 0 ||
+                destination.lastOwner.thing != &crate)
+            {
+                return Fail("an unwatched crate was not emptied as a theft");
+            }
+        }
+
+        // What does not fit goes back without a mark of theft.
+        {
+            FakeFaction theirs("Shek Kingdom");
+            FakePerson squad("Beep", NULL);
+            FakePerson body("Hungry Bandit", &theirs);
+            squad.player = true;
+            FakeInventory source(3, 20);
+            FakeInventory destination(0, 1);
+            source.holder = &body;
+            FakeWindow from(&body, false, &source);
+            FakeWindow to(&squad, false, &destination);
+            FakeLaw law(from, to, false, false, true);
+            const ItemMove move = MoveAsShown(
+                source, destination, "pack", &source.stack, false, false,
+                "Raw Iron", 0, 3, law);
+            if (move.arrived != 1 || source.stack.quantity != 2 ||
+                destination.lastOwner.thing != &body ||
+                source.lastOwner.type != 11)
+            {
+                return Fail("goods that never left were marked as stolen");
+            }
+        }
+
+        // A keeper sells neither what they wear nor what is banned here.
+        {
+            FakePerson squad("Beep", NULL);
+            FakePerson keeper("Barman", NULL);
+            squad.player = true;
+            FakeInventory shop(1, 20);
+            FakeInventory pack(1, 20);
+            shop.stack.isEquipped = true;
+            FakeWindow theirs(&keeper, true, &shop);
+            FakeWindow oursOpen(&squad, true, &pack);
+            FakeLaw buying(theirs, oursOpen, true, false, false);
+            FakeLaw selling(oursOpen, theirs, false, true, false);
+            pack.stack.type = FakePerson::CONTRABAND;
+            const char* const worn = buying.Stops(&shop.stack);
+            const char* const banned = selling.Stops(&pack.stack);
+            shop.stack.isEquipped = false;
+            if (worn == NULL || std::string(worn) != "thats_mine" ||
+                EndsTheTrade(worn) || banned == NULL ||
+                std::string(banned) != "illegal_goods" ||
+                !EndsTheTrade(banned) || buying.Stops(&shop.stack) != NULL)
+            {
+                return Fail("a keeper traded what no keeper trades");
+            }
+        }
+        return 0;
+    }
+
+    // Only the owner, or somebody on their side, can clear a theft.
+    int TestStolenGoodsCanBeHandedBack()
+    {
+        FakeFaction ours("Nameless");
+        FakeFaction theirs("Shek Kingdom");
+        FakeFaction others("Holy Nation");
+        FakePerson squad("Beep", &ours);
+        FakePerson robbed("Barman", &theirs);
+        FakePerson friendly("Guard", &theirs);
+        FakePerson stranger("Paladin", &others);
+        FakePerson* const receivers[] =
+            { &robbed, &friendly, &stranger, &squad };
+        for (int who = 0; who < 4; ++who)
+        for (int selling = 0; selling <= 1; ++selling)
+        {
+            FakeInventory pack(1, 20);
+            FakeInventory destination(0, 20);
+            destination.holder = receivers[who];
+            pack.stack.owner = FakeHand(&robbed);
+            FakeWindow from(&squad, false, &pack);
+            FakeWindow to(receivers[who], false, &destination);
+            FakeLaw law(from, to, false, selling == 1, false);
+            law.ChangeOwner(&pack.stack);
+            const bool cleared = pack.stack.owner.type == 11;
+            if (cleared != (who < 2 && selling == 0))
+                return Fail("a theft was cleared by the wrong hands");
+        }
+        return 0;
+    }
+
+    float HoursForBounty(int amount)
+    {
+        return amount >= 10000 ? 999999.0f : amount * 0.04f;
+    }
+
+    std::string OneLine(const std::string& path)
+    {
+        std::string text = ReadFile(path);
+        while (!text.empty() &&
+               (text[text.size() - 1] == '\n' || text[text.size() - 1] == '\r'))
+        {
+            text.erase(text.size() - 1);
+        }
+        return text;
+    }
+
+    // The agent's own tests read the same two files.
+    int TestLawTelemetry(const std::string& fixtures)
+    {
+        using namespace KenshiAgentTelemetry;
+        FakeFaction shek("Shek Kingdom");
+        FakeFaction holy("The \"Holy\" Nation");
+        FakePerson victim("Barman", &shek);
+        FakeThing cage("Prisoner Cage", &shek);
+        FakePerson outlaw("Beep", NULL);
+        std::ostringstream clean;
+        AppendLaw(clean, &JsonEscape, outlaw, &HoursForBounty);
+        const std::string nothing =
+            "\"law\":{\"bounties\":[],\"crime\":null,\"jail\":null,"
+            "\"slavery\":null,\"escaped_prisoner\":false}";
+        if (clean.str() != nothing)
+            return Fail("somebody blameless read " + clean.str());
+
+        FakeBounty small;
+        small.amount = 2500;
+        small.crimes = (1u << 3) | (1u << 5);
+        small.bountyAssignmentStartedTime.passed = 40.0;
+        FakeBounty large;
+        large.amount = 10000;
+        large.crimes = 1u << 16;
+        large.bountyHasBeenClaimedOnce = true;
+        // Left behind by a lookup, or already paid off.
+        FakeBounty none;
+        outlaw.crimes.bounties.push_back(std::make_pair(&shek, small));
+        outlaw.crimes.bounties.push_back(std::make_pair(&holy, none));
+        outlaw.crimes.bounties.push_back(std::make_pair(&holy, large));
+        outlaw.crimes.setCrime(3, &shek, FakeHand(&victim));
+        outlaw.crimes.crimeExpiry = 2.5f;
+        outlaw.inSomething = 2;
+        outlaw.inWhat = FakeHand(&cage);
+        outlaw.crimes.prisonSentenceToServe = 50.0f;
+        outlaw.crimes.prisonSentenceBeganTime.unset = false;
+        outlaw.crimes.prisonSentenceBeganTime.passed = 20.0;
+        outlaw.slaveState = 2;
+        outlaw.standing.isSlaveOf = &holy;
+        outlaw.slaveOwner = FakeHand(&victim);
+        outlaw.standing.isEscapedPrisoner = true;
+        std::ostringstream json;
+        json << "{";
+        AppendLaw(json, &JsonEscape, outlaw, &HoursForBounty);
+        json << "}";
+        if (json.str() != OneLine(fixtures + "/outlaw.json"))
+            return Fail("an outlaw read " + json.str());
+
+        FakePerson thief("Beep", NULL);
+        thief.player = true;
+        thief.unnoticed = 0.25f;
+        victim.unnoticed = 0.5f;
+        FakeItem loot(1);
+        loot.owner = FakeHand(&victim);
+        FakeWindow window(&victim, false);
+        std::ostringstream item;
+        item << "{";
+        AppendTheft(item, &JsonEscape, Theft(loot));
+        item << "\"taking\":";
+        AppendTaking(item, thief, window, &loot);
+        item << ",\"selling\":";
+        AppendSelling(item, victim, thief, &loot, true);
+        item << "}";
+        if (item.str() != OneLine(fixtures + "/stolen_item.json"))
+            return Fail("stolen goods read " + item.str());
+
+        // No end in sight, and none needed.
+        const char* const sentences[] =
+            { "\"hours_left\":null,\"free_to_go\":false",
+              "\"hours_left\":null,\"free_to_go\":false",
+              "\"hours_left\":0,\"free_to_go\":true" };
+        for (int sentence = 0; sentence < 3; ++sentence)
+        {
+            FakePerson prisoner("Beep", NULL);
+            prisoner.inSomething = 2;
+            prisoner.crimes.prisonSentenceToServe = 999999.0f;
+            prisoner.crimes.prisonSentenceBeganTime.unset = sentence != 0;
+            prisoner.free = sentence == 2;
+            std::ostringstream jail;
+            AppendLaw(jail, &JsonEscape, prisoner, &HoursForBounty);
+            if (jail.str().find(sentences[sentence]) == std::string::npos)
+                return Fail("a sentence read " + jail.str());
+        }
+        return 0;
+    }
+
+    int TestWhatTakingAndSellingRisk()
+    {
+        using namespace KenshiAgentTelemetry;
+        FakeFaction ours("Nameless");
+        FakeFaction theirs("Shek Kingdom");
+        FakePerson squad("Beep", &ours);
+        FakePerson keeper("Barman", &theirs);
+        squad.standing.apparent = &ours;
+        squad.player = true;
+        FakeItem item(1);
+        const float reckoned[] = { -0.5f, 0.25f, 1.5f };
+        const char* const shown[] = { "0", "0.25", "1" };
+        for (int chance = 0; chance < 3; ++chance)
+        for (int outlaws = 0; outlaws <= 1; ++outlaws)
+        for (int asleep = 0; asleep <= 1; ++asleep)
+        {
+            squad.unnoticed = reckoned[chance];
+            keeper.unnoticed = reckoned[chance];
+            keeper.out = asleep == 1;
+            theirs.fundamentalNPCType = outlaws == 1 ? 8 : 0;
+            FakeWindow window(&keeper, false);
+            std::ostringstream json;
+            AppendTaking(json, squad, window, &item);
+            json << " ";
+            AppendSelling(json, keeper, squad, &item, asleep == 1);
+            const std::string crime = outlaws == 1 ? "null"
+                : asleep == 1 ? "\"looting\"" : "\"stealing\"";
+            const std::string expected =
+                "{\"crime\":" + crime + ",\"unnoticed_chance\":" +
+                shown[chance] + "} {\"unnoticed_chance\":" + shown[chance] +
+                ",\"refused_as_illegal\":" +
+                (asleep == 1 ? "true" : "false") + "}";
+            if (json.str() != expected)
+                return Fail("a risk read " + json.str());
+        }
+        // Nobody lives by this crate, so nobody can mind or notice.
+        FakeWindow crate(NULL, false);
+        std::ostringstream json;
+        squad.unnoticed = 0.0f;
+        AppendTaking(json, squad, crate, &item);
+        if (json.str() != "{\"crime\":null,\"unnoticed_chance\":1}")
+            return Fail("an unwatched crate read " + json.str());
         return 0;
     }
 
@@ -2296,6 +2895,24 @@ int main(int argc, char** argv)
     const int itemTransferResult = TestItemsAreConservedByTransfers();
     if (itemTransferResult != 0)
         return itemTransferResult;
+    const int protectionResult = TestWhoTheLawProtects();
+    if (protectionResult != 0)
+        return protectionResult;
+    const int takingResult = TestWhatCountsAsTaking();
+    if (takingResult != 0)
+        return takingResult;
+    const int noticedResult = TestNobodyIsRobbedOrCheatedUnnoticed();
+    if (noticedResult != 0)
+        return noticedResult;
+    const int handedBackResult = TestStolenGoodsCanBeHandedBack();
+    if (handedBackResult != 0)
+        return handedBackResult;
+    const int lawTelemetryResult = TestLawTelemetry(argv[4]);
+    if (lawTelemetryResult != 0)
+        return lawTelemetryResult;
+    const int riskResult = TestWhatTakingAndSellingRisk();
+    if (riskResult != 0)
+        return riskResult;
     const int woundFactsResult = TestWoundFacts();
     if (woundFactsResult != 0)
         return woundFactsResult;
@@ -2918,6 +3535,9 @@ int main(int argc, char** argv)
     KenshiAgentTelemetry::NaturalResourceTargetSnapshot probedResource =
         naturalResource;
     probedResource.advertisedTasksProbed = true;
+    probedResource.owner.somebodys = true;
+    probedResource.owner.faction = "Shek Kingdom";
+    probedResource.owner.isProtected = true;
     probedResource.advertisedTasks.push_back(
         KenshiAgentTelemetry::AdvertisedTask(
             26,

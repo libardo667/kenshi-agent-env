@@ -53,6 +53,7 @@ from .mock_picture import draw_town
 from .mock_town import (
     FIRST_AID_KIT,
     MEAL,
+    NOTHING_ON_RECORD,
     WANDERER_ID,
     MockTown,
     Order,
@@ -409,6 +410,8 @@ class MockEnvironment(AgentEnvironment):
                     distance=self.world.distance_to_hostile,
                     visible=True,
                     conscious=True,
+                    law=NOTHING_ON_RECORD,
+                    protected_by_law=False,
                 )
             )
         nearby.extend(self.town.people())
@@ -536,11 +539,14 @@ class MockEnvironment(AgentEnvironment):
                     first_aid_kits=self.town.carrying[FIRST_AID_KIT],
                     current_goal="Survive one day",
                     inventory=[
-                        InventoryItem(name=name, quantity=count)
+                        InventoryItem(
+                            name=name, quantity=count, stolen=False, illegal_here=False
+                        )
                         for name, count in sorted(self.town.carrying.items())
                         if count > 0
                     ],
                     inventory_complete=True,
+                    law=NOTHING_ON_RECORD,
                 )
             ],
             nearby_entities=nearby,

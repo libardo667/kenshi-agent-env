@@ -2299,6 +2299,7 @@ def _telemetry_payload(result: TelemetryRead) -> dict[str, object]:
                 "player_owned": inventory.player_owned,
                 "within_trade_range": inventory.within_trade_range,
                 "asks_payment": inventory.asks_payment,
+                "taken_by_id": inventory.taken_by_id,
                 "money": inventory.money,
                 "sections": [
                     {

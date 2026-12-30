@@ -34,8 +34,10 @@ and the mod refuses it when either no longer holds, before anything moves.
 
 Project-owned simplified pricing uses the item's virtual `getValueSingle`, the
 actual destination quantity change, and `Inventory::takeMoney` at RVA
-`0x744C20`. This path does not reproduce theft, haggling, faction, stolen-goods,
-uniform, illegal-goods, or other GUI adjudication.
+`0x744C20`, slot by slot. Until 2026-12-30 this path skipped Kenshi's checks for
+theft, stolen goods and banned goods, so nobody ever noticed any of them. It now
+makes them as described in `../crime_and_ownership`. It does not reproduce
+haggling, faction prices, or the rules for uniforms.
 
 The retired `InventoryGUI::RClickAutoTrade` path is not an authority. Three
 historical live calls crashed with an ABI contradiction: disassembly indicated

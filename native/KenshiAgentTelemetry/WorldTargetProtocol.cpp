@@ -417,6 +417,8 @@ namespace KenshiAgentTelemetry
              << (target.outputInventoryComplete ? "true" : "false");
         json << ",";
         AppendMachine(json, target.machine);
+        json << ",";
+        AppendOwner(json, &WorldTargetJsonEscape, target.owner);
         if (target.hasScreenPosition)
         {
             json << ",\"screen_position\":{";

@@ -708,6 +708,8 @@ def test_log_digest_conserves_the_complete_bounded_logging_contract() -> None:
             "knockout_seconds": None,
             "knockout_point": None,
             "held_down_by_wounds": None,
+            "law": None,
+            "stolen_goods": [],
             "hurt_parts": [],
         }
     ]

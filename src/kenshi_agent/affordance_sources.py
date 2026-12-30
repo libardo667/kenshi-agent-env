@@ -46,6 +46,7 @@ from .core.telemetry import (
     inventory_owner_is_within_trade_authoring_distance,
     map_destination_travel_available,
 )
+from .law import owner_told, person_told, selling_told, stolen_told, taking_told
 from .operation_binders import (
     go_to_place_is_currently_authorable,
     is_non_character_discovered_object,
@@ -530,13 +531,14 @@ def _context_order_description(
             f"{staffing}(clearable via clear_character_jobs). Completes when "
             "somebody is accepted as operator, not when anything is made. "
             f"Output stays inside. {_COLLECTING_OUTPUT}{one_cycle}"
+            f"{owner_told(target.owner)}"
         )
     if order.value == "first_aid":
         return (
             f"Have everybody selected give first aid to {target.name!r}. Kenshi "
             "offers this on somebody selected too, for their own wounds."
         )
-    return f"Issue {order.value!r} to {target.name!r}."
+    return f"Issue {order.value!r} to {target.name!r}.{owner_told(target.owner)}"
 
 
 _OBJECT_ORDER_EQUIVALENTS: dict[str, frozenset[str]] = {
@@ -589,6 +591,7 @@ def _object_order_description(order: str, found: DiscoveredObject) -> str:
         f"Order the current selection to {order.replace('_', ' ')} on "
         f"{found.category.lower()} {label!r} ({found.distance:g} away). "
         f"Kenshi currently advertises this order on it as {order.upper()}."
+        + owner_told(found.owner)
         + _object_order_consequence(order, found.machine)
     )
 
@@ -811,14 +814,16 @@ def _character_order_description(
     if isinstance(entity, NearbyEntity):
         standing = "unconscious" if entity.conscious is False else "conscious"
         faction = entity.faction or "no faction"
+        law = person_told(entity)
     else:
         standing = "squadmate"
         faction = "player squad"
+        law = ""
     distance = f"{entity.distance:g} away" if entity.distance is not None else "distance unknown"
     return (
         f"Order the current selection to {order.replace('_', ' ')} "
         f"{entity.name!r} ({faction}, {standing}, {distance}). "
-        f"Kenshi currently advertises this order on them as {order.upper()}."
+        f"Kenshi currently advertises this order on them as {order.upper()}.{law}"
     )
 
 
@@ -1243,8 +1248,10 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
     Uncurated on purpose, in the same way orders are. Looting, buying, selling
     and giving are not four kinds of offer here; they are this offer with
     different owners. Native code owns model capacity and simplified shop
-    pricing. It deliberately does not claim Kenshi's richer theft, faction,
-    stolen-goods, or haggling adjudication.
+    pricing, and asks Kenshi whether anybody notices a theft. What that risks is
+    said here, and is never a reason to leave the choice out.
+
+    What a seller is wearing is left out: Kenshi refuses to sell it.
 
     Reach is the one exception, and it is not an exception to that principle:
     `within_trade_range` is Kenshi's `isWithinRangeToTrade`, not a distance rule
@@ -1276,6 +1283,12 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                 # Worn gear is offered. It is most of what a body has, and the
                 # refusal that hid it was inherited from a crash that turned out
                 # to be a calling convention, not equipment.
+                if (
+                    section.equipped
+                    and source.asks_payment
+                    and destination.player_owned
+                ):
+                    continue
                 for item in _different_goods(section):
                     held = section.count_of(item)
                     if held < 1:
@@ -1328,6 +1341,9 @@ def _item_transfer_offers(observation: Observation) -> Iterable[AffordanceOffer]
                             f"({'worn, ' if section.equipped else ''}in "
                             f"{section.name!r}) to {destination.owner_name!r}."
                             + payment
+                            + taking_told(item, owner=source.owner_name)
+                            + stolen_told(item)
+                            + (selling_told(item) if destination.asks_payment else "")
                         ),
                         operation_kind="transfer_item",
                         target=AffordanceTarget(
@@ -1894,6 +1910,7 @@ def _native_and_composite_offers(
                     f"operator slots occupied). {_machine_facts(target.machine)}"
                     "Selection and queued work do not prove "
                     f"acceptance. Output stays inside. {_COLLECTING_OUTPUT}"
+                    f"{owner_told(target.owner)}"
                 ),
                 operation_kind="produce_resource_output",
                 target=AffordanceTarget(

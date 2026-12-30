@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "subsystem": "crime_and_ownership",
+  "observations": [
+    {
+      "id": "law_portable_contract",
+      "kind": "portable_test",
+      "observed_on": "2026-12-30",
+      "kenshi_version": "No live executable loaded",
+      "executable_sha256_at_probe": null,
+      "installed_dll_sha256_at_probe": null,
+      "run_bundle": null,
+      "pre_dispatch_state": "Stand-ins for people, factions, windows and items, in every combination of the facts that Kenshi's rules turn on.",
+      "request": "Decide who the law protects and what counts as taking, move three slots until somebody notices, hand goods back, and serialize an outlaw and a stolen item.",
+      "acknowledgement": "Goods, marks, money and crimes stop at the slot that was noticed.",
+      "later_engine_evidence": "None; the test does not load Kenshi.",
+      "final_disposition": "Test-proves the mod's order of checks and its telemetry names only.",
+      "evidence_source": "The law tests in native/KenshiAgentTelemetry/NativeCommandProtocolTests.cpp, and tests/test_law.py.",
+      "remaining_uncertainty": [
+        "The test cannot validate the Kenshi ABI or what Kenshi's own checks do when they are called."
+      ]
+    }
+  ]
+}

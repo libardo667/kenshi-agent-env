@@ -66,6 +66,9 @@ runs made since August 2026 have not been summarised here.
   changes on the way.
 - Buildings: a door that locks or unlocks during the walk, a broken door, and a private
   house whose people object to visitors.
+- Ownership and the law: owners, theft and its chances, stolen and banned goods, bounties,
+  crimes and jail time come from [reading Kenshi's own code](../game_sources/research/crime_and_ownership/conclusion.md)
+  and are tested away from the game. No live run has shown them yet.
 - Replacing an order that is still being carried out with a new one.
 - Recovering a run after the whole squad is lost, by taking over another body.
 - Progress of work at a deposit. No percentage is exported, because the native fields that

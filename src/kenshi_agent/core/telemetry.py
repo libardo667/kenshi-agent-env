@@ -156,12 +156,90 @@ class BodyPartState(StrictModel):
     missing: bool | None = None
 
 
+class Owner(StrictModel):
+    """Whose a thing is."""
+
+    faction: str = Field(max_length=200)
+    player_owned: bool
+    # Wronging them is a crime when the selected person does it. Nobody can
+    # wrong outlaws, their own side, or the side whose uniform they pass in.
+    protected_by_law: bool
+
+
+class TakingRisk(StrictModel):
+    """What taking one item from somebody else's inventory would be."""
+
+    # Kenshi's own name for the crime, or null when it is none.
+    crime: str | None = Field(max_length=80)
+    # Kenshi's own chance that nobody notices. It is rolled for each slot.
+    unnoticed_chance: float = Field(ge=0.0, le=1.0)
+
+
+class SellingRisk(StrictModel):
+    """What selling one item to whoever is trading would risk."""
+
+    # Below 1 only for stolen goods that this buyer would mind.
+    unnoticed_chance: float = Field(ge=0.0, le=1.0)
+    refused_as_illegal: bool
+
+
+class Bounty(StrictModel):
+    """What one faction wants somebody for."""
+
+    faction: str | None = Field(max_length=200)
+    amount: int
+    crimes: list[str] = Field(default_factory=list, max_length=32)
+    # Game hours until it is forgotten; null means never.
+    hours_left: float | None = Field(ge=0.0)
+    claimed_before: bool
+
+
+class CrimeInProgress(StrictModel):
+    """A crime that anybody who notices now can still raise the alarm about."""
+
+    what: str = Field(max_length=80)
+    against_faction: str | None = Field(max_length=200)
+    against: str | None = Field(max_length=200)
+    seconds_left: float
+
+
+class JailTime(StrictModel):
+    """Somebody in a cage: a convict, a captive or a slave."""
+
+    faction: str | None = Field(max_length=200)
+    # Null when no end is set, as for a captive, a slave or a life sentence.
+    hours_left: float | None = Field(ge=0.0)
+    free_to_go: bool
+
+
+class Slavery(StrictModel):
+    state: Literal["slave", "escaping", "former"]
+    faction: str | None = Field(max_length=200)
+    owner: str | None = Field(max_length=200)
+
+
+class LawStanding(StrictModel):
+    """How one person stands with every faction's law."""
+
+    bounties: list[Bounty] = Field(default_factory=list)
+    crime: CrimeInProgress | None
+    jail: JailTime | None
+    slavery: Slavery | None
+    escaped_prisoner: bool
+
+
 class InventoryItem(StrictModel):
     name: str = ""
     quantity: int = Field(default=1, ge=0)
     category: str | None = None
     charges: float | None = None
+    # Kenshi forgives goods taken from outlaws, and goods back with their owner.
+    # The names are empty when nobody knows any more whose it was.
     stolen: bool | None = None
+    stolen_from: str = Field(default="", max_length=200)
+    stolen_from_faction: str = Field(default="", max_length=200)
+    # The law of the town its carrier stands in bans it.
+    illegal_here: bool | None = None
     # Emitted by the plug-in's own item description, shared with shop cells.
     item_name: str | None = Field(default=None, max_length=200)
     # Kenshi prices an item from two sides and shows both: an item listing
@@ -327,6 +405,8 @@ class CharacterState(StrictModel):
     # Ordinary orders, Jobs, permanent Jobs, and current activity, kept apart.
     # None means the task system was unreachable, not that every channel is empty.
     work: CharacterWorkState | None = None
+    # None means the mod did not say, not that there is nothing on record.
+    law: LawStanding | None = None
 
 
 class PlatoonState(StrictModel):
@@ -361,6 +441,10 @@ class NearbyEntity(StrictModel):
     screen_position: Vec2 | None = None
     visible: bool | None = None
     conscious: bool | None = None
+    law: LawStanding | None = None
+    # Whether their faction is one that the selected person can commit crimes
+    # against.
+    protected_by_law: bool | None = None
     # What Kenshi says this person affords the current selection right now.
     # The roles above (`has_dialogue`, `has_vendor_list`, ...) are facts about
     # who someone is; this is the game's own answer about what may be ordered
@@ -680,6 +764,8 @@ class DiscoveredObject(StrictModel):
     advertised_tasks_probed: bool = True
     # None for anything Kenshi does not treat as a usable machine.
     machine: MachineState | None = None
+    # None when it is nobody's, or when an older mod did not say.
+    owner: Owner | None = None
 
     def orderable_task_names(self) -> tuple[str, ...]:
         """Lowercased wire-ready task names Kenshi currently advertises on this object."""
@@ -748,6 +834,7 @@ class WorldTarget(StrictModel):
     )
     output_inventory_complete: bool = False
     machine: MachineState | None = None
+    owner: Owner | None = None
     screen_position: Vec2 | None = None
     # What Kenshi itself says the current selection may order this target to
     # do, discovered by probing its TaskType vocabulary rather than by the
@@ -1103,6 +1190,11 @@ class VisibleUIControl(StrictModel):
     item_sell_value: int | None = None
     item_quantity: int | None = Field(default=None, ge=0)
     item_type: int | None = None
+    # Kenshi forgives goods taken from outlaws, and goods back with their owner.
+    # The names are empty when nobody knows any more whose it was.
+    stolen: bool | None = None
+    stolen_from: str = Field(default="", max_length=200)
+    stolen_from_faction: str = Field(default="", max_length=200)
     # Kenshi's own `Character::hasRoomForItem` verdict for the current primary
     # selected character and this exact item type. This is stronger than free
     # cell count or visual movement: inventory capacity is rectangular, and
@@ -1174,6 +1266,15 @@ class InventorySlotItem(StrictModel):
     item_base_value: int
     item_quantity: int = Field(ge=0)
     item_type: int
+    # Kenshi forgives goods taken from outlaws, and goods back with their owner.
+    # The names are empty when nobody knows any more whose it was.
+    stolen: bool | None = None
+    stolen_from: str = Field(default="", max_length=200)
+    stolen_from_faction: str = Field(default="", max_length=200)
+    # Null when the goods are given, bought, or the squad's own already.
+    taking: TakingRisk | None = None
+    # Null when nobody is buying.
+    selling: SellingRisk | None = None
     x: int = Field(ge=0)
     y: int = Field(ge=0)
     w: int = Field(ge=0)
@@ -1191,11 +1292,17 @@ class InventorySlotItem(StrictModel):
             self.item_type,
             self.item_base_value,
             self.item_sell_value,
+            self.stolen,
+            self.stolen_from,
+            self.stolen_from_faction,
         ) == (
             other.item_name,
             other.item_type,
             other.item_base_value,
             other.item_sell_value,
+            other.stolen,
+            other.stolen_from,
+            other.stolen_from_faction,
         )
 
 
@@ -1250,6 +1357,9 @@ class OpenInventory(StrictModel):
     # sold: its owner is a person Kenshi opened a money trade with. The mod
     # charges by this same rule. A shop's crate or a body asks for nothing.
     asks_payment: bool
+    # Whoever would take goods out of here, when that is what it would be: the
+    # selected person, or else somebody of the squad whose inventory is open.
+    taken_by_id: str | None = Field(default=None, max_length=200)
 
     def price_of(self, item: InventorySlotItem, *, going_to: OpenInventory) -> int | None:
         """What the receiver pays for one, or None when nobody pays.

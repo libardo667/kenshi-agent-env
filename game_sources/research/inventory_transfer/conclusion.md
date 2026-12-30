@@ -15,6 +15,7 @@ contradiction_ids: [gui_autotrade_abi_mismatch, partial_add_false_return]
 remaining_uncertainty:
   - Named movement bundles omit built and installed DLL hashes.
   - Shop pricing is project-owned and does not reproduce Kenshi adjudication.
+  - The checks for theft, stolen goods and banned goods have not run in the game yet.
   - The RClickAutoTrade ABI remains unresolved and intentionally unused.
   - Owner kinds, stack boundaries, rollback paths, and equipment sections beyond the named probes remain unproven.
 supersedes:
@@ -45,5 +46,6 @@ provenance limitation rather than grounds to generalize further.
 
 ## Withheld
 
-Withhold claims about Kenshi trade adjudication, theft, haggling, faction and
-stolen-goods rules, the unresolved GUI ABI, and untested owner or stack cases.
+Withhold claims about haggling, faction prices, the unresolved GUI ABI, and
+untested owner or stack cases. Theft, stolen goods and banned goods are the
+subject of `../crime_and_ownership`.

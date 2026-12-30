@@ -439,8 +439,8 @@ class TransferItemAction(StrictModel):
     The plug-in removes the item from the source `Inventory` and tries to add it
     to the destination. When a shop trade is open, the project applies a
     deliberately simplified price from `Item::getValueSingle`; it does not call
-    `InventoryGUI::RClickAutoTrade` or inherit Kenshi's theft, faction-standing,
-    stolen-goods, or haggling adjudication.
+    `InventoryGUI::RClickAutoTrade` or inherit its haggling. Whether anybody
+    notices a theft, stolen goods or banned goods is put to Kenshi's own checks.
 
     The slot is the address. `InventorySection::getItemAt(x, y)` resolves the
     source item, so `(section_name, slot_x, slot_y)` names it to the model,

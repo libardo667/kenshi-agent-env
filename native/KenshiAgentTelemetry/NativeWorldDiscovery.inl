@@ -1401,6 +1401,22 @@
         return "UNKNOWN";
     }
 
+    // Kenshi keeps an item's owner on the item; everything else belongs to its
+    // own faction.
+    KenshiAgentTelemetry::Ownership OwnerOf(
+        RootObject* object,
+        Character* onlooker)
+    {
+        if (onlooker == NULL)
+            return KenshiAgentTelemetry::Ownership();
+        RootObjectBase* holder = object;
+        Item* item = object->getHandle().getItem();
+        if (item != NULL)
+            holder = item->getProperOwner().getRootObjectBase();
+        return KenshiAgentTelemetry::Ownership(
+            holder != NULL ? holder->getFaction() : NULL, *onlooker);
+    }
+
     struct DiscoveredObjectCandidate
     {
         RootObject* object;
@@ -1429,7 +1445,7 @@
         std::ostringstream& json,
         PlayerInterface* player,
         GameWorld* ou,
-        RootObject* selected,
+        Character* selected,
         const Ogre::Vector3& selectedPosition,
         bool& complete)
     {
@@ -1595,6 +1611,9 @@
             KenshiAgentTelemetry::MachineSnapshot machine;
             PopulateMachine(object->getHandle().getBuilding(), machine);
             KenshiAgentTelemetry::AppendMachine(json, machine);
+            json << ",";
+            KenshiAgentTelemetry::AppendOwner(
+                json, &JsonEscape, OwnerOf(object, selected));
             json << "}";
         }
 
@@ -1696,6 +1715,8 @@
                 target->getMiningResourceLevel();
             PopulateNaturalResourceState(target, snapshot);
             PopulateMachine(target, snapshot.machine);
+            snapshot.owner = OwnerOf(
+                target, player->selectedCharacter.getCharacter());
             float screenX = 0.0f;
             float screenY = 0.0f;
             snapshot.hasScreenPosition =

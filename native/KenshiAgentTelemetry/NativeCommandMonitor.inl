@@ -172,7 +172,7 @@
             bool rangeKnown = false;
             const bool reachable =
                 InventoryWindowIsWithinTradeRange(
-                    secondWindow, selected, rangeKnown);
+                    secondWindow, selected, false, rangeKnown);
             if (rangeKnown && !reachable)
             {
                 gui->closeTradeWindow();

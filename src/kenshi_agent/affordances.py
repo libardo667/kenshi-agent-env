@@ -279,8 +279,9 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
         ),
         completeness_boundary=(
             "Uncapped across the currently exported open inventories. Native model "
-            "capacity and simplified shop pricing are enforced at dispatch; Kenshi's "
-            "richer trade and theft adjudication is not claimed."
+            "capacity, simplified shop pricing and Kenshi's own checks for theft, "
+            "stolen goods and banned goods are applied at dispatch. What a seller "
+            "wears is left out, because Kenshi does not sell it."
         ),
         completeness=_inventory_source,
         enumerate=_item_transfer_offers,

@@ -101,9 +101,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
-          "line": 91,
+          "line": 97,
           "contains": "removeItemDontDestroy_returnsItem",
-          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
+          "source_sha256": "dcb716fbc1185097f7baa7fd0f4c9f4713ee44011cef103dafd8b7b0517a22d0",
           "enclosing_function": "ItemMove MoveItems("
         }
       ]
@@ -124,9 +124,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
-          "line": 101,
+          "line": 109,
           "contains": "tryAddItem",
-          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
+          "source_sha256": "dcb716fbc1185097f7baa7fd0f4c9f4713ee44011cef103dafd8b7b0517a22d0",
           "enclosing_function": "ItemMove MoveItems("
         }
       ]
@@ -147,9 +147,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/NativeUiTelemetry.inl",
-          "line": 670,
+          "line": 694,
           "contains": "isTradingForMoney",
-          "source_sha256": "afb0b377e06004d10b814217bad06adee073b1bbaac5018b394d255618695722",
+          "source_sha256": "aa4b401f5c2d39bde43b49a97a392f08f7f9e8bf1d093d9b01f971d5e9ccd94b",
           "enclosing_function": "struct InventoryMoneyTradeReach"
         }
       ]
@@ -169,9 +169,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
-          "line": 166,
+          "line": 175,
           "contains": "getValueSingle",
-          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
+          "source_sha256": "dcb716fbc1185097f7baa7fd0f4c9f4713ee44011cef103dafd8b7b0517a22d0",
           "enclosing_function": "explicit Goods("
         }
       ]
@@ -191,10 +191,10 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/InventoryTransferSemantics.h",
-          "line": 304,
+          "line": 269,
           "contains": "takeMoney",
-          "source_sha256": "0b10cf299a313846fbb9f082f15e6f65baa72bccef172b1063d0cc21c6ba8c90",
-          "enclosing_function": "ItemMove MoveAsShown("
+          "source_sha256": "dcb716fbc1185097f7baa7fd0f4c9f4713ee44011cef103dafd8b7b0517a22d0",
+          "enclosing_function": "ItemMove MoveGoods("
         }
       ]
     }

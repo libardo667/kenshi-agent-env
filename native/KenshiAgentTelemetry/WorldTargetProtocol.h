@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "LawSemantics.h"
+
 namespace KenshiAgentTelemetry
 {
     // How Kenshi was asked. Provenance remains explicit so a future reader
@@ -159,6 +161,7 @@ namespace KenshiAgentTelemetry
 
         std::vector<OutputItem> outputInventory;
         MachineSnapshot machine;
+        Ownership owner;
     };
 
     // Serialize the discovered vocabulary for one target, including whether it

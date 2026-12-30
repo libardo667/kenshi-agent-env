@@ -83,6 +83,12 @@ not listed in full: `truncated` means there may be more of them than you see, an
 - `public` says whether visitors are welcome. In somebody's home you may be
   asked to leave, and staying can count as trespassing. Whether that is worth
   it is yours to judge.
+- Things have owners, and factions have laws. `roster_law` explains what is a
+  crime and how everybody in the squad stands: who wants them, jail time,
+  slavery, and stolen or banned goods they carry. An offer says when it is theft
+  and how likely nobody notices. Goods and people without such a mark have
+  nothing on record that the game shows. Breaking the law is a choice with a
+  price, like any other here.
 - Beyond town there are other towns, camps, ruins with loot and what guards it,
   ore to mine and land to build on. Maps on sale in shops mark more of them.
 

@@ -210,7 +210,8 @@ def test_generated_adapter_prose_describes_current_limits() -> None:
     transfers = adapters["item_transfers"].completeness_boundary
     assert "Uncapped" in transfers
     assert "simplified shop pricing" in transfers
-    assert "richer trade and theft adjudication is not claimed" in transfers
+    assert "checks for theft, stolen goods and banned goods" in transfers
+    assert "What a seller wears is left out" in transfers
 
     context_orders = adapters["context_orders"].completeness_boundary
     assert "standing natural-resource operate jobs" in context_orders

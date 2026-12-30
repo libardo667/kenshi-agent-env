@@ -31,6 +31,7 @@ from ..core.telemetry import (
     Disposition,
     InventorySectionView,
     InventorySlotItem,
+    LawStanding,
     MachineProduction,
     MachineState,
     NativeCommandAcknowledgement,
@@ -39,6 +40,7 @@ from ..core.telemetry import (
     OpenInventory,
     Place,
     ResourceOutputItem,
+    SellingRisk,
     Vec3,
     WorldTarget,
 )
@@ -69,6 +71,10 @@ class Goods:
     weight: float
     item_type: int = 4
 
+
+NOTHING_ON_RECORD = LawStanding(
+    crime=None, jail=None, slavery=None, escaped_prisoner=False
+)
 
 GOODS = {
     goods.name: goods
@@ -576,6 +582,8 @@ class MockTown:
                 position=Vec3(x=self.position.x + 10.0, y=0.0, z=self.position.z),
                 visible=True,
                 conscious=True,
+                law=NOTHING_ON_RECORD,
+                protected_by_law=True,
             )
         ]
 
@@ -637,6 +645,15 @@ class MockTown:
                                 item_base_value=goods.base_value,
                                 item_quantity=count,
                                 item_type=goods.item_type,
+                                stolen=False,
+                                selling=(
+                                    SellingRisk(
+                                        unnoticed_chance=1.0, refused_as_illegal=False
+                                    )
+                                    if player_owned
+                                    and not isinstance(self.trading_with, Deposit)
+                                    else None
+                                ),
                                 x=column * 2,
                                 y=0,
                                 w=2,

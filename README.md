@@ -89,6 +89,8 @@ still while the agent thinks between orders, and Kenshi does not.
 - talk to people, answer them, and trade;
 - mine and collect resources, loot, and move items between open inventories;
 - pause, change the game's speed, and wait;
+- see whose things are whose, what counts as theft, and who in the squad is wanted or
+  jailed, and break the law if it chooses to;
 - take over an eligible nearby character's body; and
 - keep campaign memories and notes between runs, and ask a stronger model for advice.
 
@@ -116,17 +118,7 @@ uv run --frozen python -m kenshi_agent.tooling.reporting_surface tests/fixtures/
 The [sample report](docs/generated/REPORTING_SURFACE.md) shows the answer. Substitute a
 run’s own `events.jsonl` to investigate it.
 
-You can also have an agent choose for itself at every point where a recorded one did,
-to compare two models or two prompts on the same situations. Set
-`log_full_observations: true` under `runtime` in the config before recording, then:
-
-```bash
-uv run kenshi-agent run --mode replay --log runs/<run-id>/events.jsonl
-```
-
-Nothing is carried out, and the recorded world goes its own way whatever is ordered.
-
-Append `--json --require-pairs` for aggregate command counts and an exit status.
+Append `--json --require-pairs` to that command for aggregate command counts and an exit status.
 Zero means every command ID in this log has one consistent receipt and later
 outcome. One indicates missing, ambiguous or incomplete evidence, including
 an empty set of commands. Two indicates an unreadable or malformed event stream.
@@ -140,6 +132,16 @@ reorder events in temporary logs:
 ```bash
 uv run --frozen --extra dev pytest tests/test_action_evidence.py
 ```
+
+You can also have an agent choose for itself at every point where a recorded one did,
+to compare two models or two prompts on the same situations. Set
+`log_full_observations: true` under `runtime` in the config before recording, then:
+
+```bash
+uv run kenshi-agent run --mode replay --log runs/<run-id>/events.jsonl
+```
+
+Nothing is carried out, and the recorded world goes its own way whatever is ordered.
 
 ## How it was built
 

@@ -28,6 +28,7 @@ from .continuity import ContinuityLedger
 from .continuity_service import ContinuityService
 from .core.advisor import AdvisorAvailability
 from .core.observation import Observation
+from .law import leave_out_what_is_plain, roster_law_digest
 from .nutrition import (
     model_facing_telemetry_payload,
     roster_nutrition_digest,
@@ -81,6 +82,14 @@ def planner_wound_digest(observation: Observation) -> dict[str, Any]:
     if observation.telemetry is None:
         return {}
     return roster_wound_digest(observation.telemetry.roster)
+
+
+def planner_law_digest(observation: Observation) -> dict[str, Any]:
+    """Explain how the squad stands with the law, and what it carries that is not its."""
+
+    if observation.telemetry is None:
+        return {}
+    return roster_law_digest(observation.telemetry.roster)
 
 
 def _planner_json(value: Any) -> str:
@@ -213,6 +222,7 @@ def _project_planner_payload(payload: dict[str, Any]) -> dict[str, Any]:
         return payload
     telemetry["capabilities"] = []
     _drop_repeated_machines(telemetry)
+    leave_out_what_is_plain(telemetry)
     roster = telemetry.get("roster")
     if isinstance(roster, list):
         primary_id = telemetry.get("primary_character_id")
@@ -296,6 +306,7 @@ def render_planner_payload(
     payload["partly_known"] = partly_known_sources(observation)
     payload["roster_nutrition"] = planner_nutrition_digest(observation)
     payload["roster_wounds"] = planner_wound_digest(observation)
+    payload["roster_law"] = planner_law_digest(observation)
     payload = _project_planner_payload(payload)
     if max_chars is None and max_context_chars is None:
         return _planner_json(payload)

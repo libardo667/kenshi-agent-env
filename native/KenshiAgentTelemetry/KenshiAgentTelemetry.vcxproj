@@ -98,6 +98,7 @@
     <ClInclude Include="GameplayCapabilities.generated.h" />
     <ClInclude Include="InventoryScreenSemantics.h" />
     <ClInclude Include="InventoryTransferSemantics.h" />
+    <ClInclude Include="LawSemantics.h" />
     <ClInclude Include="NativeCommandDispatch.inl" />
     <ClInclude Include="NativeCommandMonitor.inl" />
     <ClInclude Include="NativeCommandProtocol.h" />
