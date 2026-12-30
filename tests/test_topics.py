@@ -98,6 +98,22 @@ def _goods(name: str, quantity: int, x: int = 0) -> dict[str, Any]:
     }
 
 
+_DISPLAY_BOARD = {
+    "id": "board", "name": "Weapon Display Board", "kind": "building", "distance": 4.0,
+    "position": {"x": 0, "y": 0, "z": 0}, "context_actions": ["operate"],
+    "default_task": "operate", "machine": _machine("resource_storage"),
+}
+# As Kenshi describes them: a guard of the shop has its stock list as well.
+_GUARD = {
+    "id": "g", "name": "Shop Guard", "is_animal": False, "conscious": True,
+    "disposition": "neutral", "has_vendor_list": True, "has_dialogue": False,
+    "is_squad_leader": False, "trader_squad": True, "distance": 5.0,
+}
+_BARMAN = _GUARD | {
+    "id": "b", "name": "Barman", "has_dialogue": True, "is_squad_leader": True,
+}
+
+
 def _telemetry(*people: dict[str, Any], **facts: Any) -> TelemetrySnapshot:
     return TelemetrySnapshot.model_validate(
         {
@@ -158,7 +174,7 @@ def test_every_topic_can_be_traced_to_something_in_this_repository() -> None:
         ("stealing_and_sneaking", _telemetry(_person(stealth=True))),
         ("trade_and_money", _telemetry(ui={"open_inventories": [_window(asks_payment=True)]})),
         ("trade_and_money", _telemetry(nearby_entities=[
-            {"id": "b", "name": "Barman", "has_vendor_list": True},
+            _BARMAN,
         ])),
         ("machines_and_mining", _telemetry(world_targets=[{
             "id": "ore", "name": "Copper", "kind": "natural_resource", "distance": 4.0,
@@ -191,9 +207,16 @@ def test_a_quiet_moment_opens_nothing() -> None:
     quiet = _telemetry(
         _person(law=CLEAN, inventory=[{"name": "Cotton", "stolen": False}]),
         ui={"open_inventories": [_window()]},
-        # Furniture is usable to Kenshi, but nobody earns a living with a chair.
-        discovered_objects=[_thing(kind) for kind in ("chair", "bed", "cage", "light")],
+        # Furniture is usable to Kenshi, but nobody earns a living with a chair, and
+        # a shop's weapon cabinets only keep what is for sale.
+        discovered_objects=[
+            _thing(kind)
+            for kind in ("chair", "bed", "cage", "light", "resource_storage", "general_storage")
+        ],
+        world_targets=[_DISPLAY_BOARD],
         nearby_entities=[
+            _GUARD,
+            _BARMAN | {"id": "k", "conscious": False},
             {"id": "a", "name": "Dead bandit", "disposition": "hostile", "conscious": False},
             {"id": "b", "name": "Passer-by", "disposition": "neutral", "conscious": True},
         ],

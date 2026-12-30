@@ -38,7 +38,7 @@ from .wounds import worsening_wounds
 
 ASKED_FOR = "You opened it."
 
-# Kenshi calls beds, chairs and cages usable too. These make or move goods.
+# Kenshi calls beds, chairs and cages usable too. These make goods.
 PRODUCTIVE_MACHINES = frozenset(
     {
         "mine",
@@ -47,10 +47,12 @@ PRODUCTIVE_MACHINES = frozenset(
         "generator",
         "crafting",
         "rain_collector",
-        "resource_storage",
         "item_furnace",
     }
 )
+# These only keep goods, though Kenshi describes them like machines. Every shop is
+# full of them: its weapon cabinets and display boards count as storage.
+KEEPS_GOODS = frozenset({"resource_storage", "general_storage", "liquid_tank"})
 
 
 def _named(names: Iterable[str]) -> str:
@@ -102,24 +104,24 @@ def _trade_and_money(telemetry: TelemetrySnapshot) -> str | None:
     traders = [
         person.name
         for person in telemetry.nearby_entities
-        if person.conscious is not False
-        and person.disposition is not Disposition.HOSTILE
-        and (person.has_vendor_list is True or person.shop_inventory_owner is True)
+        if person.conscious is not False and person.is_confirmed_vendor()
     ]
     return f"Trading nearby: {_named(traders)}." if traders else None
 
 
 def _makes_goods(machine: MachineState | None) -> bool:
-    return machine is not None and (
-        machine.production is not None or machine.function in PRODUCTIVE_MACHINES
-    )
+    if machine is None or machine.function in KEEPS_GOODS:
+        return False
+    return machine.production is not None or machine.function in PRODUCTIVE_MACHINES
 
 
 def _machines_and_mining(telemetry: TelemetrySnapshot) -> str | None:
     found = [
         target.name
         for target in telemetry.world_targets
-        if ContextActionKind.OPERATE in target.context_actions or _makes_goods(target.machine)
+        if _makes_goods(target.machine)
+        # An older mod says that something can be operated, but not what it is.
+        or (target.machine is None and ContextActionKind.OPERATE in target.context_actions)
     ] + [
         thing.name or thing.category
         for thing in telemetry.discovered_objects
