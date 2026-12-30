@@ -105,27 +105,31 @@ def budget_observation_payload(
         )
 
     text = serialized()
-    open_topics = original["topics"]["open"]
-    if open_topics:
-        # Which topics are missing is told wherever the request can hold it, even
-        # past the target. It is never what a run stops for.
-        undo_names = _set_path(
-            retained,
-            f"topics.{_NO_ROOM}",
-            [{"name": topic["name"], "because": topic["because"]} for topic in open_topics],
-        )
-        if measure(named := serialized()) <= hard_max_chars:
-            text = named
-        else:
-            undo_names()
     required_units = measure(text)
-    effective_max_chars = max(max_chars, required_units)
-    if effective_max_chars > hard_max_chars:
+    if required_units > hard_max_chars:
         raise PlannerPayloadContextError(
             measurement=measurement,
             hard_max_units=hard_max_chars,
             required_units=required_units,
         )
+
+    # Which topics are missing is told as far as the request can hold it, those the
+    # model asked for first. The names get room of their own beyond the target, so
+    # that they do not take it from the people nearby.
+    open_topics = original["topics"]["open"]
+    names: list[JsonObject] = []
+    for topic in sorted(open_topics, key=lambda item: not item["asked_for"]):
+        name = {"name": topic["name"], "because": topic["because"]}
+        undo_name = _set_path(retained, f"topics.{_NO_ROOM}", [*names, name])
+        if measure(named := serialized()) <= hard_max_chars:
+            names.append(name)
+            text = named
+        else:
+            undo_name()
+    effective_max_chars = min(
+        hard_max_chars,
+        max(max_chars, required_units) + measure(text) - required_units,
+    )
 
     def attempt(mutator: Callable[[JsonObject], UndoMutation]) -> None:
         nonlocal text
