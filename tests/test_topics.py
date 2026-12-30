@@ -423,6 +423,36 @@ def test_naming_what_did_not_fit_never_stops_a_run() -> None:
     assert smallest("In a fight: Beep. " * 15) == smallest("In a fight.")
 
 
+def test_missing_topics_are_named_even_where_nothing_else_can_be_added() -> None:
+    observation = _in_a_crowd(topic=4_000, asked_for=True)
+    with pytest.raises(PlannerPayloadContextError) as refused:
+        render_planner_payload(observation, max_chars=1)
+    smallest = refused.value.required_units
+
+    def missing(hard: int) -> list[str]:
+        # The target is out of reach, so only the hard limit still counts.
+        payload = render_planner_payload(observation, max_chars=1_000, max_context_chars=hard)
+        assert len(payload) <= hard
+        return [topic["name"] for topic in json.loads(payload)["topics"].get("did_not_fit", [])]
+
+    assert missing(smallest + 1_000) == ["fighting"]
+    # Where not even the name fits, the run still goes on. The limits are part of
+    # the payload, so a longer number may take a few characters more.
+    assert missing(smallest + 10) == []
+
+
+def test_the_nearest_towns_are_kept() -> None:
+    observation = _in_a_crowd(topic=4_000)
+    whole = render_planner_payload(observation)
+    seen = json.loads(render_planner_payload(observation, max_chars=len(whole) - 5_500))
+    kept = [town["distance"] for town in seen["telemetry"]["known_map_destinations"]]
+    assert observation.telemetry is not None
+    known = [town.distance for town in observation.telemetry.known_map_destinations]
+    assert 0 < len(kept) < len(known)
+    assert known != sorted(known)
+    assert kept == sorted(known)[: len(kept)]
+
+
 class _Silent(Planner):
     async def decide(self, observation: Observation) -> Any:
         raise NotImplementedError

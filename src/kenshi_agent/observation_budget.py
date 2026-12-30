@@ -93,14 +93,31 @@ def budget_observation_payload(
 
     original = deepcopy(payload)
     retained = irreducible_payload(original)
-    text = _serialize_budgeted(
-        original,
-        retained,
-        max_chars=max_chars,
-        hard_max_chars=hard_max_chars,
-        original_chars=original_units,
-        measurement=measurement,
-    )
+
+    def serialized() -> str:
+        return _serialize_budgeted(
+            original,
+            retained,
+            max_chars=max_chars,
+            hard_max_chars=hard_max_chars,
+            original_chars=original_units,
+            measurement=measurement,
+        )
+
+    text = serialized()
+    open_topics = original["topics"]["open"]
+    if open_topics:
+        # Which topics are missing is told wherever the request can hold it, even
+        # past the target. It is never what a run stops for.
+        undo_names = _set_path(
+            retained,
+            f"topics.{_NO_ROOM}",
+            [{"name": topic["name"], "because": topic["because"]} for topic in open_topics],
+        )
+        if measure(named := serialized()) <= hard_max_chars:
+            text = named
+        else:
+            undo_names()
     required_units = measure(text)
     effective_max_chars = max(max_chars, required_units)
     if effective_max_chars > hard_max_chars:
@@ -113,30 +130,11 @@ def budget_observation_payload(
     def attempt(mutator: Callable[[JsonObject], UndoMutation]) -> None:
         nonlocal text
         undo = mutator(retained)
-        candidate_text = _serialize_budgeted(
-            original,
-            retained,
-            max_chars=max_chars,
-            hard_max_chars=hard_max_chars,
-            original_chars=original_units,
-            measurement=measurement,
-        )
+        candidate_text = serialized()
         if measure(candidate_text) <= effective_max_chars:
             text = candidate_text
         else:
             undo()
-
-    open_topics = original["topics"]["open"]
-    if open_topics:
-        attempt(
-            _set_mutator(
-                f"topics.{_NO_ROOM}",
-                [
-                    {"name": topic["name"], "because": topic["because"]}
-                    for topic in open_topics
-                ],
-            )
-        )
 
     telemetry = original.get("telemetry")
     if isinstance(telemetry, dict):
