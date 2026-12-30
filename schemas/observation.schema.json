@@ -103,6 +103,9 @@
               "$ref": "#/$defs/ReadFieldbookAction"
             },
             {
+              "$ref": "#/$defs/OpenTopicAction"
+            },
+            {
               "$ref": "#/$defs/SelectSquadMemberExactAction"
             },
             {
@@ -2254,6 +2257,30 @@
         }
       },
       "title": "CloseActiveInterfaceAction",
+      "type": "object"
+    },
+    "ClosedTopic": {
+      "additionalProperties": false,
+      "description": "A topic that can be opened, and what it is about.",
+      "properties": {
+        "name": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "about": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "About",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "about"
+      ],
+      "title": "ClosedTopic",
       "type": "object"
     },
     "CompactionMethod": {
@@ -5534,6 +5561,59 @@
       "title": "OpenInventory",
       "type": "object"
     },
+    "OpenTopic": {
+      "additionalProperties": false,
+      "description": "A topic that is open, why it is, and all it says.",
+      "properties": {
+        "name": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "because": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Because",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "because",
+        "text"
+      ],
+      "title": "OpenTopic",
+      "type": "object"
+    },
+    "OpenTopicAction": {
+      "additionalProperties": false,
+      "description": "Read what is known about one side of the game, without game input.\n\nThe topic then stays open for the rest of the run.",
+      "properties": {
+        "kind": {
+          "const": "open_topic",
+          "default": "open_topic",
+          "title": "Kind",
+          "type": "string"
+        },
+        "topic": {
+          "maxLength": 60,
+          "pattern": "^[a-z]+(_[a-z]+)*$",
+          "title": "Topic",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "title": "OpenTopicAction",
+      "type": "object"
+    },
     "OpenTradeWindowAction": {
       "additionalProperties": false,
       "description": "Put two inventories side by side, in Kenshi's own terms.\n\n`showInventory` opens one window - a character's personal gear, the view a\nplayer gets for stealing - so a transfer opened that way has nothing to move\nbetween. `ForgottenGUI::showTradeWindow` takes both sides and a type, and\nthat type enum is the engine stating that trading and looting are one\nmechanism with a flag rather than two problems.",
@@ -7710,6 +7790,28 @@
       "title": "ToolTipLine",
       "type": "object"
     },
+    "TopicGuide": {
+      "additionalProperties": false,
+      "description": "The guide as it lies open right now.",
+      "properties": {
+        "open": {
+          "items": {
+            "$ref": "#/$defs/OpenTopic"
+          },
+          "title": "Open",
+          "type": "array"
+        },
+        "closed": {
+          "items": {
+            "$ref": "#/$defs/ClosedTopic"
+          },
+          "title": "Closed",
+          "type": "array"
+        }
+      },
+      "title": "TopicGuide",
+      "type": "object"
+    },
     "TransferItemAction": {
       "additionalProperties": false,
       "description": "Move some of one kind of goods between two open inventories.\n\nLooting a body, buying from a shop, handing something to a squadmate and\nemptying a mining crate are one model-level move with different owners.\nThe plug-in removes the item from the source `Inventory` and tries to add it\nto the destination. When a shop trade is open, the project applies a\ndeliberately simplified price from `Item::getValueSingle`; it does not call\n`InventoryGUI::RClickAutoTrade` or inherit its haggling. Whether anybody\nnotices a theft, stolen goods or banned goods is put to Kenshi's own checks.\n\nThe slot is the address. `InventorySection::getItemAt(x, y)` resolves the\nsource item, so `(section_name, slot_x, slot_y)` names it to the model,\nunlike a cell label read off a widget, which names a picture of it.\n\n`quantity` may be more than that one slot holds. Kenshi gives some goods a\nslot each, so the rest come from other slots of the same section holding the\nsame goods.",
@@ -8856,6 +8958,9 @@
     },
     "advisor": {
       "$ref": "#/$defs/AdvisorAvailability"
+    },
+    "topics": {
+      "$ref": "#/$defs/TopicGuide"
     }
   },
   "required": [

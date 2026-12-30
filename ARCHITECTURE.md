@@ -96,6 +96,13 @@ budget exhaustion, cancellation, a new objective from the operator, and final
 safe state. It does not branch on
 operation families or implement their mechanics.
 
+Planner context also carries the guide to the game (`topics.py`, `prompts/topics`).
+Every topic is always listed. A topic is open in full while the observation makes it
+matter, and for the rest of the run once the model has opened it with `open_topic`.
+No limit stops a run because its instructions are long. A planner warns once when they
+take up much of its model's context, and only what cannot fit a model at all is left
+out and reported.
+
 The world usually moves on while a plan is being written. In every mode the
 coordinator carries such a plan over to the newest observation when its
 assumptions still hold there, and rejects it with the reasons when they do not.

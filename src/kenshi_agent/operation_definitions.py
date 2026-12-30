@@ -49,6 +49,7 @@ from .core.operation import (
     MoveInDirectionAction,
     MoveToCharacterAction,
     NoopAction,
+    OpenTopicAction,
     OpenTradeWindowAction,
     PauseAction,
     PerformCharacterOrderAction,
@@ -1101,6 +1102,13 @@ READ_FIELDBOOK_DEFINITION = _runtime_cognitive_definition(
     summary="Read bounded fieldbook context without game input.",
     argument_source="The selected offer supplies the project or entry reference.",
     handler_key="cognition.fieldbook",
+)
+OPEN_TOPIC_DEFINITION = _runtime_cognitive_definition(
+    kind="open_topic",
+    operation_type=OpenTopicAction,
+    summary="Open one topic of the guide to the game without game input.",
+    argument_source="The selected offer supplies the topic.",
+    handler_key="cognition.topic",
 )
 
 
@@ -2423,6 +2431,7 @@ OPERATION_DEFINITION_LIST: tuple[OperationDefinition, ...] = (
     CONSULT_ADVISOR_DEFINITION,
     RECALL_MEMORY_DEFINITION,
     READ_FIELDBOOK_DEFINITION,
+    OPEN_TOPIC_DEFINITION,
     PAUSE_DEFINITION,
     SET_SPEED_DEFINITION,
     WAIT_DEFINITION,

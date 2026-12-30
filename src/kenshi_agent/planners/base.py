@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,14 +18,17 @@ from ..core.planner_context import (
 from ..core.planning import PlannerOutput
 from .plan_proposal import PlanProposal
 
+_LOG = logging.getLogger(__name__)
+
 HostedProposalModel = type[PlanProposal]
 HostedPlannerFailureCategory = Literal[
     "output_truncated",
     "empty_response",
     "malformed_structured_output",
 ]
-PLANNER_SYSTEM_CHARACTER_BUDGET = 12_000
-PLANNER_STATIC_PREFIX_CHARACTER_BUDGET = 50_000
+CHARACTERS_PER_TOKEN = 4
+"""The usual rough measure for English."""
+CROWDED_SHARE = 0.25
 PLANNER_OUTPUT_POLICY_MARKER = "{{PLANNER_OUTPUT_POLICY}}"
 
 
@@ -75,24 +79,26 @@ def hosted_proposal_model(observation: Observation) -> HostedProposalModel:
     return PlanProposal
 
 
-def validate_planner_prompt_budget(
+def crowding_warning(
     *,
-    system_characters: int,
-    schema_characters: int,
-) -> None:
-    """Keep static planner context on a reviewed, ratcheted budget."""
+    instruction_characters: int,
+    context_window_tokens: int | None,
+) -> str | None:
+    """Say when the fixed instructions leave a model little room for the game.
 
-    if system_characters > PLANNER_SYSTEM_CHARACTER_BUDGET:
-        raise ValueError(
-            f"planner instructions use {system_characters} characters; "
-            f"budget is {PLANNER_SYSTEM_CHARACTER_BUDGET}"
-        )
-    static_characters = system_characters + schema_characters
-    if static_characters > PLANNER_STATIC_PREFIX_CHARACTER_BUDGET:
-        raise ValueError(
-            f"planner system plus schema use {static_characters} characters; "
-            f"budget is {PLANNER_STATIC_PREFIX_CHARACTER_BUDGET}"
-        )
+    Never a reason to stop: only what a model can physically read is a limit, and
+    `hosted_context_envelope` keeps that one.
+    """
+
+    if context_window_tokens is None:
+        return None
+    share = instruction_characters / CHARACTERS_PER_TOKEN / context_window_tokens
+    if share <= CROWDED_SHARE:
+        return None
+    return (
+        f"The fixed instructions take about {share:.0%} of what this model can read "
+        f"({context_window_tokens} tokens). Less of the game will fit beside them."
+    )
 
 
 def output_token_budget(
@@ -620,6 +626,28 @@ def prepared_budgeted_input(
 
 
 class Planner(ABC):
+    _told_it_is_crowded = False
+
+    def warn_if_crowded(
+        self,
+        observation: Observation,
+        *,
+        static_text: str,
+        context_window_tokens: int | None,
+    ) -> None:
+        """Warn once in a run that the instructions leave little room, and go on."""
+
+        if self._told_it_is_crowded:
+            return
+        warning = crowding_warning(
+            instruction_characters=len(static_text)
+            + sum(len(topic.text) for topic in observation.topics.open),
+            context_window_tokens=context_window_tokens,
+        )
+        if warning is not None:
+            self._told_it_is_crowded = True
+            _LOG.warning(warning)
+
     def prepare_input(
         self,
         observation: Observation,

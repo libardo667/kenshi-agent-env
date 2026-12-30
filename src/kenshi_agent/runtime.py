@@ -37,6 +37,7 @@ from .reporting import ConsoleDecisionReporter
 from .run_coordinator import RunCoordinator, RunSummary
 from .safety import OperationPolicy
 from .session_log import SessionLogger
+from .topics import TopicBook, TopicShelf
 
 _WorkResult = TypeVar("_WorkResult")
 
@@ -74,6 +75,7 @@ class AgentRuntime:
         objective_was_asked_for: bool = False,
         objective_inbox: ObjectiveInbox | None = None,
         planning_config: PlanningConfig | None = None,
+        topics: TopicBook | None = None,
         planning_clock: PlanningClock | None = None,
         observation_clock: PlanningClock | None = None,
         log_full_observations: bool = False,
@@ -162,11 +164,17 @@ class AgentRuntime:
         )
         self.reporter = reporter
         self.planning_config = planning_config or PlanningConfig()
+        self.topics = (
+            TopicShelf(topics, logger=logger, control_mode=control_mode)
+            if topics is not None
+            else None
+        )
         self.planner_context = PlannerContextAssembler(
             continuity=self.continuity,
             ledger=self._ledger,
             planning_config=self.planning_config,
             advisor_availability=self.advisor_service.availability,
+            topics=self.topics,
         )
         self.planning_clock = planning_clock or SystemPlanningClock()
         self.observation_clock = observation_clock or SystemPlanningClock()
@@ -188,6 +196,7 @@ class AgentRuntime:
             apply_patch_continuity=self.continuity.apply_patch,
             read_memory=self.continuity.read_memory,
             read_fieldbook=self.continuity.read_fieldbook,
+            open_topic=self.topics.open_topic if self.topics is not None else None,
             report_action_started=(reporter.action_started if reporter is not None else None),
         )
         self.log_full_observations = log_full_observations

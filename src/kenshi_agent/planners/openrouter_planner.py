@@ -36,7 +36,6 @@ from .base import (
     planner_request_text,
     prepared_budgeted_input,
     render_planner_instructions,
-    validate_planner_prompt_budget,
 )
 from .context_capacity import (
     HostedModelCapacity,
@@ -301,6 +300,11 @@ class OpenRouterPlanner(Planner):
                 and observation.screenshot_path.exists()
             ),
         )
+        self.warn_if_crowded(
+            observation,
+            static_text=system_text + schema_text,
+            context_window_tokens=capacity.context_window_tokens,
+        )
         if envelope.compaction_target_tokens is None:
             payload = render_planner_payload(
                 observation,
@@ -387,23 +391,13 @@ class OpenRouterPlanner(Planner):
         )
         extra["temperature"] = self.config.temperature
 
-        system_instructions = self.instructions
-        schema_characters = len(
-            json.dumps(
-                projected_response_format(response_model)["json_schema"]["schema"]
-            )
-        )
-        validate_planner_prompt_budget(
-            system_characters=len(system_instructions),
-            schema_characters=schema_characters,
-        )
         messages: list[dict[str, Any]] = [
             {
                 "role": "system",
                 "content": [
                     {
                         "type": "text",
-                        "text": system_instructions,
+                        "text": self.instructions,
                         "cache_control": {"type": "ephemeral"},
                     }
                 ],

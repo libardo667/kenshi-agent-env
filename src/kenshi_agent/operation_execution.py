@@ -19,6 +19,7 @@ from .execution.handlers.cognition import (
     CognitiveServices,
     FieldbookReader,
     MemoryReader,
+    TopicOpener,
     cognition_handlers,
 )
 from .execution.handlers.dialogue import dialogue_handlers
@@ -198,6 +199,7 @@ class OperationExecutionFactory:
         apply_patch_continuity: PatchContinuityApplier | None = None,
         read_memory: MemoryReader | None = None,
         read_fieldbook: FieldbookReader | None = None,
+        open_topic: TopicOpener | None = None,
         report_action_started: ActionStartedReporter | None = None,
     ) -> None:
         self.environment = environment
@@ -213,6 +215,7 @@ class OperationExecutionFactory:
         self.apply_patch_continuity = apply_patch_continuity
         self.read_memory = read_memory
         self.read_fieldbook = read_fieldbook
+        self.open_topic = open_topic
         self.report_action_started = report_action_started
 
     def create(
@@ -236,6 +239,7 @@ class OperationExecutionFactory:
                     consult_advisor=self.consult_advisor,
                     read_memory=self.read_memory,
                     read_fieldbook=self.read_fieldbook,
+                    open_topic=self.open_topic,
                 )
             ),
         }

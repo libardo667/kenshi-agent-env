@@ -18,6 +18,7 @@ _ROOT_COLLECTION_PATHS = (
     "memories",
     "fieldbook_projects",
 )
+_OPEN_TOPICS_PATH = "topics.open"
 _TELEMETRY_COLLECTION_PATHS = (
     "telemetry.capabilities",
     "telemetry.ui.dialogue_options",
@@ -31,7 +32,11 @@ _TELEMETRY_COLLECTION_PATHS = (
     "telemetry.places",
     "telemetry.warnings",
 )
-_COLLECTION_PATHS = _ROOT_COLLECTION_PATHS + _TELEMETRY_COLLECTION_PATHS
+_COLLECTION_PATHS = (
+    *_ROOT_COLLECTION_PATHS,
+    _OPEN_TOPICS_PATH,
+    *_TELEMETRY_COLLECTION_PATHS,
+)
 _UI_DEFERRED_FIELDS = {
     "dialogue_options",
     "tooltip_text",
@@ -203,6 +208,10 @@ def budget_observation_payload(
                 )
             )
 
+    # What the situation is comes first, then what is known about it.
+    for topic in original["topics"]["open"]:
+        attempt(_append_mutator(_OPEN_TOPICS_PATH, topic))
+
     for event in sorted(original["events"]):
         attempt(
             _append_mutator(
@@ -333,6 +342,7 @@ def irreducible_payload(
         if key not in _ROOT_COLLECTION_PATHS
     }
     retained["events"] = []
+    retained["topics"]["open"] = []
     retained["recent_action_outcomes"] = (
         [deepcopy(original["recent_action_outcomes"][-1])]
         if original["recent_action_outcomes"]

@@ -132,6 +132,8 @@ def describe_action(action: Action) -> str:
         return "Checking what I remember."
     if kind == "read_fieldbook":
         return "Checking my journal."
+    if kind == "open_topic":
+        return f"Reading up on {cast(str, values['topic']).replace('_', ' ')}."
     if kind == "approach_dialogue_target":
         return "Starting a conversation."
     if kind == "perform_context_action":

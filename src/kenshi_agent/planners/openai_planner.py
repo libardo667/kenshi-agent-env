@@ -82,6 +82,12 @@ class OpenAIPlanner(Planner):
                 else "OpenAI model metadata exposes no context capacity"
             ),
         )
+        schema_text = json.dumps(response_model.model_json_schema())
+        self.warn_if_crowded(
+            observation,
+            static_text=system_text + schema_text,
+            context_window_tokens=capacity.context_window_tokens,
+        )
         envelope = hosted_context_envelope(
             capacity,
             output_tokens=output_token_budget(
@@ -89,7 +95,7 @@ class OpenAIPlanner(Planner):
                 output_policy=self._planning_config().planner_output_policy,
             ),
             system_text=system_text,
-            schema_text=json.dumps(response_model.model_json_schema()),
+            schema_text=schema_text,
             request_text=planner_request_text(
                 response_model,
                 self._planning_config().planner_output_policy,

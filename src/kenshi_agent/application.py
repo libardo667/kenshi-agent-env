@@ -60,6 +60,7 @@ from .scenario_validation import ScenarioFixtureError, validate_attested_snapsho
 from .session_log import SessionLogger
 from .speech import SpeechUnavailableError, default_narrator
 from .telemetry import TelemetryReader
+from .topics import TopicBook
 
 
 class ScenarioProofLoader(Protocol):
@@ -663,6 +664,7 @@ async def _run_command(
             action_outcome_limit=config.runtime.observation_memory_limit,
             control_mode=run_control_mode,
             planning_config=config.planning,
+            topics=TopicBook.load(config.paths.topics_dir),
             log_full_observations=config.runtime.log_full_observations,
             scenario=config.runtime.scenario,
             scenario_attestation=config.runtime.scenario_attestation,
@@ -709,6 +711,11 @@ def _doctor(args: argparse.Namespace) -> int:
     checks: list[tuple[str, bool, str]] = []
     checks.append(("python", sys.version_info >= (3, 11), platform.python_version()))
     checks.append(("prompt", config.paths.prompt_file.exists(), str(config.paths.prompt_file)))
+    try:
+        topics = len(TopicBook.load(config.paths.topics_dir).topics)
+        checks.append(("topics", True, f"{config.paths.topics_dir} ({topics})"))
+    except (OSError, ValueError) as exc:
+        checks.append(("topics", False, str(exc)))
     checks.append(("runs_dir", True, str(config.paths.runs_dir)))
     checks.append(("mode", True, args.mode or config.mode))
     checks.append(("control_mode", True, config.control.mode.value))

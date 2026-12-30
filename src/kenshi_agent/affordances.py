@@ -202,6 +202,7 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
                 "consult_advisor",
                 "recall_memory",
                 "read_fieldbook",
+                "open_topic",
                 # Playback. Offered here rather than through a game binding
                 # because pausing is a run-state decision, not a keystroke: the
                 # agent needs to be able to start the clock it is being asked
@@ -211,7 +212,9 @@ AFFORDANCE_ADAPTERS: tuple[AffordanceAdapter, ...] = (
                 "wait",
             }
         ),
-        denominator="Runtime control, playback, advisor, memory, and fieldbook state.",
+        denominator=(
+            "Runtime control, playback, advisor, memory, fieldbook and guide state."
+        ),
         completeness_boundary="Only choices applicable to the current run state.",
         completeness=_complete_source,
         enumerate=_runtime_offers,

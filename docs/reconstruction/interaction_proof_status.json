@@ -230,6 +230,17 @@
       "note": "No Kenshi input and no recipient."
     },
     {
+      "operation_kind": "open_topic",
+      "proof_status": "source_proven",
+      "artifact_refs": [
+        "src/kenshi_agent/execution/handlers/cognition.py"
+      ],
+      "evidence": [
+        "cognition.topic handler performs no Kenshi input"
+      ],
+      "note": "Reads the guide to the game."
+    },
+    {
       "operation_kind": "open_trade_window",
       "proof_status": "live_proven",
       "artifact_refs": [

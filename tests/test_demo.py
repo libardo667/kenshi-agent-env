@@ -60,6 +60,7 @@ def play(
     config["paths"].update(
         runs_dir=str(work / "runs"),
         prompt_file=str(ROOT / "prompts/planner_system.md"),
+        topics_dir=str(ROOT / "prompts/topics"),
         memory_db=str(work / "memory.sqlite3"),
     )
     config["planning"]["observation_pump_seconds"] = 0.01

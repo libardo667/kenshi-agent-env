@@ -636,6 +636,14 @@ class OutcomeRecorder:
                     f"{len(before.ui.open_inventories)} -> {len(after.ui.open_inventories)}"
                 )
             )
+        # A window that closes takes its contents with it. Without this an agent
+        # opened the same empty barrel five times in a row.
+        already_open = {inventory.owner_id for inventory in before.ui.open_inventories}
+        changes.extend(
+            TelemetryChange(f"looked into {inventory.contents_told()}")
+            for inventory in after.ui.open_inventories
+            if inventory.owner_id not in already_open and not inventory.player_owned
+        )
         if cls._open_window_controls_digest(before) != cls._open_window_controls_digest(
             after
         ):

@@ -547,6 +547,29 @@
       "title": "NoopAction",
       "type": "object"
     },
+    "OpenTopicAction": {
+      "additionalProperties": false,
+      "description": "Read what is known about one side of the game, without game input.\n\nThe topic then stays open for the rest of the run.",
+      "properties": {
+        "kind": {
+          "const": "open_topic",
+          "default": "open_topic",
+          "title": "Kind",
+          "type": "string"
+        },
+        "topic": {
+          "maxLength": 60,
+          "pattern": "^[a-z]+(_[a-z]+)*$",
+          "title": "Topic",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "title": "OpenTopicAction",
+      "type": "object"
+    },
     "OpenTradeWindowAction": {
       "additionalProperties": false,
       "description": "Put two inventories side by side, in Kenshi's own terms.\n\n`showInventory` opens one window - a character's personal gear, the view a\nplayer gets for stealing - so a transfer opened that way has nothing to move\nbetween. `ForgottenGUI::showTradeWindow` takes both sides and a type, and\nthat type enum is the engine stating that trading and looting are one\nmechanism with a flag rather than two problems.",
@@ -1290,6 +1313,9 @@
     },
     {
       "$ref": "#/$defs/ReadFieldbookAction"
+    },
+    {
+      "$ref": "#/$defs/OpenTopicAction"
     },
     {
       "$ref": "#/$defs/SelectSquadMemberExactAction"

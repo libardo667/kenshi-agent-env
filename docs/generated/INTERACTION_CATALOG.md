@@ -15,15 +15,15 @@ evidence appears only through the proof manifest, and unproven group cases
 remain unproven even when their intended contract is implemented.
 
 ```text
-operations               35
-planner-visible          35
+operations               36
+planner-visible          36
 internal-only             0
 native commands          28
-manifest entries         37
+manifest entries         38
 coverage proof          PASS
 
 PROOF STATUS
-  source_proven      9
+  source_proven     10
   unit_proven        9
   live_proven       12
   unproven           7
@@ -44,6 +44,7 @@ INTERACTION CONTRACT (resolved from the sole operation registry)
   move_in_direction                   ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   move_to_character                   ordinary_order     current_selection   dispatch_only    world_outcome_observed  unproven
   noop                                runtime_only       none                none             input_delivered         source_proven
+  open_topic                          runtime_only       none                none             input_delivered         source_proven
   open_trade_window                   global_ui          none                none             world_outcome_observed  live_proven
   pause                               global_ui          none                none             world_outcome_observed  live_proven
   perform_character_order             ordinary_order     current_selection   dispatch_only    order_accepted          source_proven
@@ -85,6 +86,7 @@ EXECUTION AND ROUTING
   move_in_direction                   monitored_option   running_for_progress     -                          native_and_composite
   move_to_character                   monitored_option   running_for_progress     move_to_character          characters
   noop                                atomic_handler     any                      -                          runtime
+  open_topic                          atomic_handler     any                      -                          runtime
   open_trade_window                   atomic_handler     paused_transaction       open_trade_window          trade_windows
   pause                               atomic_handler     any                      pause                      runtime
   perform_character_order             monitored_option   running_for_progress     perform_character_order    character_orders

@@ -25,6 +25,7 @@ from .core.operation import (
     MoveInDirectionAction,
     MoveToCharacterAction,
     NoopAction,
+    OpenTopicAction,
     OpenTradeWindowAction,
     PauseAction,
     PerformCharacterOrderAction,
@@ -2207,6 +2208,7 @@ _RUNTIME_COGNITIVE_ACTION_TYPES = (
     ConsultAdvisorAction,
     RecallMemoryAction,
     ReadFieldbookAction,
+    OpenTopicAction,
 )
 
 _RUNTIME_CONTROL_ACTION_TYPES = (

@@ -20,20 +20,6 @@ from .nutrition import NutritionStatus, nutrition_status
 UNTREATED_SHARE_THAT_WORSENS = 0.2
 """Up to this share of a part's health, Kenshi leaves an open wound as it is."""
 
-WOUND_RULES = (
-    "Only the treated part of a wound heals. A part with more than "
-    f"{UNTREATED_SHARE_THAT_WORSENS:.0%} of its health untreated keeps losing "
-    "health while the world runs, except in a bed. First aid treats flesh, and "
-    "robotic parts need robotic repair.",
-    "Stun damage counts against health and wears off. Somebody passes out when a "
-    "vital part's health minus stun falls below their knockout point, when their "
-    "blood falls below 0, or from starvation. They wake once the knockout time has "
-    "run out and whatever put them down is over: knocked out by a wound, every "
-    "vital part has to be back above 0.",
-    "Somebody dies when a vital part, or their blood, falls as far below 0 as its "
-    "maximum is above, or when they starve completely.",
-)
-
 TOLD_AT_MOST = 400
 """An offer's whole description has a limit, and going over it ends the run."""
 
@@ -195,7 +181,7 @@ def roster_wound_digest(roster: Sequence[CharacterState]) -> dict[str, Any]:
         elif member.conscious is True:
             entry["closest_to_passing_out"] = _closest_to_falling(member)
         members.append(entry)
-    return {"rules": list(WOUND_RULES), "members": members}
+    return {"members": members}
 
 
 def open_wounds_told(members: Sequence[CharacterState]) -> str:

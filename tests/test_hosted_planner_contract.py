@@ -48,8 +48,6 @@ from kenshi_agent.planners.base import (
     hosted_proposal_model,
     output_token_budget,
     planner_context_manifest,
-    render_planner_instructions,
-    validate_planner_prompt_budget,
 )
 from kenshi_agent.planners.context_capacity import (
     HostedContextEnvelope,
@@ -66,7 +64,6 @@ from kenshi_agent.planners.plan_proposal import (
     PlanProposal,
     ProposedPlanStep,
 )
-from kenshi_agent.planners.schema_dialect import projected_response_format
 
 
 def observation(
@@ -1271,26 +1268,6 @@ def test_planner_prompt_grants_creative_agency_without_legacy_recipe() -> None:
     assert "Your priorities, in order:" not in instructions
     assert "<!-- policy:" not in instructions
     assert "<!-- /policy -->" not in instructions
-
-
-def test_every_code_derived_static_prompt_surface_stays_inside_the_budget() -> None:
-    """A new rule or action must pay for itself instead of silently expanding."""
-
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[1]
-    # As the model gets it: the template alone was 641 characters short of that,
-    # and a prompt over the budget passed here and stopped a live run.
-    instructions = render_planner_instructions(
-        (root / "prompts" / "planner_system.md").read_text(encoding="utf-8"),
-        PLANNER_OUTPUT_POLICY,
-    )
-    for model in (PlanProposal,):
-        schema = projected_response_format(model)["json_schema"]["schema"]
-        validate_planner_prompt_budget(
-            system_characters=len(instructions),
-            schema_characters=len(json.dumps(schema)),
-        )
 
 
 def test_the_planner_schema_avoids_keywords_providers_reject() -> None:

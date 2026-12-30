@@ -159,6 +159,7 @@ INTERFACE_SCOPED_OPERATION_KINDS: frozenset[str] = frozenset(
         "set_speed",
         "read_fieldbook",
         "recall_memory",
+        "open_topic",
         "stop",
     }
 )
@@ -489,6 +490,25 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                 ),
             ),
             arguments={"max_entries": 4},
+        )
+    if observation.topics.closed:
+        yield _offer(
+            observation,
+            source=AffordanceSource.RUNTIME,
+            semantic="open_topic",
+            description=(
+                "Open one closed topic of the guide to the game. It stays open for "
+                "the rest of the run, and nothing happens in the game."
+            ),
+            operation_kind="open_topic",
+            parameters=(
+                AffordanceParameterSpec(
+                    name="topic",
+                    kind=AffordanceParameterKind.CHOICE,
+                    description="Which topic; `topics.closed` says what each is about.",
+                    choices=tuple(topic.name for topic in observation.topics.closed),
+                ),
+            ),
         )
 
 

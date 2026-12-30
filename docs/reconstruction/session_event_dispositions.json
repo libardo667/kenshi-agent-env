@@ -524,6 +524,12 @@
       "rationale": "Planner cancellation summary retained for diagnostics, not a world or decision event."
     },
     {
+      "source_event_type": "topic_opened",
+      "disposition": "subject_only_raw_evidence",
+      "evogen_kind": null,
+      "rationale": "Retain which guide topic the model opened as KAE reading evidence; it changes nothing in Kenshi."
+    },
+    {
       "source_event_type": "world_state_event",
       "disposition": "subject_only_raw_evidence",
       "evogen_kind": null,
