@@ -50,7 +50,11 @@ class UnreadableSnapshotMod:
             identity_session_id="session-title" if self.at_title else "session-1",
             capabilities=["control.continue_game" if self.at_title else "game.pause"],
             game=GameState(loaded=not self.at_title, paused=self.paused),
-            ui=UIState(active_screen="title" if self.at_title else "world"),
+            ui=UIState(
+                active_screen="title" if self.at_title else "world",
+                modal_open=False,
+                dialogue_open=False,
+            ),
             controller_commands=NativeControlState(
                 available=True, commands=self._answered
             ),

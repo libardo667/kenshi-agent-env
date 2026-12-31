@@ -1842,9 +1842,13 @@ def test_recover_archives_a_crash_and_requires_explicit_dismissal(
     assert "--dismiss-crash" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("mod_state", ["readable", "unreadable", "silent", "missing"])
+@pytest.mark.parametrize(
+    ("mod_state", "exit_code"),
+    # Kenshi is paused with an unreadable state too, but not known to be idle.
+    [("readable", 0), ("unreadable", 4), ("silent", 3), ("missing", 3)],
+)
 def test_a_steam_error_stops_recovery_only_while_the_mod_is_silent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_state: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_state: str, exit_code: int
 ) -> None:
     config = _native_launch_config(tmp_path)
     mod = UnreadableSnapshotMod(tmp_path, readable=mod_state != "unreadable")
@@ -1877,10 +1881,11 @@ def test_a_steam_error_stops_recovery_only_while_the_mod_is_silent(
 
     async def scenario() -> None:
         answering = asyncio.create_task(mod.answer())
-        await live_dev._recover(
+        result = await live_dev._recover(
             live_dev.build_parser().parse_args(["recover", "--timeout", "2"])
         )
         answering.cancel()
+        assert result == exit_code
 
     asyncio.run(scenario())
 
