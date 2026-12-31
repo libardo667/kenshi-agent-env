@@ -32,6 +32,7 @@ class Squad:
         self.fighting: set[str] = set()
         self.unconscious: set[str] = set()
         self.dead: set[str] = set()
+        self.carried: set[str] = set()
         self.orders: dict[str, str | None] = {}
         self.at = {"Zill": 0.0, "Ruka": 5.0}
         self.stale = False
@@ -57,6 +58,8 @@ class Squad:
                             name=name,
                             alive=name not in self.dead,
                             conscious=name not in self.unconscious | self.dead,
+                            can_act=name not in self.unconscious | self.dead | self.carried,
+                            carried=name in self.carried,
                             in_combat=name in self.fighting,
                             work=working_on(self.orders.get(name)),
                             position=Vec3(x=x, y=0.0, z=0.0),
@@ -384,4 +387,18 @@ def test_what_is_no_longer_so_does_not_end_a_later_wait() -> None:
     squad.unconscious, squad.fighting = {"Zill"}, {"Ruka"}
     squad.orders = {"Ruka": "Splint"}
     squad.live(1)
+    assert squad.watch.worth_waiting_for is None
+
+
+def test_somebody_awake_who_is_carried_neither_passes_out_nor_finishes_anything() -> None:
+    """Lifting a healthy friend stopped the clock on 31 December 2026, three times."""
+
+    squad = Squad()
+    squad.orders = {"Zill": "Walk"}
+    squad.live(3)
+    squad.carried, squad.orders = {"Zill"}, {}
+    squad.live(5)
+    squad.carried = set()
+    squad.live(5)
+    assert squad.watch.news is None
     assert squad.watch.worth_waiting_for is None

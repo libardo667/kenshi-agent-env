@@ -19,13 +19,13 @@ libraries:
 source_refs: [record_crime, notice_theft, stealing_chance, may_loot, notice_stolen_goods, fencing_chance, refuse_banned_goods, mark_theft, is_stolen, bounty_expiry, free_to_go]
 inferred_signature_confidence: high
 portable_test_refs: [law_portable_contract]
-live_probe_ids: [law_live_sentence_and_theft]
+live_probe_ids: [law_live_sentence_and_theft, law_live_locked_door]
 crash_ids: []
 contradiction_ids: []
 remaining_uncertainty:
   - A theft that fails Kenshi's roll, selling stolen goods and carrying banned goods have not been seen in the game.
-  - The share of a bounty that becomes a jail sentence is set at run time and was not read.
-  - Who set the bounty and who fought the thief in the one live theft was not recorded, nor was an arrest seen.
+  - The share of a bounty that becomes a jail sentence is set at run time. It was seen only in the Shek Kingdom.
+  - Who set the bounty and who fought the thief in the one live theft was not recorded.
 supersedes:
   - game_sources/research/inventory_transfer/static_evidence.md note that transfers do not reproduce theft, stolen-goods and illegal-goods checks
 ---
@@ -61,6 +61,12 @@ One run, [20261230-law-02](live_evidence/20261230-law-02.json), shows two things
 
 The Cotton did change hands, so the roll for the taking had passed, and the theft
 still had its price.
+
+A second run, [20261231-refusals-01](live_evidence/20261231-refusals-01.json), shows
+what `open_door` does to a locked door. Somebody without a bounty got that order for
+a shop that had shut for the night. They picked its lock, had a bounty of 1,000 cats
+one snapshot later and of 2,000 within twenty seconds. The whole squad was knocked
+out and jailed. Each sentence was 20 hours for every 1,000 cats of bounty.
 
 ## Withheld
 

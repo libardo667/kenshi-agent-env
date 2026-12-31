@@ -418,23 +418,19 @@ def bind_approach_dialogue_target(
 
 
 def _immobile_selected_members(telemetry: TelemetrySnapshot) -> list[CharacterState]:
-    """Selected squad members proven unable to walk (dead, unconscious, or downed)."""
+    """Selected squad members proven unable to walk (helpless or downed)."""
 
     return [
         member
         for member in telemetry.selected_characters()
-        if member.alive is False or member.conscious is False or member.down is True
+        if member.is_helpless or member.down is True
     ]
 
 
 def _incapacitated_selected_members(telemetry: TelemetrySnapshot) -> list[CharacterState]:
-    """Selected squad members proven unable to execute player orders (dead or unconscious)."""
+    """Selected squad members proven unable to execute player orders just now."""
 
-    return [
-        member
-        for member in telemetry.selected_characters()
-        if member.alive is False or member.conscious is False
-    ]
+    return [member for member in telemetry.selected_characters() if member.is_helpless]
 
 
 def bind_move_to_character(
@@ -463,7 +459,7 @@ def bind_move_to_character(
     if immobile := _immobile_selected_members(telemetry):
         names = ", ".join(repr(member.name) for member in immobile)
         return _unbound(
-            f"Selected squad member(s) {names} are unconscious, downed, or dead "
+            f"Selected squad member(s) {names} are knocked out, carried, downed, or dead "
             "and cannot complete a group walk; deselect them first."
         )
     matches = [entity for entity in telemetry.nearby_entities if entity.id == action.target_id]
@@ -594,7 +590,7 @@ def bind_perform_character_order(
     if incapacitated := _incapacitated_selected_members(telemetry):
         names = ", ".join(repr(member.name) for member in incapacitated)
         return _unbound(
-            f"Selected squad member(s) {names} are unconscious or dead and cannot "
+            f"Selected squad member(s) {names} are knocked out, carried, or dead and cannot "
             "execute a character order; deselect them first."
         )
     nearby_matches = [
@@ -736,7 +732,7 @@ def bind_perform_object_order(
     if incapacitated := _incapacitated_selected_members(telemetry):
         names = ", ".join(repr(member.name) for member in incapacitated)
         return _unbound(
-            f"Selected squad member(s) {names} are unconscious or dead and cannot "
+            f"Selected squad member(s) {names} are knocked out, carried, or dead and cannot "
             "execute an object order; deselect them first."
         )
     matches = [
@@ -1819,7 +1815,7 @@ def bind_move_in_direction(
     if incapacitated := _incapacitated_selected_members(telemetry):
         names = ", ".join(repr(member.name) for member in incapacitated)
         return _unbound(
-            f"Selected squad member(s) {names} are unconscious or dead and "
+            f"Selected squad member(s) {names} are knocked out, carried, or dead and "
             "cannot walk or crawl; deselect them first."
         )
     walker = next(
@@ -1870,7 +1866,7 @@ def bind_travel_to_map_destination(
     if immobile := _immobile_selected_members(telemetry):
         names = ", ".join(repr(member.name) for member in immobile)
         return _unbound(
-            f"Selected squad member(s) {names} are unconscious, downed, or dead "
+            f"Selected squad member(s) {names} are knocked out, carried, downed, or dead "
             "and cannot complete map travel; deselect them first."
         )
     matches = [
@@ -1984,7 +1980,7 @@ def bind_go_to_place(
     if incapacitated := _incapacitated_selected_members(telemetry):
         names = ", ".join(repr(member.name) for member in incapacitated)
         return _unbound(
-            f"Selected squad member(s) {names} are unconscious or dead and "
+            f"Selected squad member(s) {names} are knocked out, carried, or dead and "
             "cannot walk or crawl; deselect them first."
         )
     matches = [place for place in telemetry.places if place.id == action.place_id]
@@ -2058,7 +2054,7 @@ def bind_regroup_with_squad_member(
             return _unbound(f"Selected actor {actor.name!r} is not confirmed able to travel.")
         names = ", ".join(repr(member.name) for member in immobile)
         return _unbound(
-            f"Selected squad member(s) {names} are unconscious, downed, or dead "
+            f"Selected squad member(s) {names} are knocked out, carried, downed, or dead "
             "and cannot complete squad regrouping; deselect them first."
         )
     if action.target_id == action.actor_id:

@@ -155,6 +155,25 @@
       "remaining_uncertainty": [
         "Portable and compiled fixtures cannot verify the Kenshi call signatures or world effects."
       ]
+    },
+    {
+      "id": "splint_refused_in_kenshis_words",
+      "kind": "live_probe",
+      "observed_on": "2026-12-31",
+      "kenshi_version": "1.0.65 x64 Steam build 13871665",
+      "executable_sha256_at_probe": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+      "installed_dll_sha256_at_probe": "028b4e92bdef8caf012f2c82325ece340f287c24b9de861e4c25f9c4a2025ec5",
+      "run_bundle": null,
+      "pre_dispatch_state": "Zill lay unconscious with a bandaged right arm below zero, and Kenshi listed SPLINT_ORDER on Zill. Slowline was selected and had no splint kit.",
+      "request": "cmd-d5e3f5e4e8ab469fb0c086561ecabce1 perform_character_order splint_order on Zill, sent by scripts/dispatch_native_command.py.",
+      "acknowledgement": "rejected/order_refused at telemetry sequence 113, with Slowline's line \"I don't have a splint kit.\"",
+      "later_engine_evidence": "At sequence 167 Slowline had not moved and had no goal.",
+      "final_disposition": "Kenshi can list an order that it then refuses. The mod reports who refused and the words Kenshi gave them.",
+      "evidence_source": "The acknowledgement and the telemetry before and after it.",
+      "remaining_uncertainty": [
+        "One order, one refusal and one selected person were tried."
+      ],
+      "durable_reduced_evidence": "game_sources/research/context_menu_orders/live_evidence/20261231-splint-refused.json"
     }
   ]
 }

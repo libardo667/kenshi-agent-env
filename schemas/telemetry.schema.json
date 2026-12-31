@@ -335,6 +335,43 @@
           "default": null,
           "title": "Conscious"
         },
+        "can_act": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Can Act"
+        },
+        "carried": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Carried"
+        },
+        "carrying_id": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Carrying Id"
+        },
         "down": {
           "anyOf": [
             {
@@ -791,6 +828,18 @@
             }
           ],
           "default": null
+        },
+        "locked": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked"
         }
       },
       "required": [

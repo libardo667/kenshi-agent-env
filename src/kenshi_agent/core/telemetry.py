@@ -360,7 +360,15 @@ class CharacterState(StrictModel):
     # root-level owners on TelemetrySnapshot.
     platoon_id: str | None = None
     alive: bool | None = None
+    # Knocked out or not. Mods before the last day of 2026 also said no here for
+    # anybody who could not act, such as somebody healthy being carried.
     conscious: bool | None = None
+    # Kenshi's own answer to whether they can do anything just now. Nobody can who
+    # is knocked out, carried, limp after a blow, or playing dead.
+    can_act: bool | None = None
+    carried: bool | None = None
+    # The person they carry.
+    carrying_id: str | None = Field(default=None, max_length=500)
     down: bool | None = None
     crippled: bool | None = None
     getting_eaten: bool | None = None
@@ -411,6 +419,14 @@ class CharacterState(StrictModel):
     work: CharacterWorkState | None = None
     # None means the mod did not say, not that there is nothing on record.
     law: LawStanding | None = None
+
+    @property
+    def is_helpless(self) -> bool:
+        """Whether they are known to be unable to do anything just now."""
+
+        if self.alive is False or self.conscious is False:
+            return True
+        return self.can_act is False
 
 
 class PlatoonState(StrictModel):
@@ -769,6 +785,9 @@ class DiscoveredObject(StrictModel):
     machine: MachineState | None = None
     # None when it is nobody's, or when an older mod did not say.
     owner: Owner | None = None
+    # Whether whoever is selected would have to pick or break it to get through.
+    # None for anything that is no door.
+    locked: bool | None = None
 
     def orderable_task_names(self) -> tuple[str, ...]:
         """Lowercased wire-ready task names Kenshi currently advertises on this object."""

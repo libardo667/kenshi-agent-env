@@ -48,7 +48,7 @@ def threat_response_health_error(observation: Observation) -> str | None:
     for member in monitored:
         if member.alive is not True:
             return f"{member.name} is not confirmed alive."
-        if member.conscious is not True or member.down is True:
+        if member.conscious is not True or member.is_helpless or member.down is True:
             return f"{member.name} is no longer confirmed standing and conscious."
         if member.getting_eaten is True:
             return f"{member.name} is being eaten."

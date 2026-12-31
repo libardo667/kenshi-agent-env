@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "kind": "reduced_live_evidence",
+  "run_id": "direct-command-20261231-splint",
+  "source": {
+    "note": "No agent ran. scripts/dispatch_native_command.py sent each command to a world loaded from a kept autosave, and this file holds what it printed."
+  },
+  "provenance": {
+    "source_commit": "fd56188",
+    "kenshi_executable_sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+    "installed_dll_sha256": "028b4e92bdef8caf012f2c82325ece340f287c24b9de861e4c25f9c4a2025ec5",
+    "note": "Both digests were taken from the installed files while Kenshi ran."
+  },
+  "pre_dispatch_state": {
+    "telemetry_sequence": 112,
+    "selected": "Slowline",
+    "Zill": {
+      "conscious": false,
+      "distance": 303.5466,
+      "right_arm": {
+        "current_hp": -1.576944,
+        "max_hp": 100,
+        "treated_hp": 101.5767,
+        "splinted_hp": 0
+      },
+      "advertised_tasks": [
+        "LOOT_TARGET",
+        "LIFT_PERSON_PLAYER_ORDER",
+        "SPLINT_ORDER"
+      ]
+    }
+  },
+  "acknowledgement": {
+    "command_id": "cmd-d5e3f5e4e8ab469fb0c086561ecabce1",
+    "command": "perform_character_order",
+    "status": "rejected",
+    "reason": "order_refused",
+    "target_id": "entity-7b447bd04a9019a2-0000000000000002-00000001-00000000-00000000-00000001-d830c600",
+    "context_action": "splint_order",
+    "selected_character_ids": [
+      "entity-7b447bd04a9019a2-0000000000000002-00000001-00000000-00000000-00000002-8aaa4b00"
+    ],
+    "refusals": [
+      {
+        "character_id": "entity-7b447bd04a9019a2-0000000000000002-00000001-00000000-00000000-00000002-8aaa4b00",
+        "character_name": "Slowline",
+        "line": "I don't have a splint kit."
+      }
+    ],
+    "based_on_telemetry_sequence": 112,
+    "acknowledged_at_telemetry_sequence": 113,
+    "terminal_at_telemetry_sequence": 113
+  },
+  "later_state": {
+    "telemetry_sequence": 167,
+    "Slowline": {
+      "current_goal": "Aimless",
+      "position_changed": false
+    }
+  }
+}

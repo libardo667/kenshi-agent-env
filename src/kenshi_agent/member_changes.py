@@ -66,6 +66,19 @@ def member_changes(before: CharacterState, after: CharacterState) -> list[Teleme
     ):
         if old != new:
             told.append(TelemetryChange(f"{name} {what}: {old!r} -> {new!r}"))
+    if (before.carried, after.carried) == (False, True):
+        told.append(TelemetryChange(f"{name} was picked up and is being carried"))
+    elif (before.carried, after.carried) == (True, False):
+        told.append(TelemetryChange(f"{name} is no longer being carried"))
+    # An older mod says nothing about loads, and nothing about `carried` either.
+    if after.carried is not None and before.carrying_id != after.carrying_id:
+        told.append(
+            TelemetryChange(
+                f"{name} no longer carries anybody"
+                if after.carrying_id is None
+                else f"{name} carries somebody now"
+            )
+        )
     told += [TelemetryChange(label) for label in _work_changes(before, after)]
     told += [TelemetryChange(label) for label in _inventory_changes(before, after)]
     told += [

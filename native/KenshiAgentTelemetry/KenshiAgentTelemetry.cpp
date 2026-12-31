@@ -837,7 +837,22 @@ namespace
                     json << "null";
                 json << ",";
                 json << "\"alive\":" << JsonBool(!character->isDestroyed()) << ",";
-                json << "\"conscious\":" << JsonBool(!character->isUnconcious()) << ",";
+                // isUnconcious also says yes for somebody who is carried, lies
+                // limp after a blow, or plays dead. That is who can do nothing
+                // just now, and not who is knocked out.
+                json << "\"conscious\":"
+                     << JsonBool(!character->isLiterallyUnconciousNotPretending())
+                     << ",";
+                json << "\"can_act\":" << JsonBool(!character->isUnconcious()) << ",";
+                json << "\"carried\":" << JsonBool(character->isBeingCarried()) << ",";
+                json << "\"carrying_id\":";
+                Character* load = character->isCarryingSomething
+                    ? character->getCarryingObject().getCharacter()
+                    : NULL;
+                if (load != NULL && load->isValid())
+                    json << "\"" << StableEntityId(load) << "\",";
+                else
+                    json << "null,";
                 json << "\"down\":" << JsonBool(character->isDown()) << ",";
                 json << "\"crippled\":" << JsonBool(character->isCrippled()) << ",";
                 // RE_Kenshi RVA-remapped methods are safe to read on Character

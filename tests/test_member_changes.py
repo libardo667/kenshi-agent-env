@@ -200,6 +200,28 @@ def test_the_end_of_a_treatment_is_told() -> None:
             "Zill current goal: 'First aid' -> 'Aimless'",
         ),
         ({"in_combat": False}, {"in_combat": True}, "Zill in combat: False -> True"),
+        # Kenshi counts anybody carried as unconscious, and Zill was wide awake.
+        (
+            {"can_act": True, "carried": False},
+            {"can_act": False, "carried": True},
+            "Zill was picked up and is being carried",
+        ),
+        (
+            {"can_act": False, "carried": True},
+            {"can_act": True, "carried": False},
+            "Zill is no longer being carried",
+        ),
+        (
+            {"carried": False, "carrying_id": None},
+            {"carried": False, "carrying_id": "char-ruka"},
+            "Zill carries somebody now",
+        ),
+        (
+            {"carried": False, "carrying_id": "char-ruka"},
+            {"carried": False, "carrying_id": None},
+            "Zill no longer carries anybody",
+        ),
+        ({}, {"carried": False}, None),
         ({"hunger": 2.0}, {"hunger": 1.5}, "Zill nutrition reserve: 2.00 -> 1.50"),
         # What the mod did not say is not something that happened.
         ({"conscious": None}, {"conscious": True}, None),

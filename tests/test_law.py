@@ -370,6 +370,41 @@ def test_people_and_things_say_whose_they_are_where_they_are_chosen() -> None:
     assert "belongs" not in told["Nobodys"]
 
 
+def test_a_locked_door_says_what_opening_it_means() -> None:
+    """On 31 December 2026 a squad ended up in jail over `open_door` on a shut shop."""
+
+    theirs = Owner(faction="Shek", player_owned=False, protected_by_law=True)
+    outlaws = Owner(faction="Dust", player_owned=False, protected_by_law=False)
+
+    def told(order: str, owner: Owner, locked: bool | None) -> str:
+        door = DiscoveredObject(
+            id="id-door",
+            name="General Shop",
+            category="BUILDING",
+            distance=3.0,
+            owner=owner,
+            locked=locked,
+            advertised_tasks=[AdvertisedTask(value=2, name=order, source="menu")],
+        )
+        observation = _observation(screen="world", nearby_entities=[], discovered_objects=[door])
+        (offer,) = (
+            offer
+            for offer in enumerate_affordance_set(observation).offers
+            if offer.semantic == order.lower()
+        )
+        return offer.description
+
+    assert "picking the lock" in told("OPEN_DOOR", theirs, True)
+    assert "a crime, with a bounty of 1,000 cats" in told("OPEN_DOOR", theirs, True)
+    assert "picking the lock" in told("OPEN_DOOR", outlaws, True)
+    assert "crime" not in told("OPEN_DOOR", outlaws, True)
+    assert "breaks it open" in told("BASH_DOOR_PLAYER_ORDER", theirs, True)
+    # An open door, or a mod that does not say, is no reason to warn anybody.
+    assert "lock" not in told("OPEN_DOOR", theirs, False)
+    assert "lock" not in told("OPEN_DOOR", theirs, None)
+    assert "lock" not in told("LOOK_AT", theirs, True)
+
+
 def test_agent_adviser_and_record_all_get_everybodys_standing() -> None:
     loot = InventoryItem(
         name="Katana",

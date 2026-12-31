@@ -1417,6 +1417,19 @@
             holder != NULL ? holder->getFaction() : NULL, *onlooker);
     }
 
+    bool DoorIsShutTo(DoorStuff* door, Character* visitor);
+
+    // Whether this is a door that somebody has to pick or break to get through,
+    // or null for anything that is no door.
+    const char* LockedDoorJson(RootObject* object, Character* visitor)
+    {
+        Building* building = object->getHandle().getBuilding();
+        DoorStuff* door = building != NULL ? building->getDoor() : NULL;
+        if (door == NULL || !door->isValid())
+            return "null";
+        return JsonBool(DoorIsShutTo(door, visitor));
+    }
+
     struct DiscoveredObjectCandidate
     {
         RootObject* object;
@@ -1614,6 +1627,7 @@
             json << ",";
             KenshiAgentTelemetry::AppendOwner(
                 json, &JsonEscape, OwnerOf(object, selected));
+            json << ",\"locked\":" << LockedDoorJson(object, selected);
             json << "}";
         }
 

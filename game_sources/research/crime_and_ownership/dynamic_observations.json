@@ -40,6 +40,26 @@
         "The lock was picked without a bounty; whether anybody saw it is unknown."
       ],
       "durable_reduced_evidence": "game_sources/research/crime_and_ownership/live_evidence/20261230-law-02.json"
+    },
+    {
+      "id": "law_live_locked_door",
+      "kind": "live_probe",
+      "observed_on": "2026-12-31",
+      "kenshi_version": "1.0.65 x64 Steam build 13871665",
+      "executable_sha256_at_probe": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+      "installed_dll_sha256_at_probe": "028b4e92bdef8caf012f2c82325ece340f287c24b9de861e4c25f9c4a2025ec5",
+      "run_bundle": "runs/20261231-refusals-01/events.jsonl",
+      "pre_dispatch_state": "Ruka, Zill and Slowline stood awake in Squin at night. Slowline and Ruka had no bounty, and Zill had one of 2,500 cats for stealing. The General Shop had shut and locked its door.",
+      "request": "Slowline was ordered to open that door with cmd-5addd48216e44a40a53586188f789ba4 perform_object_order open_door.",
+      "acknowledgement": "completed/context_task_started.",
+      "later_engine_evidence": "Sequence 754 shows Slowline's crime of lockpicking against the Shek Kingdom, sequence 755 a bounty of 1,000 cats and sequence 794 one of 2,000. All three were knocked out between sequences 808 and 900, Zill and Ruka with a new bounty of 500 cats for assault, and were in jail by sequence 975. The sentences read 40 hours for 2,000 cats, 10 for 500 and 60 for 3,000.",
+      "final_disposition": "open_door on a locked door picks its lock, which is a crime. In this kingdom a sentence was 20 hours for every 1,000 cats.",
+      "evidence_source": "The complete event log named as the run bundle, reduced to the changes of standing and the orders behind them.",
+      "remaining_uncertainty": [
+        "Who noticed the crime is not in the log.",
+        "The sentences were all given by one faction."
+      ],
+      "durable_reduced_evidence": "game_sources/research/crime_and_ownership/live_evidence/20261231-refusals-01.json"
     }
   ]
 }

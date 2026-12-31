@@ -19,8 +19,9 @@ Read from the game itself:
 - Somebody dies when a vital part, or their blood, falls as far below 0 as its
   maximum is above, or when they starve completely.
 - `roster_wounds` says for everybody which of this applies and how close it is.
-- Somebody carried stays `conscious=false` until their carrier puts them down
-  with `put_down_object`, even after their vital parts are back above zero.
+- `conscious` says whether somebody is knocked out, and `can_act` whether they can
+  do anything just now. Somebody awake who is carried can do nothing until their
+  carrier puts them down with `put_down_object`.
 
 What players report:
 

@@ -26,6 +26,12 @@ One then stole a Cotton from a locked shop: it was marked as stolen, a bounty of
 followed at once, and the thief was knocked out.
 [Standings and the theft](../game_sources/research/crime_and_ownership/live_evidence/20261230-law-02.json).
 
+**A locked shop door, 31 December 2026** (`20261231-refusals-01`). One order to open the
+door of a shop that had shut for the night picked its lock. It cost 2,000 cats of bounty, and
+guards knocked out and jailed the whole squad. The agent had not been told that the door was
+locked.
+[Standings and orders](../game_sources/research/crime_and_ownership/live_evidence/20261231-refusals-01.json).
+
 **Digging, walking and selling, 10 August 2026**
 (`native-mining-local-trade-regression-20260810-r1`). Native productive work created one
 Copper, collection moved it into Slowline's inventory, and walking reduced the distance to

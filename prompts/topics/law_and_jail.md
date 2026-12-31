@@ -15,20 +15,21 @@ Read from the game itself:
   looting, 1,000 for picking locks or selling stolen goods, 2,500 for stealing,
   escaping from jail or wearing a stolen uniform, 5,000 for murder, kidnapping,
   smuggling or freeing slaves, and 50,000 for assaulting somebody important.
+- Kenshi lists `open_door` on a locked door too, and whoever gets that order picks
+  the lock. Seen in the game: one such order, on a shop that had shut for the
+  night, cost 2,000 cats, and guards knocked out and jailed the whole squad of three.
 - Nothing counts as a crime while whoever does it still sits in a cell. Getting
   out of the cell before the sentence is over does.
 - Every faction keeps its own bounties. One is forgotten after an hour for every
   25 cats, and never by itself from 10,000 cats up.
 - The higher the bounty, the longer the jail sentence. Above 25,000 cats it has
-  no end.
+  no end. Seen in the Shek Kingdom: 20 hours for every 1,000 cats.
 - `roster_law` shows how everybody in the squad stands.
 - Serving the whole sentence settles it. Seen in the game: three people were let
   out by themselves within seconds of `free_to_go`, and their bounty was gone.
 
 What players report:
 
-- A sentence takes about half the time the bounty would have needed to be
-  forgotten.
 - Guards take stolen goods off a prisoner, above all freshly stolen ones, and
   stolen weapons.
 - Somebody else can pay a prisoner out. They talk to whoever runs the police

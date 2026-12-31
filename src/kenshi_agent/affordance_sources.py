@@ -622,8 +622,30 @@ def _object_order_description(order: str, found: DiscoveredObject) -> str:
         f"{found.category.lower()} {label!r} ({found.distance:g} away). "
         f"Kenshi currently advertises this order on it as {order.upper()}."
         + owner_told(found.owner)
+        + _locked_door_told(order, found)
         + _object_order_consequence(order, found.machine)
     )
+
+
+def _locked_door_told(order: str, found: DiscoveredObject) -> str:
+    """What going through a locked door means, which its order does not say.
+
+    On 31 December 2026 somebody was told to open the door of a shop that had shut
+    for the night. They picked its lock, the guards knocked down the whole squad,
+    and all three woke up in jail.
+    """
+
+    if found.locked is not True or "door" not in order and "gate" not in order:
+        return ""
+    if "bash" in order:
+        return " It is locked, and this breaks it open."
+    told = " It is locked, so this means picking the lock."
+    if found.owner is not None and found.owner.protected_by_law:
+        told += (
+            " That is a crime, with a bounty of 1,000 cats, and guards who notice it"
+            " attack. A shop that is shut for the night opens again by day."
+        )
+    return told
 
 
 def _object_order_consequence(order: str, machine: MachineState | None) -> str:

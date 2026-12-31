@@ -42,3 +42,12 @@ and `knockoutTimer` is under 1, the timer is restarted.
 `knockoutTimer`, so it counts game seconds. It also kills when blood is below
 minus the maximum or hunger is below zero. When `Character::inSomething`, read
 at the declared `0x2F8`, is `IN_BED`, it passes a deterioration rate of zero.
+
+`Character::isUnconcious` (declared `0x5C9690`) is wider than its name. It says yes
+when the `MedicalSystem` flag `unconcious` or `dead` is set, and also for somebody
+who is a ragdoll (`isRagdoll`), who is being carried (`_isBeingCarried`), or whose
+`getProneState` is 3 or higher. `Character::isLiterallyUnconciousNotPretending`
+(declared `0x5C9670`) reads those two flags alone. The mod exports the opposite of
+the second as `conscious` and of the first as `can_act`. In run
+`20261231-refusals-01`, whose mod still used the first for `conscious`, an awake
+person seemed to lose consciousness each time somebody lifted them.

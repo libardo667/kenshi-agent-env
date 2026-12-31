@@ -239,17 +239,19 @@ def test_move_in_direction_supports_multi_selection_and_crawlers_but_rejects_unc
         offer.operation_kind == "move_in_direction" for offer in offered_affordances(obs)
     )
 
-    ko_obs = _obs(
-        capabilities=["control.move_in_direction", "game.pause", "roster.health"],
-        roster=[bark.model_copy(update={"conscious": False}), plant],
-        primary_character_id=bark.id,
-        selected_character_ids=[bark.id, plant.id],
-    )
-    ko_binding = bind_move_in_direction(action, ko_obs)
-    assert isinstance(ko_binding, BindingFailure)
-    assert not any(
-        offer.operation_kind == "move_in_direction" for offer in offered_affordances(ko_obs)
-    )
+    # Awake but carried is no more able to walk than knocked out.
+    for helpless in ({"conscious": False}, {"can_act": False}):
+        ko_obs = _obs(
+            capabilities=["control.move_in_direction", "game.pause", "roster.health"],
+            roster=[bark.model_copy(update=helpless), plant],
+            primary_character_id=bark.id,
+            selected_character_ids=[bark.id, plant.id],
+        )
+        ko_binding = bind_move_in_direction(action, ko_obs)
+        assert isinstance(ko_binding, BindingFailure)
+        assert not any(
+            offer.operation_kind == "move_in_direction" for offer in offered_affordances(ko_obs)
+        )
 
 
 def test_squad_regroup_works_unpaused_with_multi_selection() -> None:

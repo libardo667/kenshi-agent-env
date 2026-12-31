@@ -30,6 +30,7 @@ portable_test_refs:
 live_probe_ids:
   - character_order_goal_adoption
   - task_probability_removal_squin_regression
+  - splint_refused_in_kenshis_words
 crash_ids:
   - problem_check_world_load_crashes
   - task_probability_nearby_character_crash
@@ -76,6 +77,11 @@ reached 17 nearby characters, completed an exact character-target interaction,
 and kept publishing through sequence 448 without a crash. That bounded result
 live-proves the regression trigger but does not upgrade every context-menu order
 or eventual outcome to `live_proven`.
+
+Kenshi lists orders that it then refuses. On 2026-12-31 it listed `SPLINT_ORDER` on
+somebody with a broken arm, and the selected person had no splint kit. The order came
+back as `order_refused` with that person's own line, "I don't have a splint kit."
+([evidence](live_evidence/20261231-splint-refused.json)).
 
 ## Withheld
 

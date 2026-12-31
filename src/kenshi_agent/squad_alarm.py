@@ -175,7 +175,7 @@ class SquadWatch:
 
     def _see_orders(self, member: CharacterState, sequence: int) -> None:
         seen = self._members[member.id]
-        if member.conscious is False or member.alive is False:
+        if member.is_helpless:
             # They did not finish anything, and why is news of its own.
             seen.last_order = seen.idle_since = None
             return
