@@ -145,9 +145,7 @@
 
         bool IsTalking(unsigned int index) const
         {
-            Character* member = Member(index);
-            return member != NULL &&
-                   IsExactDialogueTargetOpen(member->getHandle());
+            return IsExactDialogueTargetOpen(sent->people[index]);
         }
 
         void ComeAlong(unsigned int index)

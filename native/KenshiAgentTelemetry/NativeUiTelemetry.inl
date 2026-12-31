@@ -1,3 +1,5 @@
+    // Whether this person is one of the two in the conversation on screen. They
+    // may have moved to another squad since the handle was kept.
     bool IsExactDialogueTargetOpen(const hand& targetHandle)
     {
         if (gui == NULL ||
@@ -11,13 +13,13 @@
         Character* dialogueOwner = dialogue->getCharacter();
         if (dialogueOwner != NULL &&
             dialogueOwner->isValid() &&
-            SameHandleIdentity(dialogueOwner->getHandle(), targetHandle))
+            SameCharacterIdentity(dialogueOwner->getHandle(), targetHandle))
         {
             return true;
         }
         const hand conversationTarget = dialogue->getConversationTarget();
         return conversationTarget.isValid() &&
-               SameHandleIdentity(conversationTarget, targetHandle);
+               SameCharacterIdentity(conversationTarget, targetHandle);
     }
 
     bool TryGetDialogueTargetId(std::string& targetId)
