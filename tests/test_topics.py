@@ -423,6 +423,71 @@ def test_naming_what_did_not_fit_never_stops_a_run() -> None:
     assert smallest("In a fight: Beep. " * 15) == smallest("In a fight.")
 
 
+def _least_that_must_be_sent(observation: Observation) -> int:
+    with pytest.raises(PlannerPayloadContextError) as refused:
+        render_planner_payload(observation, max_chars=1)
+    return refused.value.required_units
+
+
+def _with_three_topics() -> Observation:
+    reason = "This is how it matters now. " * 6
+    guide = TopicGuide(
+        open=[
+            OpenTopic(name=name, because=reason, text="x" * 9_000, asked_for=name == "fighting")
+            for name in ("law_and_jail", "health_and_food", "fighting")
+        ]
+    )
+    return _in_a_crowd(topic=10).model_copy(update={"topics": guide})
+
+
+def test_missing_topics_are_named_as_far_as_the_request_can_hold_them() -> None:
+    observation = _with_three_topics()
+    smallest = _least_that_must_be_sent(observation)
+
+    def missing(hard: int) -> list[str]:
+        # The target is out of reach, so only the hard limit still counts.
+        payload = render_planner_payload(observation, max_chars=1_000, max_context_chars=hard)
+        assert len(payload) <= hard
+        return [topic["name"] for topic in json.loads(payload)["topics"].get("did_not_fit", [])]
+
+    assert sorted(missing(smallest + 5_000)) == ["fighting", "health_and_food", "law_and_jail"]
+    # The one the model asked for is the last to go unnamed.
+    assert missing(smallest + 300) == ["fighting"]
+    # Where not even a name fits, the run still goes on. The limits are part of
+    # the payload, so a longer number may take a few characters more.
+    assert missing(smallest + 10) == []
+
+
+def test_the_names_of_missing_topics_push_nobody_out() -> None:
+    guided = _with_three_topics()
+    unguided = guided.model_copy(update={"topics": TopicGuide()})
+
+    def people(observation: Observation, room: int) -> int:
+        target = _least_that_must_be_sent(observation) + room
+        payload = json.loads(
+            render_planner_payload(
+                observation, max_chars=target, max_context_chars=target + 6_000
+            )
+        )
+        assert len(payload["topics"].get("did_not_fit", [])) == len(observation.topics.open)
+        return len(payload["telemetry"]["nearby_entities"])
+
+    for room in (400, 800, 1_600, 3_200):
+        assert 0 < people(unguided, room) == people(guided, room) < 40
+
+
+def test_the_nearest_towns_are_kept() -> None:
+    observation = _in_a_crowd(topic=4_000)
+    whole = render_planner_payload(observation)
+    seen = json.loads(render_planner_payload(observation, max_chars=len(whole) - 5_500))
+    kept = [town["distance"] for town in seen["telemetry"]["known_map_destinations"]]
+    assert observation.telemetry is not None
+    known = [town.distance for town in observation.telemetry.known_map_destinations]
+    assert 0 < len(kept) < len(known)
+    assert known != sorted(known)
+    assert kept == sorted(known)[: len(kept)]
+
+
 class _Silent(Planner):
     async def decide(self, observation: Observation) -> Any:
         raise NotImplementedError

@@ -93,27 +93,9 @@ def budget_observation_payload(
 
     original = deepcopy(payload)
     retained = irreducible_payload(original)
-    text = _serialize_budgeted(
-        original,
-        retained,
-        max_chars=max_chars,
-        hard_max_chars=hard_max_chars,
-        original_chars=original_units,
-        measurement=measurement,
-    )
-    required_units = measure(text)
-    effective_max_chars = max(max_chars, required_units)
-    if effective_max_chars > hard_max_chars:
-        raise PlannerPayloadContextError(
-            measurement=measurement,
-            hard_max_units=hard_max_chars,
-            required_units=required_units,
-        )
 
-    def attempt(mutator: Callable[[JsonObject], UndoMutation]) -> None:
-        nonlocal text
-        undo = mutator(retained)
-        candidate_text = _serialize_budgeted(
+    def serialized() -> str:
+        return _serialize_budgeted(
             original,
             retained,
             max_chars=max_chars,
@@ -121,22 +103,42 @@ def budget_observation_payload(
             original_chars=original_units,
             measurement=measurement,
         )
+
+    text = serialized()
+    required_units = measure(text)
+    if required_units > hard_max_chars:
+        raise PlannerPayloadContextError(
+            measurement=measurement,
+            hard_max_units=hard_max_chars,
+            required_units=required_units,
+        )
+
+    # Which topics are missing is told as far as the request can hold it, those the
+    # model asked for first. The names get room of their own beyond the target, so
+    # that they do not take it from the people nearby.
+    open_topics = original["topics"]["open"]
+    names: list[JsonObject] = []
+    for topic in sorted(open_topics, key=lambda item: not item["asked_for"]):
+        name = {"name": topic["name"], "because": topic["because"]}
+        undo_name = _set_path(retained, f"topics.{_NO_ROOM}", [*names, name])
+        if measure(named := serialized()) <= hard_max_chars:
+            names.append(name)
+            text = named
+        else:
+            undo_name()
+    effective_max_chars = min(
+        hard_max_chars,
+        max(max_chars, required_units) + measure(text) - required_units,
+    )
+
+    def attempt(mutator: Callable[[JsonObject], UndoMutation]) -> None:
+        nonlocal text
+        undo = mutator(retained)
+        candidate_text = serialized()
         if measure(candidate_text) <= effective_max_chars:
             text = candidate_text
         else:
             undo()
-
-    open_topics = original["topics"]["open"]
-    if open_topics:
-        attempt(
-            _set_mutator(
-                f"topics.{_NO_ROOM}",
-                [
-                    {"name": topic["name"], "because": topic["because"]}
-                    for topic in open_topics
-                ],
-            )
-        )
 
     telemetry = original.get("telemetry")
     if isinstance(telemetry, dict):
