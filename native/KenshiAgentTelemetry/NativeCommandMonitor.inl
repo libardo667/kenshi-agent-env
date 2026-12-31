@@ -227,6 +227,11 @@
         }
         if (selectedHandles.empty())
             selectedHandles.push_back(selectedHandle);
+        // Whoever refused is still at something else, and says nothing about how
+        // the order is going.
+        KeepOnlyWhoTookOrder(selectedHandles);
+        if (g_activeNativeCommand.isContextAction && !selectedHandles.empty())
+            selectedHandle = selectedHandles[0];
         Character* walker = selectedHandle.getCharacter();
         bool resourceTaskActive = false;
         if (g_activeNativeCommand.isContextAction)

@@ -154,7 +154,7 @@ class RuntimeControlHandler:
 
 @dataclass(frozen=True, slots=True)
 class WaitHandler:
-    """Let time pass, but not past something the agent has to hear."""
+    """Let time pass, but not past something the agent has to hear or waited for."""
 
     operation: Callable[..., Awaitable[Transition]]
 
@@ -168,24 +168,34 @@ class WaitHandler:
         )
         started = datetime.now(UTC)
         alarm = asyncio.ensure_future(context.world.until_news())
+        worth_it = asyncio.ensure_future(context.world.until_worth_waiting_for())
         try:
-            await asyncio.wait({waiting, alarm}, return_when=asyncio.FIRST_COMPLETED)
-            # A closed store ends the alarm with an error: nothing more can be
+            await asyncio.wait(
+                {waiting, alarm, worth_it}, return_when=asyncio.FIRST_COMPLETED
+            )
+            # A closed store ends the other two with an error: nothing more can be
             # learned, and the wait runs its course.
-            if not waiting.done() and alarm.exception() is None:
-                return self._cut_short(bound, context, started, alarm.result())
+            if not waiting.done():
+                if alarm.done() and alarm.exception() is None:
+                    return self._ended_early(bound, context, started, trouble=alarm.result())
+                if worth_it.done() and worth_it.exception() is None:
+                    return self._ended_early(
+                        bound, context, started, waited_for=worth_it.result()
+                    )
             return await waiting
         finally:
-            for task in (waiting, alarm):
+            for task in (waiting, alarm, worth_it):
                 task.cancel()
-            await asyncio.gather(waiting, alarm, return_exceptions=True)
+            await asyncio.gather(waiting, alarm, worth_it, return_exceptions=True)
 
     @staticmethod
-    def _cut_short(
+    def _ended_early(
         bound: BoundOperation,
         context: OperationContext,
         started: datetime,
-        alarm: str,
+        *,
+        trouble: str | None = None,
+        waited_for: str | None = None,
     ) -> OperationResult:
         action = cast(WaitAction, bound.operation)
         latest = context.world.latest
@@ -193,10 +203,12 @@ class WaitHandler:
         finished = datetime.now(UTC)
         reason = (
             f"Stopped waiting after {(finished - started).total_seconds():.0f} of "
-            f"{action.seconds:g} seconds because {alarm}."
+            f"{action.seconds:g} seconds because {trouble or waited_for}."
         )
         return OperationResult(
-            status=OperationStatus.FAILED,
+            status=(
+                OperationStatus.FAILED if waited_for is None else OperationStatus.SUCCEEDED
+            ),
             observation=latest,
             reason=reason,
             transition=Transition(
@@ -216,7 +228,7 @@ class WaitHandler:
                 success=None,
                 events=latest.events,
             ),
-            handed_back=True,
+            handed_back=waited_for is None,
         )
 
     async def cancel(

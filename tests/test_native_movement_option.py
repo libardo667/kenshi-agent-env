@@ -1477,6 +1477,45 @@ def test_direction_option_monitors_the_original_id_when_order_is_adopted() -> No
     asyncio.run(scenario())
 
 
+def test_an_order_that_somebody_refuses_ends_with_their_words() -> None:
+    async def scenario() -> None:
+        context = native_option(
+            option_id="native-context-refused",
+            action=PerformContextAction(
+                target_id="entity-copper",
+                context_action=ContextActionKind.OPERATE,
+            ),
+            environment=InstantContextActionEnvironment(),
+        )
+        start = context_observation(1)
+        context.prepare(start)
+        await context.start(
+            CommandDispatchContext(
+                command_id=COMMAND_ID,
+                based_on_revision=start.world_revision,
+            )
+        )
+        await asyncio.sleep(0)
+        words = "My arm is broken!"
+        refused = NativeCommandAcknowledgement.model_validate(
+            context_acknowledgement(3, NativeCommandStatus.CANCELLED).model_dump()
+            | {
+                "status": NativeCommandStatus.REJECTED,
+                "reason": "order_refused",
+                "accepted_at_telemetry_sequence": None,
+                "refusals": [
+                    {"character_id": SELECTED_ID, "character_name": "Ruka", "line": words}
+                ],
+            }
+        )
+        outcome = context.poll(update(context_observation(3, ack=refused)))
+
+        assert outcome.status is OptionStatus.FAILED
+        assert f'Ruka refused: "{words}"' in outcome.reason
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize(
     ("reason", "explained"),
     [

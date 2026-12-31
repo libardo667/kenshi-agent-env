@@ -414,7 +414,8 @@ def _runtime_offers(observation: Observation) -> Iterable[AffordanceOffer]:
                 semantic="wait",
                 description=(
                     "Let the running world advance for a bounded interval "
-                    "without sending input."
+                    "without sending input. It ends early when somebody runs out of "
+                    "orders, comes to or stops fighting, and when there is trouble."
                     + open_wounds_told(telemetry.roster)
                 ),
                 operation_kind="wait",

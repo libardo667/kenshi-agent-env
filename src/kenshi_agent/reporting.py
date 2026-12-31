@@ -197,6 +197,10 @@ def describe_receipt(receipt: ActionReceipt) -> str:
     if status == "LEFT":
         return "Something came up. I'm thinking again."
     if status == "FAILED":
+        answer = receipt.native_acknowledgement
+        for refusal in answer.refusals if answer is not None else ():
+            if refusal.line:
+                return f'{refusal.character_name} says: "{refusal.line}"'
         return "That didn't work. I'm reconsidering."
     if not receipt.executed and receipt.dry_run:
         return "I didn't take that action."

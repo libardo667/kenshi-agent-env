@@ -413,8 +413,8 @@ def test_telemetry_changes_name_nutrition_by_its_model_facing_meaning() -> None:
 
     labels = OutcomeRecorder._telemetry_changes(before, after)
 
-    assert "nutrition reserve: 2.80 -> 2.60" in labels
-    assert not any(label.startswith("hunger") for label in labels)
+    assert "Hep nutrition reserve: 2.80 -> 2.60" in labels
+    assert not any("hunger" in label for label in labels)
 
 
 def test_telemetry_changes_report_building_exit_targeted_route_and_squadmate_state() -> None:
@@ -493,9 +493,9 @@ def test_telemetry_changes_report_building_exit_targeted_route_and_squadmate_sta
     )
 
     untargeted = OutcomeRecorder._telemetry_changes(before, after)
-    assert "indoors: True -> False" in untargeted
+    assert "Puhat indoors: True -> False" in untargeted
     assert "Swiff indoors: True -> False" in untargeted
-    assert "Swiff inventory items: 0 -> 1" in untargeted
+    assert "Swiff inventory: +1 Dried Gristle Flaps" in untargeted
     assert not any(label.startswith("distance to Hobbs") for label in untargeted)
 
     targeted_npc = OutcomeRecorder._telemetry_changes(

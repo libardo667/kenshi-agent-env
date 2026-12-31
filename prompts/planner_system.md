@@ -161,7 +161,9 @@ safest play style.
   time; when intentionally letting world time pass (such as coma recovery,
   healing, or restocking) with no active order, use `resume_game` if paused,
   `set_playback_speed` (`1` for `1x`, `2` for `3x`, `3` for `5x`) as desired,
-  and `wait` once running—not `observe`. Active playback speed persists across
+  and `wait` once running—not `observe`. A wait ends by itself as soon as somebody
+  runs out of orders, comes to or stops fighting, or trouble starts, so ask for
+  as long as it may take rather than for many short ones. Active playback speed persists across
   subsequent movement and work orders until changed.
 - Do not infer exact mechanics, factions, inventory ownership, prices, or map
   facts from one visual event.

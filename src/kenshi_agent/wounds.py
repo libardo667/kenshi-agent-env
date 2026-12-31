@@ -12,6 +12,7 @@ game_sources/research/wounds. This only explains them; it forbids nothing.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from .core.telemetry import BodyPartState, CharacterState
@@ -19,6 +20,9 @@ from .nutrition import NutritionStatus, nutrition_status
 
 UNTREATED_SHARE_THAT_WORSENS = 0.2
 """Up to this share of a part's health, Kenshi leaves an open wound as it is."""
+
+NOTICEABLE = 1.0
+"""Points of health that are worth telling as a change."""
 
 TOLD_AT_MOST = 400
 """An offer's whole description has a limit, and going over it ends the run."""
@@ -207,6 +211,86 @@ def open_wounds_told(members: Sequence[CharacterState]) -> str:
     left_out = len(hurt) - len(told)
     rest = f"; and {left_out} more people, listed in roster_wounds" if left_out else ""
     return f" Getting worse until treated: {'; '.join(told)}{rest}."
+
+
+@dataclass(frozen=True, slots=True)
+class BodyChange:
+    label: str
+    comes_with_time: bool = False
+    """Healing, bleeding and wounds that nobody treats go on whatever is done."""
+
+
+def body_changes(before: CharacterState, after: CharacterState) -> list[BodyChange]:
+    """What happened to one person's body between two looks at them.
+
+    Kenshi turns treated damage into health as it heals, so the two together
+    only rise when somebody treats the part, and only fall when it takes damage.
+    """
+
+    name = after.name
+    told: list[BodyChange] = []
+    if before.alive is True and after.alive is False:
+        return [BodyChange(f"{name} died")]
+    if before.conscious is True and after.conscious is False:
+        told.append(BodyChange(f"{name} passed out"))
+    elif before.conscious is False and after.conscious is True:
+        told.append(BodyChange(f"{name} came to"))
+    if before.in_bed is not True and after.in_bed is True:
+        told.append(BodyChange(f"{name} is in a bed now"))
+    elif before.in_bed is True and after.in_bed is False:
+        told.append(BodyChange(f"{name} is out of bed"))
+
+    treated: list[str] = []
+    splinted: list[str] = []
+    hurt: list[str] = []
+    worse: list[str] = []
+    healed: list[str] = []
+    # A body can have two parts of one name, so they are paired by place too.
+    for old, new in zip(before.body_parts, after.body_parts, strict=False):
+        if old.name != new.name:
+            continue
+        if new.missing is True and old.missing is not True:
+            told.append(BodyChange(f"{name} lost a body part: {new.name}"))
+            continue
+        if (new.splinted_hp or 0.0) - (old.splinted_hp or 0.0) >= NOTICEABLE:
+            splinted.append(f"{new.name} by {new.splinted_hp:.0f}")
+        open_before, open_after = untreated(old), untreated(new)
+        if open_before is None or open_after is None:
+            continue
+        if old.current_hp is None or new.current_hp is None:
+            continue
+        health = f"{new.name} {old.current_hp:.0f} -> {new.current_hp:.0f}"
+        if open_before - open_after >= NOTICEABLE:
+            treated.append(f"{new.name} {open_before:.0f} -> {open_after:.0f}")
+        elif open_after - open_before >= NOTICEABLE:
+            (worse if _worsens(before, old) else hurt).append(health)
+        elif new.current_hp - old.current_hp >= NOTICEABLE:
+            healed.append(health)
+    if treated:
+        told.append(
+            BodyChange(f"{name} was treated, damage left untreated: {', '.join(treated)}")
+        )
+    if splinted:
+        told.append(BodyChange(f"{name} was splinted: {', '.join(splinted)}"))
+    if hurt:
+        told.append(BodyChange(f"{name} got hurt: {', '.join(hurt)}"))
+    if any(is_open_wound(part) for part in before.body_parts) and not any(
+        is_open_wound(part) for part in after.body_parts
+    ):
+        told.append(BodyChange(f"{name} has no wound left that gets worse"))
+    if worse:
+        told.append(
+            BodyChange(f"{name} got worse for want of treatment: {', '.join(worse)}", True)
+        )
+    if healed:
+        told.append(BodyChange(f"{name} healed: {', '.join(healed)}", True))
+    if (
+        before.blood is not None
+        and after.blood is not None
+        and abs(after.blood - before.blood) >= NOTICEABLE
+    ):
+        told.append(BodyChange(f"{name} blood: {before.blood:.0f} -> {after.blood:.0f}", True))
+    return told
 
 
 def _rounded(value: float | None) -> float | None:

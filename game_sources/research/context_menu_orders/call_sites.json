@@ -115,14 +115,59 @@
       "symbol": "Character::checkPlayerOrderForProblems",
       "rva": "0x5D11C0",
       "declared_signature": "bool Character::checkPlayerOrderForProblems(TaskType task, RootObject* subject)",
-      "inferred_signature_confidence": "medium",
+      "inferred_signature_confidence": "high",
       "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h:569",
       "evidence": [
         "KenshiLib declaration and RVA",
         "executable bytes present at image base plus RVA",
-        "historical crash and side-effect observations recorded in commit ce9a232337d7cae3248e8ad7e994bddef35e6c5e"
+        "historical crash and side-effect observations recorded in commit ce9a232337d7cae3248e8ad7e994bddef35e6c5e",
+        "disassembly of the installed executable and of its seven callers"
       ],
-      "project_call_sites": []
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/NativeSessionState.inl",
+          "line": 526,
+          "contains": "g_originalCheckOrder(member",
+          "source_sha256": "7743adcf4729f54cc7209fa114d6e54b7f7532cf473bcc049b48f79ed7c48eec",
+          "enclosing_function": "bool CheckOrderHook"
+        },
+        {
+          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
+          "line": 1787,
+          "contains": "checkPlayerOrderForProblems",
+          "source_sha256": "f3c0656dbb6d8fb78cd2c8e6c20564339f1a8f9587909f341f46f7d00682ae9e",
+          "enclosing_function": "void startPlugin"
+        }
+      ]
+    },
+    {
+      "id": "refusal_words",
+      "component": "Kenshi",
+      "symbol": "Character::say_WithARepeatLimiter",
+      "rva": "0x5CA790",
+      "declared_signature": "virtual void Character::say_WithARepeatLimiter(const std::string& s)",
+      "inferred_signature_confidence": "high",
+      "declaration_source": "KenshiLib 0.4.0 Include/kenshi/Character.h:364",
+      "evidence": [
+        "KenshiLib declaration and RVA",
+        "disassembly of the installed executable"
+      ],
+      "project_call_sites": [
+        {
+          "path": "native/KenshiAgentTelemetry/NativeSessionState.inl",
+          "line": 539,
+          "contains": "g_originalCharacterSay(speaker",
+          "source_sha256": "7743adcf4729f54cc7209fa114d6e54b7f7532cf473bcc049b48f79ed7c48eec",
+          "enclosing_function": "void CharacterSayHook"
+        },
+        {
+          "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
+          "line": 1791,
+          "contains": "_NV_say_WithARepeatLimiter",
+          "source_sha256": "f3c0656dbb6d8fb78cd2c8e6c20564339f1a8f9587909f341f46f7d00682ae9e",
+          "enclosing_function": "void startPlugin"
+        }
+      ]
     },
     {
       "id": "selected_character_dispatch",

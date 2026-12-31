@@ -9,6 +9,8 @@ Read from the game itself:
 - Only the treated part of a wound heals. A part with more than 20% of its health
   untreated keeps losing health while the world runs, except in a bed. First aid
   treats flesh, and robotic parts need robotic repair.
+- First aid takes a first aid kit and splinting a splint kit, in the pack of
+  whoever does it. Without one they refuse and say so.
 - Stun damage counts against health and wears off. Somebody passes out when a
   vital part's health minus stun falls below their knockout point, when their
   blood falls below 0, or from starvation.

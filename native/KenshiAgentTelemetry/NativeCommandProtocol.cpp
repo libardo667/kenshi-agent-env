@@ -837,6 +837,21 @@ namespace KenshiAgentTelemetry
                  << "\"";
         }
         json << "],";
+        json << "\"refusals\":[";
+        for (size_t index = 0;
+             index < acknowledgement.refusals.size();
+             ++index)
+        {
+            const NativeOrderRefusal& refusal = acknowledgement.refusals[index];
+            if (index > 0)
+                json << ",";
+            json << "{\"character_id\":\""
+                 << JsonEscape(refusal.characterId)
+                 << "\",\"character_name\":\""
+                 << JsonEscape(refusal.characterName)
+                 << "\",\"line\":\"" << JsonEscape(refusal.line) << "\"}";
+        }
+        json << "],";
         json << "\"based_on_telemetry_sequence\":"
              << acknowledgement.basedOnTelemetrySequence << ",";
         json << "\"acknowledged_at_telemetry_sequence\":"

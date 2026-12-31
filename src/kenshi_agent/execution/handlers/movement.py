@@ -221,7 +221,7 @@ def _unconfirmed_ending(
         return "The mod gave no final answer for this action."
     return (
         f"The mod answered {acknowledgement.status.value!r}: "
-        f"{acknowledgement.reason}.{explain_native_result(acknowledgement.reason)}"
+        f"{acknowledgement.reason}.{explain_native_result(acknowledgement)}"
     )
 
 

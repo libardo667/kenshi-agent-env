@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from operation_test_support import operation_port
+from operation_test_support import operation_port, working_on
 
 from kenshi_agent.campaign import CampaignScope, CampaignScopeOrigin
 from kenshi_agent.config import PlanningConfig, SafetyConfig
@@ -1038,6 +1038,7 @@ class SquadUnderWayEnvironment(RevisionEnvironment):
         self.trouble = trouble
         self.zill_fighting = False
         self.zill_conscious = True
+        self.ruka_order: str | None = "First aid" if trouble == "treated" else None
         self.command: CommandDispatchContext | None = None
         self.under_way = asyncio.Event()
         self.finished = asyncio.Event()
@@ -1106,6 +1107,7 @@ class SquadUnderWayEnvironment(RevisionEnvironment):
                                 conscious=True,
                                 down=False,
                                 in_combat=False,
+                                work=working_on(self.ruka_order),
                                 position=Vec3(x=5.0, y=0.0, z=0.0),
                             ),
                         ],
@@ -1164,7 +1166,9 @@ class SquadUnderWayEnvironment(RevisionEnvironment):
                     self.zill_fighting = True
                 elif self.trouble == "knocked out":
                     self.zill_conscious = False
-                elif self.trouble == "a second ambush":
+                elif self.trouble == "treated":
+                    self.ruka_order = None
+                elif self.trouble in {"a second ambush", "they gave up"}:
                     self.zill_fighting = False
             elif self.observations_under_way == 20 and self.trouble == "a second ambush":
                 self.zill_fighting = True
@@ -1338,12 +1342,12 @@ def test_trouble_does_not_count_against_the_agent(tmp_path: Path, action: Action
     assert len(planner.shown) == 3
 
 
-@pytest.mark.parametrize("action", UNDER_WAY_ACTIONS)
-def test_a_second_ambush_is_news_after_a_known_fight(
-    tmp_path: Path, action: Action
-) -> None:
+def test_a_second_ambush_is_news_after_a_known_fight(tmp_path: Path) -> None:
+    walk = MoveInDirectionAction(
+        bearing_degrees=90.0, distance_units=250.0, expected_effect="walk east"
+    )
     environment, _, message = run_under_way(
-        tmp_path, action, trouble="a second ambush", already_fighting=True
+        tmp_path, walk, trouble="a second ambush", already_fighting=True
     )
 
     assert "Zill got into a fight" in message
@@ -1389,6 +1393,42 @@ def test_somebody_knocked_out_in_a_known_fight_is_news(
 
     assert "Zill lost consciousness" in message
     assert not environment.finished.is_set()
+
+
+@pytest.mark.parametrize(
+    ("happens", "what"),
+    [
+        ("treated", "Ruka ran out of orders (the last was 'First aid')"),
+        ("they gave up", "Zill stopped fighting"),
+    ],
+)
+def test_a_wait_ends_when_what_it_was_for_has_happened(
+    tmp_path: Path, happens: str, what: str
+) -> None:
+    environment, planner, message = run_under_way(
+        tmp_path,
+        WaitAction(seconds=20.0),
+        trouble=happens,
+        already_fighting=happens == "they gave up",
+    )
+
+    assert what in message
+    assert not environment.finished.is_set()
+    shown = planner.shown[1]
+    # Nothing went wrong: the wait did its job, and the clock is left alone.
+    assert [item.disposition for item in shown.recent_plan_outcomes] == ["completed"]
+    assert what in shown.recent_action_outcomes[-1].receipt_message
+    assert shown.telemetry is not None and shown.telemetry.game.paused is False
+
+
+def test_what_a_wait_may_be_for_does_not_end_a_walk(tmp_path: Path) -> None:
+    walk = MoveInDirectionAction(
+        bearing_degrees=90.0, distance_units=250.0, expected_effect="walk east"
+    )
+    environment, _, message = run_under_way(tmp_path, walk, trouble="treated")
+
+    assert environment.finished.is_set()
+    assert "Ruka" not in message
 
 
 class SquadBetweenOrdersEnvironment(SquadUnderWayEnvironment):

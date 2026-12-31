@@ -8,6 +8,8 @@ codes to the planner adds its meaning from here.
 
 from __future__ import annotations
 
+from .core.telemetry import NativeCommandAcknowledgement
+
 _MEANINGS: dict[str, str] = {
     "machine_output_full": (
         "Somebody reached it, but its output is full, so there was nothing to do. "
@@ -93,6 +95,10 @@ _MEANINGS: dict[str, str] = {
         "stopped following the order. Something may be in the way, or whoever it "
         "was watching may be busy with something else. Read where everybody is now."
     ),
+    "order_refused": (
+        "Nobody who was asked could do this, so nothing was ordered and they carry "
+        "on with what they were doing."
+    ),
     "context_task_started": (
         "Kenshi has taken the order up. What comes of it, such as a window opening, "
         "a wound closing or goods landing in a pack, follows while the game runs, so "
@@ -120,8 +126,17 @@ _MEANINGS: dict[str, str] = {
 }
 
 
-def explain_native_result(reason: str) -> str:
-    """The meaning of one result, with a leading space, or nothing if it is plain."""
+def explain_native_result(answer: NativeCommandAcknowledgement) -> str:
+    """The meaning of an answer, with a leading space, or nothing if it is plain.
 
-    meaning = _MEANINGS.get(reason)
-    return f" {meaning}" if meaning else ""
+    Kenshi has whoever cannot carry an order out say why, over their head. Those
+    are its own words, in the language the game is played in.
+    """
+
+    told = [meaning] if (meaning := _MEANINGS.get(answer.reason)) else []
+    told += [
+        f"{refusal.character_name} refused"
+        + (f': "{refusal.line}"' if refusal.line else ", and Kenshi did not say why.")
+        for refusal in answer.refusals
+    ]
+    return "".join(f" {part}" for part in told)

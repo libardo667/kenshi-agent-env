@@ -1779,6 +1779,15 @@ TITLE_SCREEN_NATIVE_COMMANDS: frozenset[NativeWireCommand] = frozenset(
 """Native routes owned by launch orchestration before a world exists."""
 
 
+class NativeOrderRefusal(StrictModel):
+    """Somebody who would not take an order, in Kenshi's own words."""
+
+    character_id: str
+    character_name: str
+    # Empty when Kenshi turned them down without a word.
+    line: str = ""
+
+
 class NativeCommandAcknowledgement(StrictModel):
     command_id: str = Field(pattern=r"^cmd-[0-9a-f]{32}$")
     command: NativeWireCommand
@@ -1821,6 +1830,8 @@ class NativeCommandAcknowledgement(StrictModel):
     # validation below still requires a selection for selection-addressed
     # commands.
     selected_character_ids: list[str] = Field(max_length=64)
+    # Whoever is not listed here took the order. Older mods never say.
+    refusals: list[NativeOrderRefusal] = Field(default_factory=list)
     based_on_telemetry_sequence: int = Field(ge=0)
     acknowledged_at_telemetry_sequence: int = Field(ge=0)
     accepted_at_telemetry_sequence: int | None = Field(default=None, ge=0)

@@ -144,7 +144,7 @@ def _unfinished(handled: OperationResult, receipt: ActionReceipt) -> dict[str, s
             "unless you give another. Anything that was to follow once they got "
             "there, such as going in through a town's gates, needs ordering again."
             if ended is None
-            else f" {ended}: {answer.reason}.{explain_native_result(answer.reason)}"
+            else f" {ended}: {answer.reason}.{explain_native_result(answer)}"
         )
     return {"error_type": "OperationInterrupted", "message": message}
 

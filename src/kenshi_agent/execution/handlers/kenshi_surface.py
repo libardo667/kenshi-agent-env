@@ -1034,7 +1034,7 @@ class KenshiControlSurface:
         acknowledgement_message = (
             f"Native acknowledgement {acknowledgement.status.value!r} "
             f"for {acknowledgement.command_id}: {acknowledgement.reason}."
-            + explain_native_result(acknowledgement.reason)
+            + explain_native_result(acknowledgement)
         )
         messages.append(acknowledgement_message)
 
@@ -1082,7 +1082,7 @@ class KenshiControlSurface:
             messages.append(
                 "Native deferred terminal "
                 f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
-                + explain_native_result(acknowledgement.reason)
+                + explain_native_result(acknowledgement)
             )
             return self._accepted_native_terminal_receipt(
                 action=action,

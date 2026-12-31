@@ -47,3 +47,38 @@ while suppressing its `ContextMenuGUI::show` call yields the same computed list
 the normal menu path would draw. Confidence is medium rather than high because
 the executable has no public symbols, the signature comes from KenshiLib, and
 no retained A/B run bundle compares a real right-click with the silent probe.
+
+## Who refuses an order, and what they say
+
+Read from the installed Steam 1.0.65 executable on 2026-12-31. The functions of
+`Character` and `PlayerInterface` named here sit `0x310` below the RVAs KenshiLib
+declares.
+
+`PlayerInterface::newPlayerTaskSelectedCharacters` and `Character::addOrder` both
+call `Character::checkPlayerOrderForProblems` for each person before they add the
+order. When it returns true they add nothing for that person, so the menu can list
+an order that somebody then does not take, and they stay at what they were doing.
+One order through the first function checks the same person twice.
+
+It returns true in these cases, and says the line through
+`Character::say_WithARepeatLimiter`, except where noted:
+
+| Task | Condition | Line |
+| --- | --- | --- |
+| `FIRST_AID_ORDER`, `JOB_MEDIC` | no first aid kit in the inventory or the worn backpack | I don't have a medkit. |
+| `SPLINT_ORDER`, `SPLINT_JOB` | no splint kit in either | I don't have a splint kit. |
+| `FIRST_AID_ROBOT`, `JOB_REPAIR_ROBOT` | no repair kit in either | I don't have a repair kit. |
+| `BUILD` | the materials are missing | I don't have any building materials. |
+| `LIFT_PERSON` and its variants, the rescue tasks | an arm cannot carry | I can't carry anyone with this arm. |
+| melee and ranged attacks | the arms cannot fight | My arm is broken! |
+| `PROSPECTING` | indoors | I need to go outside to do this. |
+| `PROSPECTING` | not on the ground | I need to be stood on solid ground. |
+| `PLAYER_TALK_TO` | somebody who cannot talk | a message on the screen, no line |
+| `STAY_CLOSE_TO_TARGET` | their own target | nothing |
+
+The lines are translated before they are said. `say_WithARepeatLimiter` drops a
+line that comes too soon after the last one, so the mod listens at its start.
+
+The mod used to call the check to find out which orders apply, which made people
+speak and crashed world loading. It no longer calls it. It only listens while
+Kenshi runs it for an order that the mod gives.

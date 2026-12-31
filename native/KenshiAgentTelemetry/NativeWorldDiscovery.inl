@@ -2590,6 +2590,28 @@
         KenshiAgentTelemetry::OrderPartyThroughDoor(selection);
     }
 
+    // Takes out whoever refused the order being followed.
+    void KeepOnlyWhoTookOrder(std::vector<hand>& selectedHandles)
+    {
+        const int index =
+            FindNativeAcknowledgement(g_activeNativeCommand.commandId);
+        if (index < 0 || g_nativeAcknowledgements[index].refusals.empty())
+            return;
+        std::vector<hand> took;
+        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
+             it != selectedHandles.end();
+             ++it)
+        {
+            if (!KenshiAgentTelemetry::NativeOrderRefusals::Refused(
+                    g_nativeAcknowledgements[index].refusals,
+                    StableEntityId(it->getCharacter())))
+            {
+                took.push_back(*it);
+            }
+        }
+        selectedHandles.swap(took);
+    }
+
     bool AllSelectedHoldNoOrderAtAll(const std::vector<hand>& selectedHandles)
     {
         if (selectedHandles.empty())

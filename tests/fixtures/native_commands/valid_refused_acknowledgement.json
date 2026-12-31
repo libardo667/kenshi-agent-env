@@ -1,0 +1,38 @@
+{
+  "command_id": "cmd-0123456789abcdef0123456789abcdef",
+  "command": "perform_character_order",
+  "status": "rejected",
+  "reason": "order_refused",
+  "target_id": "entity-patient",
+  "context_action": "splint_order",
+  "bearing_degrees": 0,
+  "distance_units": 0,
+  "minimum_output_quantity": 1,
+  "destination_id": "",
+  "section_name": "",
+  "save_name": "",
+  "game_start_id": "",
+  "slot_x": 0,
+  "slot_y": 0,
+  "dialogue_option_index": -1,
+  "dialogue_option_text": "",
+  "selected_character_ids": [
+    "entity-ruka",
+    "entity-beep"
+  ],
+  "refusals": [
+    {
+      "character_id": "entity-ruka",
+      "character_name": "Ruka",
+      "line": "I don't have a splint kit."
+    },
+    {
+      "character_id": "entity-beep",
+      "character_name": "Beep",
+      "line": ""
+    }
+  ],
+  "based_on_telemetry_sequence": 7,
+  "acknowledged_at_telemetry_sequence": 8,
+  "terminal_at_telemetry_sequence": 8
+}

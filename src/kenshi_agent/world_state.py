@@ -632,11 +632,19 @@ class WorldStateStore:
     async def until_news(self) -> str:
         """Wait until there is something the agent has to hear before it goes on."""
 
+        return await self._until(lambda: self.news)
+
+    async def until_worth_waiting_for(self) -> str:
+        """Wait until something has happened that a wait may have been for."""
+
+        return await self._until(lambda: self.squad.worth_waiting_for)
+
+    async def _until(self, happened: Callable[[], str | None]) -> str:
         subscription = self.subscribe()
         try:
-            while (news := self.news) is None:
+            while (what := happened()) is None:
                 await subscription.get()
-            return news
+            return what
         finally:
             subscription.close()
 

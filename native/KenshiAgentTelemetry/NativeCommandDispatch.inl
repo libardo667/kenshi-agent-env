@@ -1,5 +1,6 @@
     void ProcessNativeCommandRequest(PlayerInterface* player)
     {
+        const OrderRefusalListener listener;
         ++g_nativeCommandSequence;
         // Only a default until the request is parsed; it is overwritten with
         // what was actually asked for, or every move would report as an
@@ -1418,6 +1419,8 @@
             {
                 OrderSelectionToPerson(
                     player, selectedHandles, orderedTask, target);
+                if (RejectIfEveryoneRefused(request))
+                    return;
             }
             AddNativeAcknowledgement(
                 request,
@@ -1537,6 +1540,8 @@
                     target->isIndoors().getBuilding(),
                     target->getPosition(),
                     false);
+                if (RejectIfEveryoneRefused(request))
+                    return;
             }
             AddNativeAcknowledgement(
                 request,
@@ -1631,6 +1636,8 @@
             {
                 OrderSelectionToPerson(
                     player, selectedHandles, FIRST_AID_ORDER, target);
+                if (RejectIfEveryoneRefused(request))
+                    return;
             }
             AddNativeAcknowledgement(
                 request,
@@ -2074,6 +2081,8 @@
                     destinationIndoors,
                     target->getPosition(),
                     false);
+                if (RejectIfEveryoneRefused(request))
+                    return;
             }
             AddNativeAcknowledgement(
                 request,
@@ -2484,6 +2493,8 @@
             selectedHandles,
             (isMove || isSquadRegroup) ? MOVE_CUS_ORDERED : PLAYER_TALK_TO,
             target);
+        if (RejectIfEveryoneRefused(request))
+            return;
 
         AddNativeAcknowledgement(
             request,

@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "NativeOrderRefusals.h"
+
 namespace KenshiAgentTelemetry
 {
     // A request crosses Python, an atomic file replace, and the Kenshi UI-thread
@@ -99,6 +101,8 @@ namespace KenshiAgentTelemetry
         int dialogueOptionIndex;
         std::string dialogueOptionText;
         std::vector<std::string> selectedCharacterIds;
+        // Who would not take the order. The others did.
+        std::vector<NativeOrderRefusal> refusals;
         // Retained as a compatibility convenience for singular fixtures.
         std::string selectedCharacterId;
         unsigned long long basedOnTelemetrySequence;

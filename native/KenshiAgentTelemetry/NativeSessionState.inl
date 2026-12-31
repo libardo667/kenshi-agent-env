@@ -2,6 +2,8 @@
     typedef void (*TitleScreenUpdateFunction)(TitleScreen*);
     typedef void (*GameWorldResetFunction)(GameWorld*);
     typedef void (*ContextMenuShowFunction)(ContextMenu*, bool, RootObject*);
+    typedef bool (*CheckOrderFunction)(Character*, TaskType, RootObject*);
+    typedef void (*CharacterSayFunction)(Character*, const std::string&);
     typedef void (*ContextMenuGUIShowFunction)(
         ContextMenuGUI*,
         const lektor<int>&,
@@ -122,6 +124,11 @@
     // thread already inside `PlayerInterface::update`.
     bool g_contextMenuProbeActive = false;
     bool g_contextMenuProbeInstalled = false;
+    CheckOrderFunction g_originalCheckOrder = NULL;
+    CharacterSayFunction g_originalCharacterSay = NULL;
+    // Listens only while the mod gives an order, so what the player orders by
+    // hand is never taken for an answer to it.
+    KenshiAgentTelemetry::NativeOrderRefusals g_orderRefusals;
     ShopTraderConstructorFunction g_originalShopTraderConstructor = NULL;
     ShopTraderDestructorFunction g_originalShopTraderDestructor = NULL;
     TrackedShopTrader g_trackedShopTraders[MAX_TRACKED_SHOP_TRADERS];
@@ -511,6 +518,33 @@
         g_originalContextMenuGUIShow(gui, ordersList, name, offset);
     }
 
+    // Kenshi's own check on whether this person can carry this order out. It
+    // runs while the order is given, and true means they refused it.
+    bool CheckOrderHook(Character* member, TaskType task, RootObject* subject)
+    {
+        g_orderRefusals.CheckStarted();
+        const bool refused = g_originalCheckOrder(member, task, subject);
+        if (g_orderRefusals.Listening() && member != NULL)
+        {
+            g_orderRefusals.CheckFinished(
+                StableEntityId(member), member->getName(), refused);
+        }
+        return refused;
+    }
+
+    // Kenshi drops a line said again too soon. This hears it before that.
+    void CharacterSayHook(Character* speaker, const std::string& words)
+    {
+        g_orderRefusals.Said(words);
+        g_originalCharacterSay(speaker, words);
+    }
+
+    struct OrderRefusalListener
+    {
+        OrderRefusalListener() { g_orderRefusals.Begin(); }
+        ~OrderRefusalListener() { g_orderRefusals.End(); }
+    };
+
     bool SameHandleIdentity(const hand& left, const hand& right)
     {
         return left.type == right.type &&
@@ -690,6 +724,7 @@
             request.selectedCharacterId;
         acknowledgement.selectedCharacterIds =
             request.selectedCharacterIds;
+        acknowledgement.refusals = g_orderRefusals.All();
         acknowledgement.basedOnTelemetrySequence =
             request.basedOnTelemetrySequence;
         acknowledgement.acknowledgedAtTelemetrySequence =
@@ -715,6 +750,16 @@
             true);
         g_lastNativeCommandResult = reason;
         g_lastNativeCommandTargetId = request.targetId;
+    }
+
+    // Turns the request down when nobody it was given to took the order. Each of
+    // them is still at whatever they were doing before.
+    bool RejectIfEveryoneRefused(const NativeCommandRequest& request)
+    {
+        if (!g_orderRefusals.EveryoneRefused(request.selectedCharacterIds))
+            return false;
+        RejectNativeCommand(request, "order_refused");
+        return true;
     }
 
     void FinishActiveNativeCommand(

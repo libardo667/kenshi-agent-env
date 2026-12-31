@@ -1729,6 +1729,13 @@
           "title": "Selected Character Ids",
           "type": "array"
         },
+        "refusals": {
+          "items": {
+            "$ref": "#/$defs/NativeOrderRefusal"
+          },
+          "title": "Refusals",
+          "type": "array"
+        },
         "based_on_telemetry_sequence": {
           "minimum": 0,
           "title": "Based On Telemetry Sequence",
@@ -1860,6 +1867,31 @@
         }
       },
       "title": "NativeControlState",
+      "type": "object"
+    },
+    "NativeOrderRefusal": {
+      "additionalProperties": false,
+      "description": "Somebody who would not take an order, in Kenshi's own words.",
+      "properties": {
+        "character_id": {
+          "title": "Character Id",
+          "type": "string"
+        },
+        "character_name": {
+          "title": "Character Name",
+          "type": "string"
+        },
+        "line": {
+          "default": "",
+          "title": "Line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "character_id",
+        "character_name"
+      ],
+      "title": "NativeOrderRefusal",
       "type": "object"
     },
     "NearbyEntity": {

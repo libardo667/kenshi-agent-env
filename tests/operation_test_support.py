@@ -15,6 +15,12 @@ from kenshi_agent.core.operation import (
     Action,
     PauseAction,
 )
+from kenshi_agent.core.telemetry import (
+    CharacterWorkState,
+    TaskCollection,
+    TaskCollectionCompleteness,
+    TaskEntry,
+)
 from kenshi_agent.core.transport import (
     CommandDispatchContext,
     Transition,
@@ -359,4 +365,33 @@ def one_step_plan(
         ),
         continuity_operations=list(continuity_operations or []),
         fieldbook_operations=list(fieldbook_operations or []),
+    )
+
+
+def working_on(order: str | None) -> CharacterWorkState:
+    none = TaskCollection(
+        items=[], completeness=TaskCollectionCompleteness.COMPLETE, known_total=0
+    )
+    orders = none
+    if order is not None:
+        orders = TaskCollection(
+            items=[
+                TaskEntry(
+                    task_value=None,
+                    task_name=None,
+                    subject_id=None,
+                    description=order,
+                    position=0,
+                )
+            ],
+            completeness=TaskCollectionCompleteness.COMPLETE,
+            known_total=1,
+        )
+    return CharacterWorkState(
+        has_player_orders=order not in {None, "Get up"},
+        ordinary_orders=orders,
+        jobs_enabled=True,
+        jobs=none,
+        permanent_jobs=none,
+        current_activity=None,
     )

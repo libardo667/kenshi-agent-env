@@ -42,8 +42,7 @@ from .core.transport import (
     Transition,
 )
 from .core.world import WorldStateRevision
-from .law import law_changes
-from .nutrition import nutrition_reserve_change
+from .member_changes import TelemetryChange, member_changes, moved
 from .operation_definitions import definition_for
 from .planner_service import bounded_text
 from .reporting import ConsoleDecisionReporter
@@ -64,25 +63,6 @@ CAPABILITY_DESCRIPTOR = CapabilityDescriptor(
 
 
 @dataclass(frozen=True, slots=True)
-class TelemetryChange:
-    """One observed telemetry delta and whether it can count as progress.
-
-    Actor displacement and the pause/speed transitions a monitored option
-    performs to do its own work are *mechanical*: every movement produces them
-    whether or not the world became any different to decide in. Treating them
-    as change is what let live run `live-trade-surface-20260729-r1` report five
-    blind directional hops as five successful world changes while the choice
-    set never moved.
-
-    The producer declares this, rather than a consumer re-deriving it by
-    parsing the rendered label, so the two cannot drift apart.
-    """
-
-    label: str
-    decision_relevant: bool = True
-
-
-@dataclass(frozen=True, slots=True)
 class _OutcomeIntent:
     """A plan step's intent, standing in for a planner decision's."""
 
@@ -96,6 +76,7 @@ class OutcomeRecorder:
     # Below this fraction of changed pixels, a frame difference is noise rather
     # than evidence that the world became different to decide in.
     _MATERIAL_VISUAL_CHANGE_FRACTION = 0.01
+    _MOST_CHANGES_TOLD = 30
 
     def __init__(
         self,
@@ -170,21 +151,6 @@ class OutcomeRecorder:
             for control in snapshot.ui.visible_controls
             if control.window and control.role in {"button", "text"}
         ]
-
-    @staticmethod
-    def _character_inventory_digest(
-        character: CharacterState,
-    ) -> list[tuple[str, int, str | None, bool | None, bool | None]]:
-        return [
-            (item.name, item.quantity, item.section, item.equipped, item.stolen)
-            for item in character.inventory
-        ]
-
-    @staticmethod
-    def _character_work_digest(
-        character: CharacterState,
-    ) -> object:
-        return character.work
 
     @classmethod
     def _target_distance(
@@ -291,9 +257,10 @@ class OutcomeRecorder:
                 )
             return (
                 ActionOutcomeAssessment.NO_OP,
-                "This action only moved world time; nothing else the runtime "
-                "tracks changed. Pausing or resuming is not progress on its own, "
-                "so do not repeat it without new evidence.",
+                "This action only moved world time. Anything else listed came with "
+                "that time, such as a body healing or getting worse, so read it to "
+                "judge whether more time helps. Pausing or resuming is not progress "
+                "on its own, so do not repeat it without new evidence.",
             )
         if decision_relevant or (
             visual_change is not None and visual_change >= cls._MATERIAL_VISUAL_CHANGE_FRACTION
@@ -343,9 +310,23 @@ class OutcomeRecorder:
             after.telemetry,
             target_id=target_id,
         )
-        selected_before = self._selected_character(before.telemetry)
-        selected_after = self._selected_character(after.telemetry)
-        movement_distance = self._movement_distance(selected_before, selected_after)
+        # One person throughout, so that a change of selection is not a walk.
+        selected_after = self._selected_character(after.telemetry) or (
+            self._selected_character(before.telemetry)
+        )
+        selected_before = (
+            next(
+                (
+                    member
+                    for member in before.telemetry.roster
+                    if member.id == selected_after.id
+                ),
+                None,
+            )
+            if before.telemetry is not None and selected_after is not None
+            else None
+        )
+        movement_distance = moved(selected_before, selected_after)
         assessment, feedback = self._assess_outcome(
             receipt,
             after.telemetry,
@@ -430,13 +411,9 @@ class OutcomeRecorder:
             started_after_revision=receipt.started_after_revision,
             completed_at_revision=receipt.completed_at_revision,
             visual_change_fraction=visual_change,
-            telemetry_changes=[change.label for change in telemetry_changes][:30],
+            telemetry_changes=self._told(telemetry_changes),
             selected_character_name=(
-                selected_after.name
-                if selected_after is not None
-                else selected_before.name
-                if selected_before is not None
-                else None
+                selected_after.name if selected_after is not None else None
             ),
             position_before=(selected_before.position if selected_before is not None else None),
             position_after=(selected_after.position if selected_after is not None else None),
@@ -684,100 +661,25 @@ class OutcomeRecorder:
                 TelemetryChange(f"roster size: {len(before.roster)} -> {len(after.roster)}")
             )
 
-        selected_before = cls._selected_character(before)
-        selected_after = cls._selected_character(after)
-        if selected_before is not None and selected_after is not None:
-            changed("food items", selected_before.food_items, selected_after.food_items)
-            changed("current goal", selected_before.current_goal, selected_after.current_goal)
-            changed("alive", selected_before.alive, selected_after.alive)
-            changed("conscious", selected_before.conscious, selected_after.conscious)
-            changed("in combat", selected_before.in_combat, selected_after.in_combat)
-            changed("indoors", selected_before.indoors, selected_after.indoors)
-            if cls._character_inventory_digest(selected_before) != cls._character_inventory_digest(
-                selected_after
-            ):
-                changes.append(
-                    TelemetryChange(
-                        f"inventory items: {len(selected_before.inventory)} -> "
-                        f"{len(selected_after.inventory)}"
-                    )
-                )
-            if cls._character_work_digest(selected_before) != cls._character_work_digest(
-                selected_after
-            ):
-                changes.append(TelemetryChange("selected work state changed"))
-            reserve_change = nutrition_reserve_change(
-                selected_before.hunger,
-                selected_after.hunger,
-            )
-            if reserve_change is not None:
-                changes.append(TelemetryChange(reserve_change))
-            if selected_before.position is not None and selected_after.position is not None:
-                distance = dist(
-                    (
-                        selected_before.position.x,
-                        selected_before.position.y,
-                        selected_before.position.z,
-                    ),
-                    (
-                        selected_after.position.x,
-                        selected_after.position.y,
-                        selected_after.position.z,
-                    ),
-                )
-                if distance >= 0.5:
-                    changes.append(
-                        TelemetryChange(
-                            f"{selected_after.name} moved {distance:.2f} world units",
-                            decision_relevant=False,
-                        )
-                    )
-
-        roster_before = {c.id: c for c in before.roster}
-        roster_after = {c.id: c for c in after.roster}
-        selected_id = selected_after.id if selected_after is not None else None
-        for member_id in sorted(roster_before.keys() & roster_after.keys()):
-            member_before = roster_before[member_id]
-            member_after = roster_after[member_id]
-            if member_before.platoon_id != member_after.platoon_id:
-                changes.append(
-                    TelemetryChange(
-                        f"{member_after.name} platoon: "
-                        f"{member_before.platoon_id!r} -> {member_after.platoon_id!r}"
-                    )
-                )
+        # Whoever is selected comes first. They are compared with themselves, and
+        # not with whoever was selected before.
+        was = {member.id: member for member in before.roster}
+        for member in sorted(
+            after.roster,
+            key=lambda member: (
+                member.id != after.primary_character_id,
+                member.id not in after.selected_character_ids,
+            ),
+        ):
+            if member.id not in was:
+                continue
+            changes.extend(member_changes(was[member.id], member))
             changes.extend(
                 TelemetryChange(label)
                 for label in cls._building_changes(
-                    before, after, member_after, was_indoors=member_before.indoors
+                    before, after, member, was_indoors=was[member.id].indoors
                 )
             )
-            changes.extend(
-                TelemetryChange(label)
-                for label in law_changes(member_before, member_after)
-            )
-            if member_id == selected_id:
-                continue
-            if member_before.indoors != member_after.indoors:
-                changes.append(
-                    TelemetryChange(
-                        f"{member_after.name} indoors: "
-                        f"{member_before.indoors!r} -> {member_after.indoors!r}"
-                    )
-                )
-            if cls._character_inventory_digest(
-                member_before
-            ) != cls._character_inventory_digest(member_after):
-                changes.append(
-                    TelemetryChange(
-                        f"{member_after.name} inventory items: "
-                        f"{len(member_before.inventory)} -> {len(member_after.inventory)}"
-                    )
-                )
-            if cls._character_work_digest(member_before) != cls._character_work_digest(
-                member_after
-            ):
-                changes.append(TelemetryChange(f"{member_after.name} work state changed"))
 
         if cls._resource_targets_digest(before) != cls._resource_targets_digest(after):
             changes.append(TelemetryChange("natural resource state changed"))
@@ -883,6 +785,20 @@ class OutcomeRecorder:
         return []
 
     @classmethod
+    def _told(cls, changes: Sequence[TelemetryChange]) -> list[str]:
+        """What goes on record, which says how much it had no room for."""
+
+        if len(changes) <= cls._MOST_CHANGES_TOLD:
+            return [change.label for change in changes]
+        kept = sorted(changes, key=lambda change: not change.decision_relevant)[
+            : cls._MOST_CHANGES_TOLD - 1
+        ]
+        return [
+            *(change.label for change in kept),
+            f"and {len(changes) - len(kept)} more changes",
+        ]
+
+    @classmethod
     def _telemetry_changes(
         cls,
         before: TelemetrySnapshot | None,
@@ -913,18 +829,6 @@ class OutcomeRecorder:
         histogram = ImageChops.difference(before_gray, after_gray).histogram()
         changed_pixels = sum(histogram[8:])
         return changed_pixels / (96 * 54)
-
-    @staticmethod
-    def _movement_distance(
-        before: CharacterState | None,
-        after: CharacterState | None,
-    ) -> float | None:
-        if before is None or after is None or before.position is None or after.position is None:
-            return None
-        return dist(
-            (before.position.x, before.position.y, before.position.z),
-            (after.position.x, after.position.y, after.position.z),
-        )
 
     def observe_plan_transition(
         self,

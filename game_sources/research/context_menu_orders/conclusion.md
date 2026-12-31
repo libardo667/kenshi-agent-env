@@ -22,6 +22,7 @@ source_refs:
   - selection_validity_predicate
   - task_probability_predicate
   - order_problem_side_effect
+  - refusal_words
   - selected_character_dispatch
 inferred_signature_confidence: medium
 portable_test_refs:

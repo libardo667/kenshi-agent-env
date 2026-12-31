@@ -1638,6 +1638,67 @@ namespace
         return 0;
     }
 
+    // The way Kenshi goes about one order: everybody is checked, and whoever
+    // cannot do it says so and is passed over.
+    void CheckLikeKenshi(
+        KenshiAgentTelemetry::NativeOrderRefusals& refusals,
+        const std::string& id,
+        const std::string& line,
+        bool refused)
+    {
+        refusals.CheckStarted();
+        if (!line.empty())
+            refusals.Said(line);
+        if (refusals.Listening())
+            refusals.CheckFinished(id, "name of " + id, refused);
+    }
+
+    int TestOrderRefusals()
+    {
+        KenshiAgentTelemetry::NativeOrderRefusals refusals;
+        const std::string noKit = "I don't have a splint kit.";
+        std::vector<std::string> party;
+        party.push_back("ruka");
+        party.push_back("beep");
+
+        // What the player orders by hand is nobody's answer to the mod.
+        CheckLikeKenshi(refusals, "ruka", noKit, true);
+        refusals.Begin();
+        if (!refusals.All().empty() || refusals.EveryoneRefused(party))
+            return Fail("a refusal to the player answered the mod");
+
+        // Talk outside the check, or by somebody who then does it, is no refusal.
+        refusals.Said("Nice weather.");
+        CheckLikeKenshi(refusals, "beep", "Fine.", false);
+        // Kenshi checks the same person twice for one order.
+        CheckLikeKenshi(refusals, "ruka", noKit, true);
+        CheckLikeKenshi(refusals, "ruka", noKit, true);
+        if (refusals.All().size() != 1 ||
+            refusals.All()[0].characterId != "ruka" ||
+            refusals.All()[0].characterName != "name of ruka" ||
+            refusals.All()[0].line != noKit ||
+            refusals.EveryoneRefused(party))
+        {
+            return Fail("one of two people refusing was recorded wrongly");
+        }
+
+        // Somebody who refuses without a word does not borrow another's words.
+        CheckLikeKenshi(refusals, "beep", "", true);
+        if (refusals.All().size() != 2 || refusals.All()[1].line != "" ||
+            !refusals.EveryoneRefused(party))
+        {
+            return Fail("two people refusing was recorded wrongly");
+        }
+        if (refusals.EveryoneRefused(std::vector<std::string>()))
+            return Fail("an order given to nobody was refused by everybody");
+
+        refusals.End();
+        CheckLikeKenshi(refusals, "ruka", noKit, true);
+        if (!refusals.All().empty())
+            return Fail("a refusal outlived its order");
+        return 0;
+    }
+
     int TestRuntimeContextMenuSemantics()
     {
         using namespace KenshiAgentTelemetry;
@@ -2935,6 +2996,9 @@ int main(int argc, char** argv)
     const int woundFactsResult = TestWoundFacts();
     if (woundFactsResult != 0)
         return woundFactsResult;
+    const int orderRefusalsResult = TestOrderRefusals();
+    if (orderRefusalsResult != 0)
+        return orderRefusalsResult;
     const int runtimeContextMenuResult = TestRuntimeContextMenuSemantics();
     if (runtimeContextMenuResult != 0)
         return runtimeContextMenuResult;
@@ -3735,6 +3799,39 @@ int main(int argc, char** argv)
         return Fail(
             "serialized direction acknowledgement diverged from the fixture");
     }
+
+    const std::string refusedPayload =
+        ReadFile(prefix + "valid_refused_acknowledgement.json");
+    if (refusedPayload.empty())
+        return Fail("could not read valid_refused_acknowledgement.json");
+    KenshiAgentTelemetry::NativeCommandAcknowledgement refused;
+    refused.commandId = "cmd-0123456789abcdef0123456789abcdef";
+    refused.command = "perform_character_order";
+    refused.status = "rejected";
+    refused.reason = "order_refused";
+    refused.targetId = "entity-patient";
+    refused.contextAction = "splint_order";
+    refused.selectedCharacterIds.push_back("entity-ruka");
+    refused.selectedCharacterIds.push_back("entity-beep");
+    refused.refusals.resize(2);
+    refused.refusals[0].characterId = "entity-ruka";
+    refused.refusals[0].characterName = "Ruka";
+    refused.refusals[0].line = "I don't have a splint kit.";
+    refused.refusals[1].characterId = "entity-beep";
+    refused.refusals[1].characterName = "Beep";
+    refused.basedOnTelemetrySequence = 7;
+    refused.acknowledgedAtTelemetrySequence = 8;
+    refused.hasTerminalSequence = true;
+    refused.terminalAtTelemetrySequence = 8;
+    std::istringstream refusedExpectedInput(refusedPayload);
+    std::istringstream refusedActualInput(
+        KenshiAgentTelemetry::SerializeNativeCommandAcknowledgement(refused));
+    boost::property_tree::ptree refusedExpected;
+    boost::property_tree::ptree refusedActual;
+    boost::property_tree::read_json(refusedExpectedInput, refusedExpected);
+    boost::property_tree::read_json(refusedActualInput, refusedActual);
+    if (refusedExpected != refusedActual)
+        return Fail("a refused order was not serialized as the fixture has it");
 
     KenshiAgentTelemetry::NativeCommandAcknowledgement groupAcknowledgement;
     groupAcknowledgement.commandId =

@@ -769,7 +769,7 @@ class StatefulNativeMovementOption:
                 self.status = OptionStatus.SUCCEEDED
                 self.reason = (
                     f"Kenshi finished this order: {acknowledgement.reason}."
-                    + explain_native_result(acknowledgement.reason)
+                    + explain_native_result(acknowledgement)
                 )
         elif awaiting_dispatch_transition:
             self.reason = (
@@ -782,7 +782,7 @@ class StatefulNativeMovementOption:
             self.reason = (
                 f"Kenshi ended the native movement as "
                 f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
-                + explain_native_result(acknowledgement.reason)
+                + explain_native_result(acknowledgement)
             )
         return self._poll_result()
 
@@ -1062,7 +1062,7 @@ class StatefulApproachOption:
                 self.reason = (
                     f"Kenshi ended the native approach as "
                     f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
-                    + explain_native_result(acknowledgement.reason)
+                    + explain_native_result(acknowledgement)
                 )
             return self._poll_result()
 

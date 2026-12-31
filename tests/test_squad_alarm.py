@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from operation_test_support import working_on
 
 from kenshi_agent.core.observation import Observation
 from kenshi_agent.core.operation import (
@@ -31,6 +32,7 @@ class Squad:
         self.fighting: set[str] = set()
         self.unconscious: set[str] = set()
         self.dead: set[str] = set()
+        self.orders: dict[str, str | None] = {}
         self.at = {"Zill": 0.0, "Ruka": 5.0}
         self.stale = False
         self.last = self.live(1)
@@ -56,6 +58,7 @@ class Squad:
                             alive=name not in self.dead,
                             conscious=name not in self.unconscious | self.dead,
                             in_combat=name in self.fighting,
+                            work=working_on(self.orders.get(name)),
                             position=Vec3(x=x, y=0.0, z=0.0),
                         )
                         for name, x in self.at.items()
@@ -245,3 +248,120 @@ def test_responding_to_a_threat_is_not_interrupted_by_that_threat(
     )
     assert options["heed_squad_alarm"] is False
     assert squad.watch.news == "Ruka lost consciousness"
+
+
+def test_running_out_of_orders_is_worth_waiting_for_and_no_alarm() -> None:
+    squad = Squad()
+    squad.orders = {"Ruka": "First aid"}
+    squad.live(5)
+    squad.decide()
+    squad.live(5)
+    assert squad.watch.worth_waiting_for is None
+
+    squad.orders = {}
+    squad.live(3)
+    assert squad.watch.worth_waiting_for == (
+        "Ruka ran out of orders (the last was 'First aid')"
+    )
+    assert squad.watch.news is None
+    assert squad.watch.unanswered is None
+
+    squad.decide()
+    squad.live(30)
+    assert squad.watch.worth_waiting_for is None
+
+
+def test_a_moment_between_two_orders_is_not_the_end_of_them() -> None:
+    squad = Squad()
+    for order in ("Walk", "First aid", "Walk"):
+        squad.orders = {"Ruka": order}
+        squad.live(3)
+        squad.orders = {}
+        squad.live(1)
+    squad.orders = {"Ruka": "First aid"}
+    squad.live(10)
+    assert squad.watch.worth_waiting_for is None
+
+
+def test_an_end_the_agent_was_shown_is_not_worth_waiting_for() -> None:
+    """It takes a moment to be sure of, and the question came within that moment."""
+
+    squad = Squad()
+    squad.orders = {"Ruka": "First aid"}
+    squad.live(3)
+    squad.orders = {}
+    squad.live(1)
+    squad.decide()
+    squad.live(10)
+    assert squad.watch.worth_waiting_for is None
+
+
+def test_an_end_the_agent_was_not_shown_waits_for_it() -> None:
+    """It thought for seconds about a snapshot in which the order still ran."""
+
+    squad = Squad()
+    squad.orders = {"Ruka": "First aid"}
+    squad.live(3)
+    squad.decide()
+    squad.orders = {}
+    squad.live(5)
+    squad.watch.answered()
+    assert squad.watch.worth_waiting_for is not None
+
+
+def test_orders_do_not_run_out_while_the_world_is_paused() -> None:
+    squad = Squad()
+    squad.orders = {"Ruka": "First aid"}
+    squad.live(3)
+    squad.orders, squad.paused = {}, True
+    squad.live(30)
+    squad.orders = {"Ruka": "Walk"}
+    squad.live(3)
+    assert squad.watch.worth_waiting_for is None
+
+
+def test_getting_up_is_not_an_order_anybody_gave() -> None:
+    squad = Squad()
+    squad.orders = {"Ruka": "Get up"}
+    squad.live(3)
+    squad.orders = {}
+    squad.live(5)
+    assert squad.watch.worth_waiting_for is None
+
+
+def test_somebody_knocked_out_did_not_run_out_of_orders() -> None:
+    squad = Squad()
+    squad.orders = {"Ruka": "First aid"}
+    squad.live(3)
+    squad.unconscious, squad.orders = {"Ruka"}, {}
+    squad.live(5)
+    assert squad.watch.news == "Ruka lost consciousness"
+    assert squad.watch.worth_waiting_for is None
+
+    squad.unconscious = set()
+    squad.live(1)
+    assert squad.watch.worth_waiting_for == "Ruka came to"
+
+
+def test_a_fight_is_over_once_nobody_is_in_it() -> None:
+    squad = Squad()
+    squad.fighting = {"Zill", "Ruka"}
+    squad.live(3)
+    squad.decide()
+    squad.fighting = {"Ruka"}
+    squad.live(30)
+    assert squad.watch.worth_waiting_for is None
+
+    squad.fighting = set()
+    squad.live(30)
+    assert squad.watch.worth_waiting_for == "Ruka and Zill stopped fighting"
+    assert squad.watch.news is None
+
+
+def test_somebody_who_lost_the_fight_did_not_stop_fighting() -> None:
+    squad = Squad()
+    squad.fighting = {"Zill"}
+    squad.live(3)
+    squad.fighting, squad.unconscious = set(), {"Zill"}
+    squad.live(30)
+    assert squad.watch.worth_waiting_for is None

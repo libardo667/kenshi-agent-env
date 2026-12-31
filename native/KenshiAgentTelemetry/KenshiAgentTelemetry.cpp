@@ -1781,6 +1781,24 @@ __declspec(dllexport) void startPlugin()
             "silent order probing is unavailable this session.");
     }
 
+    // Not fatal. Without these two an order nobody can carry out ends as
+    // `movement_stalled` ten seconds later, with no word on why.
+    const KenshiLib::HookStatus checkOrderStatus = KenshiLib::AddHook(
+        KenshiLib::GetRealAddress(&Character::checkPlayerOrderForProblems),
+        CheckOrderHook,
+        &g_originalCheckOrder);
+    const KenshiLib::HookStatus characterSayStatus = KenshiLib::AddHook(
+        KenshiLib::GetRealAddress(&Character::_NV_say_WithARepeatLimiter),
+        CharacterSayHook,
+        &g_originalCharacterSay);
+    if (checkOrderStatus != KenshiLib::SUCCESS ||
+        characterSayStatus != KenshiLib::SUCCESS)
+    {
+        ErrorLog(
+            "KenshiAgentTelemetry: could not listen to Kenshi's order check; "
+            "orders people refuse are not explained this session.");
+    }
+
     const KenshiLib::HookStatus updateStatus = KenshiLib::AddHook(
         KenshiLib::GetRealAddress(&PlayerInterface::update),
         PlayerInterfaceUpdateHook,
