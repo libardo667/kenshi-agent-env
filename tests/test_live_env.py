@@ -2442,6 +2442,69 @@ def test_started_character_talk_order_resumes_world_through_native_clock(
     asyncio.run(scenario())
 
 
+def test_a_whole_squad_that_refuses_is_named_once_and_in_one_breath(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Kenshi carries an order out with whoever can, and the rest say why not."""
+
+    line = "I don't have a splint kit."
+    names = [f"Person {number:02d}" for number in range(63)]
+    refusals = [
+        {"character_id": f"entity-{name}", "character_name": name, "line": line}
+        for name in names
+    ] + [{"character_id": "entity-quiet", "character_name": "Quiet", "line": ""}]
+
+    real = NativeCommandAcknowledgement
+
+    def answer(**fields: Any) -> NativeCommandAcknowledgement:
+        return real.model_validate(fields | {"refusals": refusals})
+
+    async def scenario() -> str:
+        environment, telemetry, _ = native_vendor_environment(
+            tmp_path,
+            status=NativeCommandStatus.ACCEPTED,
+            reason="issued",
+            complete_deferred_character_order=True,
+        )
+        environment.controls_config = environment.controls_config.model_copy(
+            update={"require_paused_between_actions": False}
+        )
+        telemetry.capabilities.extend(
+            ["game.speed", "nearby.orderable_tasks", "control.perform_character_order"]
+        )
+        telemetry.vendor_advertised_tasks = [
+            AdvertisedTask(
+                value=12, name="PLAYER_TALK_TO", source=AdvertisedTaskSource.MENU
+            )
+        ]
+        initial = await environment.reset()
+        action = PerformCharacterOrderAction(
+            target_id="entity-vendor", order="player_talk_to"
+        )
+        authorized = _authorized_for(initial, action)
+        monkeypatch.setitem(globals(), "NativeCommandAcknowledgement", answer)
+        transition = await execute_operation(
+            environment,
+            action,
+            command=CommandDispatchContext(
+                command_id="cmd-" + "9" * 32,
+                based_on_revision=initial.world_revision,
+                **authorized,
+            ),
+        )
+        assert transition.receipt.executed
+        assert "deferred terminal 'completed'" in transition.receipt.message
+        return transition.receipt.message
+
+    message = asyncio.run(scenario())
+
+    assert message.count(line) == 1
+    assert [message.count(name) for name in names] == [1] * 63
+    assert f"{names[-2]} and {names[-1]} refused: " in message
+    assert "Quiet refused, and Kenshi did not say why." in message
+    assert len(message) < 2000
+
+
 def test_accepted_character_order_waits_for_native_terminal_without_speed_key(
     tmp_path: Path,
 ) -> None:

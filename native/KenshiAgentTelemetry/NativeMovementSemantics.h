@@ -224,11 +224,16 @@ namespace KenshiAgentTelemetry
     bool LetOnePersonTalk(PartyT& party)
     {
         bool anybodyWaits = false;
+        bool anybodyTalks = false;
         for (unsigned int index = 0; index < party.Size(); ++index)
+        {
             anybodyWaits = anybodyWaits || party.WantsToTalk(index);
+            anybodyTalks = anybodyTalks || party.IsTalking(index);
+        }
         if (!anybodyWaits)
             return true;
-        if (!party.IsTalkOpen())
+        // Somebody who was not sent along with them may be talking instead.
+        if (!party.IsTalkOpen() || !anybodyTalks)
             return false;
         for (unsigned int index = 0; index < party.Size(); ++index)
         {

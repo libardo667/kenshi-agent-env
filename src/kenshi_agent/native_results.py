@@ -126,17 +126,33 @@ _MEANINGS: dict[str, str] = {
 }
 
 
-def explain_native_result(answer: NativeCommandAcknowledgement) -> str:
+def explain_native_result(
+    answer: NativeCommandAcknowledgement,
+    *,
+    already_told: NativeCommandAcknowledgement | None = None,
+) -> str:
     """The meaning of an answer, with a leading space, or nothing if it is plain.
 
     Kenshi has whoever cannot carry an order out say why, over their head. Those
-    are its own words, in the language the game is played in.
+    are its own words, in the language the game is played in. A whole squad can
+    say the same thing, so whoever does is named together. An order's last answer
+    names the same people as its first, so they are left out once told.
     """
 
     told = [meaning] if (meaning := _MEANINGS.get(answer.reason)) else []
+    known = already_told.refusals if already_told is not None else []
+    who_said: dict[str, list[str]] = {}
+    for refusal in answer.refusals:
+        if refusal not in known:
+            who_said.setdefault(refusal.line, []).append(refusal.character_name)
     told += [
-        f"{refusal.character_name} refused"
-        + (f': "{refusal.line}"' if refusal.line else ", and Kenshi did not say why.")
-        for refusal in answer.refusals
+        f"{_together(names)} refused"
+        + (f': "{line}"' if line else ", and Kenshi did not say why.")
+        for line, names in who_said.items()
     ]
     return "".join(f" {part}" for part in told)
+
+
+def _together(names: list[str]) -> str:
+    *others, last = names
+    return f"{', '.join(others)} and {last}" if others else last

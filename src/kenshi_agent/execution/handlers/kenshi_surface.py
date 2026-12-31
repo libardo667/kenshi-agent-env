@@ -1075,6 +1075,7 @@ class KenshiControlSurface:
                 semantic=semantic,
             )
         if await_terminal_without_playback:
+            first_answer = acknowledgement
             acknowledgement = await self._wait_for_native_terminal_acknowledgement(
                 acknowledgement,
                 timeout_seconds=deferred_terminal_timeout_seconds,
@@ -1082,7 +1083,7 @@ class KenshiControlSurface:
             messages.append(
                 "Native deferred terminal "
                 f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
-                + explain_native_result(acknowledgement)
+                + explain_native_result(acknowledgement, already_told=first_answer)
             )
             return self._accepted_native_terminal_receipt(
                 action=action,

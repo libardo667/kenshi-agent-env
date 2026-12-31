@@ -853,8 +853,9 @@ def test_patch7_character_handle_container_normalization_and_follow_move_suppres
     assert ("perform_character_order", "player_talk_to") in guard_semantics
 
 
+@pytest.mark.parametrize("one_talks", [False, True])
 @pytest.mark.parametrize("selected", [1, 2, 3])
-def test_sending_a_group_to_talk_says_that_each_of_them_will(selected: int) -> None:
+def test_sending_a_group_to_talk_says_who_will(selected: int, one_talks: bool) -> None:
     people = [
         CharacterState(
             id=f"char-{index}",
@@ -892,6 +893,7 @@ def test_sending_a_group_to_talk_says_that_each_of_them_will(selected: int) -> N
         *observation.telemetry.capabilities,
         "nearby.roles",
         "control.approach_dialogue_target",
+        *(["control.one_person_talks"] if one_talks else []),
     ]
     observation = observation.model_copy(
         update={
@@ -907,9 +909,12 @@ def test_sending_a_group_to_talk_says_that_each_of_them_will(selected: int) -> N
         if offer.target is not None and offer.target.target_id == "entity-trader"
     }
 
-    warning = f"One of the {selected} people selected will start this conversation"
+    # A mod from before it could call the others off has all of them talk.
+    one = f"One of the {selected} people selected will start this conversation"
+    everybody = f"All {selected} people selected will start this conversation"
     for semantic in ("player_talk_to", "approach_for_dialogue"):
-        assert (warning in described[semantic]) is (selected > 1)
+        assert (one in described[semantic]) is (selected > 1 and one_talks)
+        assert (everybody in described[semantic]) is (selected > 1 and not one_talks)
     assert "conversation" not in described["stay_close_to_target"]
 
 

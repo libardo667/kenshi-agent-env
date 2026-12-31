@@ -391,7 +391,8 @@ class OutcomeRecorder:
             intent=decision.intent,
             action=receipt.action,
             executed=receipt.executed,
-            receipt_message=receipt.message,
+            # The receipt in the run's log keeps all of it.
+            receipt_message=bounded_text(receipt.message, 2000),
             assessment=assessment,
             causal_revision_advanced=receipt.causal_revision_advanced,
             controller_verified=controller_verified,

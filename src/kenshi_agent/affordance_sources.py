@@ -848,14 +848,20 @@ MAX_ORDERS_OFFERED_PER_PERSON = None
 def _who_will_talk(telemetry: TelemetrySnapshot) -> str:
     """Who does the talking when several people are sent to one person.
 
-    Kenshi gives the order to everybody selected, and they would take turns, each
-    closing the trade window of the one before. The mod calls the others off once
-    one of them is talking.
+    Kenshi gives the order to everybody selected, and they take turns, each
+    closing the trade window of the one before. A mod that says so calls the
+    others off once one of them is talking. Older ones do not.
     """
 
     count = len(telemetry.selected_character_ids)
     if count < 2:
         return ""
+    if "control.one_person_talks" not in telemetry.capabilities:
+        return (
+            f" All {count} people selected will start this conversation, one after "
+            "another, and each closes the trade window of the one before. To trade, "
+            "select one person first."
+        )
     return (
         f" One of the {count} people selected will start this conversation, "
         "whoever gets there first, and the others come along. A shop then trades "

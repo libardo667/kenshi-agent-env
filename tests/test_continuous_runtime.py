@@ -1421,6 +1421,34 @@ def test_a_wait_ends_when_what_it_was_for_has_happened(
     assert shown.telemetry is not None and shown.telemetry.game.paused is False
 
 
+@pytest.mark.parametrize("length", [0, 2000, 2001, 50_000])
+def test_a_run_survives_a_receipt_of_any_length(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, length: int
+) -> None:
+    # Seventeen people without a splint kit once said so in 2,050 characters,
+    # and the record that holds 2,000 of them ended the run.
+    dispatch = SquadUnderWayEnvironment.dispatch
+
+    async def wordy(
+        self: SquadUnderWayEnvironment,
+        action: Action,
+        *,
+        command: CommandDispatchContext,
+        token: ExecutionToken | None = None,
+    ) -> Transition:
+        done = await dispatch(self, action, command=command, token=token)
+        receipt = done.receipt.model_copy(update={"message": "x" * length})
+        return done.model_copy(update={"receipt": receipt})
+
+    monkeypatch.setattr(SquadUnderWayEnvironment, "dispatch", wordy)
+    _, planner, message = run_under_way(tmp_path, WaitAction(seconds=20.0), trouble=None)
+
+    assert len(planner.shown) > 1
+    # Cut only when it has to be, and then it says so.
+    assert (message == "x" * length) is (length <= 2000)
+    assert message.endswith("[truncated]") is (length > 2000)
+
+
 def test_what_a_wait_may_be_for_does_not_end_a_walk(tmp_path: Path) -> None:
     walk = MoveInDirectionAction(
         bearing_degrees=90.0, distance_units=250.0, expected_effect="walk east"

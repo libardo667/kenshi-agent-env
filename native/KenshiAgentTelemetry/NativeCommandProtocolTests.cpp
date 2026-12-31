@@ -2447,8 +2447,9 @@ namespace
         std::vector<Caller> callers;
         int talking;
         int talks;
+        bool strangerTalks;
 
-        FakeCallers() : talking(-1), talks(0) {}
+        FakeCallers() : talking(-1), talks(0), strangerTalks(false) {}
 
         unsigned int Size() const
         {
@@ -2458,7 +2459,10 @@ namespace
         {
             return callers[index].talks;
         }
-        bool IsTalkOpen() const { return talking >= 0; }
+        bool IsTalkOpen() const
+        {
+            return strangerTalks || talking >= 0;
+        }
         bool IsTalking(unsigned int index) const
         {
             return talking == static_cast<int>(index);
@@ -2470,12 +2474,14 @@ namespace
         }
         void Frame(int frame)
         {
+            // Whoever comes next takes the conversation over.
             for (unsigned int index = 0; index < Size(); ++index)
             {
                 if (callers[index].talks && frame >= callers[index].arrives)
                 {
                     callers[index].talks = false;
                     talking = static_cast<int>(index);
+                    strangerTalks = false;
                     ++talks;
                     return;
                 }
@@ -2492,10 +2498,13 @@ namespace
         for (int second = 0; second < 4; ++second)
         for (int third = 0; third < 4; ++third)
         for (size_t size = 1; size <= 3; ++size)
+        for (int stranger = 0; stranger < 2; ++stranger)
         {
             const int times[] = {
                 arrivals[first], arrivals[second], arrivals[third] };
             FakeCallers party;
+            // Somebody who was sent on their own is talking to the same person.
+            party.strangerTalks = stranger == 1;
             bool anybodyArrives = false;
             for (size_t index = 0; index < size; ++index)
             {

@@ -32,13 +32,15 @@
             return (*selectedHandles)[index].getCharacter();
         }
 
-        // Nobody is called away from a fight, a conversation or another order.
+        // Nobody is called away from a fight, a conversation or another order,
+        // or while they are still getting to their feet.
         bool IsFreeToWalk(unsigned int index) const
         {
             Character* member = Member(index);
             return !member->isUnconcious() &&
                    !member->isInCombatMode(true, true) &&
                    !HoldsPlayerOrder(member) &&
+                   !IsGettingUp(member) &&
                    !IsExactDialogueTargetOpen((*selectedHandles)[index]);
         }
 

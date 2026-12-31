@@ -186,6 +186,10 @@
             "category": "action"
         },
         {
+            "name": "control.one_person_talks",
+            "category": "action"
+        },
+        {
             "name": "world.known_map_destinations",
             "category": "representation"
         },

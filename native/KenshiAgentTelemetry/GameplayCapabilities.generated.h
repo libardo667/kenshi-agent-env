@@ -57,6 +57,7 @@ namespace KenshiAgentTelemetry
             "control.travel_to_map_destination",
             "control.exit_current_building",
             "control.go_to_place",
+            "control.one_person_talks",
             "world.known_map_destinations",
             "world.places",
             "world.context_targets",

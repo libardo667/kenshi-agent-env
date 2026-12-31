@@ -2188,6 +2188,21 @@
         return tasks != NULL && tasks->hasPlayerOrders();
     }
 
+    // An order clears what somebody is at, and Kenshi does not count getting up
+    // as an order.
+    bool IsGettingUp(Character* character)
+    {
+        AI* ai = character->getAI();
+        AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+        if (tasks == NULL)
+            return false;
+        const TaskType goal = tasks->getCurrentGoal().key();
+        return goal == STAND_UP ||
+               goal == GET_UP_STAY_DOWN_THOUGH ||
+               goal == GET_UP_STAND_UP ||
+               goal == FORCE_GET_UP;
+    }
+
     bool AnySelectedWalkingToOrder(const std::vector<hand>& selectedHandles)
     {
         for (std::vector<hand>::const_iterator it = selectedHandles.begin();
@@ -2602,7 +2617,19 @@
         selection.task = task;
         selection.target = target;
         KenshiAgentTelemetry::OrderPartyThroughDoor(selection);
-        if (task == PLAYER_TALK_TO)
+        // Whoever gets an order of their own is no longer one of a party.
+        for (unsigned int index = 0; index < selectedHandles.size(); ++index)
+        {
+            for (size_t sent = g_sentToTalk.size(); sent-- > 0;)
+            {
+                if (SameHandleIdentity(
+                        g_sentToTalk[sent], selectedHandles[index]))
+                {
+                    g_sentToTalk.erase(g_sentToTalk.begin() + sent);
+                }
+            }
+        }
+        if (task == PLAYER_TALK_TO && selectedHandles.size() > 1)
         {
             g_sentToTalk = selectedHandles;
             g_sentToTalkTo = target->getHandle();
