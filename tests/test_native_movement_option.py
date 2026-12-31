@@ -1521,10 +1521,10 @@ def test_an_order_that_somebody_refuses_ends_with_their_words() -> None:
 @pytest.mark.parametrize(
     ("reason", "explained"),
     [
-        ("machine_output_full", "Its output is full"),
+        ("machine_output_full", "Whoever still has the order waits"),
         ("machine_inputs_empty", "run out of an input"),
         ("machine_cannot_produce", "cannot produce"),
-        ("machine_in_use", "Others have every place"),
+        ("machine_in_use", "Whoever still has the order waits"),
         ("order_waiting", "stands waiting"),
         ("movement_stalled", None),
     ],

@@ -74,7 +74,21 @@
         },
         "working_it": [
           "Zill"
-        ]
+        ],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -62900,
+            18080
+          ],
+          "Slowline": [
+            -62528,
+            16214
+          ]
+        }
       },
       {
         "telemetry_sequence": 303,
@@ -92,7 +106,21 @@
             "OPERATE_MACHINERY"
           ]
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -62900,
+            18080
+          ],
+          "Slowline": [
+            -62528,
+            16214
+          ]
+        }
       },
       {
         "telemetry_sequence": 304,
@@ -110,7 +138,21 @@
             "OPERATE_MACHINERY"
           ]
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -63056,
+            17957
+          ],
+          "Slowline": [
+            -62528,
+            16214
+          ]
+        }
       },
       {
         "telemetry_sequence": 317,
@@ -126,7 +168,21 @@
             "OPERATE_MACHINERY"
           ]
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -63563,
+            17430
+          ]
+        }
       },
       {
         "telemetry_sequence": 322,
@@ -144,7 +200,21 @@
         },
         "working_it": [
           "Slowline"
-        ]
+        ],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       }
     ]
   },
@@ -167,7 +237,21 @@
         },
         "working_it": [
           "Slowline"
-        ]
+        ],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       },
       {
         "telemetry_sequence": 489,
@@ -189,7 +273,21 @@
         },
         "working_it": [
           "Slowline"
-        ]
+        ],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       },
       {
         "telemetry_sequence": 561,
@@ -207,7 +305,21 @@
           ],
           "Slowline": []
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62539,
+            16224
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       }
     ]
   },
@@ -230,7 +342,21 @@
           ],
           "Slowline": []
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62544,
+            16235
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       }
     ],
     "printed_by_the_probe": {
@@ -276,7 +402,21 @@
             "LOOT_TARGET"
           ]
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62544,
+            16235
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       },
       {
         "telemetry_sequence": 969,
@@ -296,7 +436,21 @@
             "LOOT_TARGET"
           ]
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62544,
+            16235
+          ],
+          "Zill": [
+            -62822,
+            16336
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       },
       {
         "telemetry_sequence": 971,
@@ -316,7 +470,21 @@
             "LOOT_TARGET"
           ]
         },
-        "working_it": []
+        "working_it": [],
+        "positions_x_z": {
+          "Ruka": [
+            -62647,
+            16165
+          ],
+          "Zill": [
+            -63111,
+            16570
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       },
       {
         "telemetry_sequence": 983,
@@ -338,7 +506,21 @@
         },
         "working_it": [
           "Zill"
-        ]
+        ],
+        "positions_x_z": {
+          "Ruka": [
+            -63898,
+            17037
+          ],
+          "Zill": [
+            -62881,
+            18059
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       },
       {
         "telemetry_sequence": 992,
@@ -360,7 +542,21 @@
         },
         "working_it": [
           "Zill"
-        ]
+        ],
+        "positions_x_z": {
+          "Ruka": [
+            -62900,
+            18067
+          ],
+          "Zill": [
+            -62881,
+            18059
+          ],
+          "Slowline": [
+            -62931,
+            18080
+          ]
+        }
       }
     ],
     "printed_by_the_probe": {

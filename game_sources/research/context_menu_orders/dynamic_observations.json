@@ -265,7 +265,7 @@
       "acknowledgement": "cancelled/movement_stalled for Slowline at sequence 164 and for Zill at 705.",
       "later_engine_evidence": "Slowline stood without a goal but still held the order, and set out at 304 when Zill was sent away, and was working there at 322. Ruka and Zill held theirs from 489 while Slowline worked, and through the time that the deposit was full. Both set out by 971, once five Copper had been taken out. Zill got the place, and Ruka stopped beside it, still holding the order.",
       "final_disposition": "Kenshi keeps an order to work a machine that is taken or full. Whoever has it waits where they are and sets out without being told again. Whoever filled the deposit no longer held an order.",
-      "evidence_source": "Goals, orders, operators, output and receipts in the telemetry file.",
+      "evidence_source": "Goals, orders, positions, operators, output and receipts in the telemetry file.",
       "remaining_uncertainty": [
         "movement_stalled was a wrong answer here. The mod has since been changed to answer machine_in_use or machine_output_full, which has not been seen in a live world yet.",
         "Only this one small deposit was tried. Other machines, a missing input, and a save and load were not."
