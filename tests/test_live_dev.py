@@ -1842,49 +1842,51 @@ def test_recover_archives_a_crash_and_requires_explicit_dismissal(
     assert "--dismiss-crash" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("reporting", [True, False])
+@pytest.mark.parametrize("mod_state", ["readable", "unreadable", "silent", "missing"])
 def test_a_steam_error_stops_recovery_only_while_the_mod_is_silent(
-    monkeypatch: pytest.MonkeyPatch, reporting: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_state: str
 ) -> None:
-    did: list[str] = []
+    config = _native_launch_config(tmp_path)
+    mod = UnreadableSnapshotMod(tmp_path, readable=mod_state != "unreadable")
+    if mod_state == "silent":
+        old = json.loads(mod.telemetry_path.read_text())
+        old["captured_at"] = "2026-01-01T00:00:00Z"
+        mod.telemetry_path.write_text(json.dumps(old))
+    elif mod_state == "missing":
+        mod.telemetry_path.unlink()
+    archived: list[str] = []
 
     async def archive(_args: object, find_title: Any) -> int:
-        did.append(find_title(LaunchController(visible_titles=["Steam DLL Error"])))
+        archived.append(find_title(LaunchController(visible_titles=["Steam DLL Error"])))
         return 0
 
-    async def pause(*_args: object, **_kwargs: object) -> str:
-        did.append("pause")
-        return "loaded_paused"
-
-    read = TelemetryRead(
-        snapshot=launch_snapshot(3, paused=False),
-        age_seconds=0.0,
-        stale=not reporting,
-        path=Path("t"),
-    )
-    monkeypatch.setattr(live_dev, "load_config", lambda _: object())
+    monkeypatch.setattr(live_dev, "load_config", lambda _: config)
     monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
+    monkeypatch.setattr(live_dev, "_running_process_names", lambda: _KENSHI_RUNS)
     monkeypatch.setattr(
         live_dev,
         "_controller",
         lambda _: LaunchController(visible_titles=["Steam DLL Error", "Kenshi 1.0.65"]),
     )
-    monkeypatch.setattr(
-        live_dev, "_telemetry_read", lambda _: SimpleNamespace(read=lambda: read)
-    )
     monkeypatch.setattr(live_dev, "_crash", archive)
-    monkeypatch.setattr(live_dev, "_recover_kenshi_safe_state", pause)
     monkeypatch.setattr(
         live_dev,
         "DisplayTopologyController",
         lambda: SimpleNamespace(restore_if_stranded=lambda: (None, False)),
     )
 
-    result = asyncio.run(
-        live_dev._recover(live_dev.build_parser().parse_args(["recover"]))
-    )
+    async def scenario() -> None:
+        answering = asyncio.create_task(mod.answer())
+        await live_dev._recover(
+            live_dev.build_parser().parse_args(["recover", "--timeout", "2"])
+        )
+        answering.cancel()
 
-    assert (did, result) == ((["pause"], 0) if reporting else (["Steam DLL Error"], 3))
+    asyncio.run(scenario())
+
+    kenshi_is_up = mod_state in {"readable", "unreadable"}
+    assert mod.paused is kenshi_is_up
+    assert archived == ([] if kenshi_is_up else ["Steam DLL Error"])
 
 
 def test_launch_preflight_rejects_low_memory_before_profile_read(

@@ -1843,7 +1843,8 @@ def _session_failure(
     if startup_failure_title(controller) is None:
         return None
     try:
-        kenshi_is_up = not _telemetry_read(config).read().stale
+        # The clock alone, since a row that cannot be read is not silence.
+        kenshi_is_up = not _telemetry_read(config).read_clock().stale
     except TelemetryReadError:
         kenshi_is_up = False
     return None if kenshi_is_up else startup_failure_title
