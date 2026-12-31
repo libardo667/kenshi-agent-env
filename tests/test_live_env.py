@@ -1606,7 +1606,7 @@ def test_native_vendor_request_is_seen_by_watcher_before_matching_later_ack(
         assert transition.receipt.causal_revision_advanced is True
         assert transition.receipt.native_acknowledgement is not None
         assert transition.receipt.native_acknowledgement.command_id == command.command_id
-        assert "acknowledgement 'accepted'" in transition.receipt.message
+        assert "The order was given: issued." in transition.receipt.message
         assert "opened dialogue with the exact native target" in transition.receipt.message
 
     asyncio.run(scenario())
@@ -2493,7 +2493,7 @@ def test_a_whole_squad_that_refuses_is_named_once_and_in_one_breath(
             ),
         )
         assert transition.receipt.executed
-        assert "deferred terminal 'completed'" in transition.receipt.message
+        assert "The order went through: context_task_started." in transition.receipt.message
         return transition.receipt.message
 
     message = asyncio.run(scenario())

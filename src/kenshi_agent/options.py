@@ -38,7 +38,7 @@ from .core.transport import (
 from .core.world import WorldStateRevision
 from .input_boundary import ExecutionToken
 from .movement_ownership import has_keyed_native_movement_terminal
-from .native_results import explain_native_result
+from .native_results import tell_native_answer
 from .operation_definitions import definition_for, native_wire_command_for, wire_fields_for
 from .threat_response import (
     threat_response_authority_error,
@@ -67,12 +67,12 @@ TransitionOperation: TypeAlias = Callable[..., Coroutine[Any, Any, Transition]]
 def _terminal_state_reason(option_name: str, status: object, reason: str | None) -> str:
     """Say why the option ended, not merely that it did not succeed.
 
-    The option already holds the environment's own account - "Kenshi ended the
-    native movement as 'cancelled': selection_size_differs" - and this message
-    used to drop it, so a live abort reached the console as "has no successful
-    transition in state 'failed'" and the cause had to be dug out of the event
-    log. That is the same defect as a boundary that refuses without naming the
-    gate; it cost a whole diagnostic session once already.
+    The option already holds the environment's own account - "The order ended
+    unfinished: selection_size_differs" - and this message used to drop it, so a
+    live abort reached the console as "has no successful transition in state
+    'failed'" and the cause had to be dug out of the event log. That is the same
+    defect as a boundary that refuses without naming the gate; it cost a whole
+    diagnostic session once already.
     """
 
     status_value = getattr(status, "value", status)
@@ -692,10 +692,7 @@ class StatefulNativeMovementOption:
                     self.latest_observation = self.transition.observation.model_copy(deep=True)
                 if not self.transition.receipt.accepted and not self.transition.receipt.executed:
                     self.status = OptionStatus.FAILED
-                    self.reason = (
-                        "Native movement order was rejected without execution: "
-                        f"{self.transition.receipt.message}"
-                    )
+                    self.reason = self.transition.receipt.message
                     return self._poll_result()
                 receipt_acknowledgement = self.transition.receipt.native_acknowledgement
                 if (
@@ -767,10 +764,7 @@ class StatefulNativeMovementOption:
                 )
             else:
                 self.status = OptionStatus.SUCCEEDED
-                self.reason = (
-                    f"Kenshi finished this order: {acknowledgement.reason}."
-                    + explain_native_result(acknowledgement)
-                )
+                self.reason = tell_native_answer(acknowledgement)
         elif awaiting_dispatch_transition:
             self.reason = (
                 f"Kenshi ended the native movement as "
@@ -779,11 +773,7 @@ class StatefulNativeMovementOption:
             )
         else:
             self.status = OptionStatus.FAILED
-            self.reason = (
-                f"Kenshi ended the native movement as "
-                f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
-                + explain_native_result(acknowledgement)
-            )
+            self.reason = tell_native_answer(acknowledgement)
         return self._poll_result()
 
     async def cancel(self, reason: str) -> OptionPoll:
@@ -1033,10 +1023,7 @@ class StatefulApproachOption:
                     self.latest_observation = self.transition.observation.model_copy(deep=True)
                 if not self.transition.receipt.accepted and not self.transition.receipt.executed:
                     self.status = OptionStatus.FAILED
-                    self.reason = (
-                        "Approach order was rejected without execution: "
-                        f"{self.transition.receipt.message}"
-                    )
+                    self.reason = self.transition.receipt.message
                     return self._poll_result()
                 receipt_ack = self.transition.receipt.native_acknowledgement
                 if receipt_ack is not None:
@@ -1059,11 +1046,7 @@ class StatefulApproachOption:
                 )
             else:
                 self.status = OptionStatus.FAILED
-                self.reason = (
-                    f"Kenshi ended the native approach as "
-                    f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
-                    + explain_native_result(acknowledgement)
-                )
+                self.reason = tell_native_answer(acknowledgement)
             return self._poll_result()
 
         # Drive the deterministic monitor from the latest world state.

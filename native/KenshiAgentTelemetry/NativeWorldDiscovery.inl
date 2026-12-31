@@ -2184,7 +2184,8 @@
     std::string ReachedMachineIdleReason(
         Building* machine,
         TaskType orderedTask,
-        const std::vector<hand>& selectedHandles)
+        const std::vector<hand>& selectedHandles,
+        const std::vector<std::string>& selectedCharacterIds)
     {
         const float reachedDistance = 100.0f;
         KenshiAgentTelemetry::MachineSnapshot snapshot;
@@ -2192,7 +2193,8 @@
         const std::string reason = KenshiAgentTelemetry::MachineIdleReason(
             orderedTask == OPERATE_MACHINERY ||
                 orderedTask == OPERATE_AUTOMATIC_MACHINERY,
-            snapshot);
+            snapshot,
+            selectedCharacterIds);
         if (reason.empty())
             return "";
         for (std::vector<hand>::const_iterator it = selectedHandles.begin();

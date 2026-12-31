@@ -37,7 +37,7 @@ _PLAN_FAILURE_LABELS: dict[str, str] = {
     "plan_rejected": "PLAN REJECTED",
     "plan_patch_rejected": "PLAN PATCH REJECTED",
     "concurrent_planner_discarded": "PATCH ADVISORY DISCARDED",
-    "plan_aborted": "PLAN ABORTED",
+    "plan_aborted": "PLAN STOPPED EARLY",
 }
 _PLAN_FAILURE_SPEECH: dict[str, str] = {
     "plan_rejected": "The plan was rejected. I'm replanning.",
@@ -51,13 +51,13 @@ _PLAN_FAILURE_SPEECH: dict[str, str] = {
 }
 _PLAN_FAILURE_SUMMARY_LABELS: tuple[tuple[str, str], ...] = (
     ("plan_rejected", "rejected"),
-    ("plan_aborted", "aborted"),
+    ("plan_aborted", "stopped early"),
     ("plan_patch_rejected", "patch rejected"),
     ("concurrent_planner_discarded", "advisory discarded"),
 )
 _PLAN_FAILURE_LAST_LABELS: dict[str, str] = {
     "plan_rejected": "Last plan rejection",
-    "plan_aborted": "Last plan abort",
+    "plan_aborted": "Last plan stopped early",
     "plan_patch_rejected": "Last patch rejection",
     "concurrent_planner_discarded": "Last discarded advisory",
 }
@@ -317,7 +317,11 @@ class ConsoleDecisionReporter:
         step_id: str | None,
         reason: str,
     ) -> None:
-        """Make a rejected or aborted planning decision impossible to miss."""
+        """Make a planning failure impossible to miss, and say why a plan ended.
+
+        A plan also stops early in ordinary play, as when somebody refuses an
+        order, so that one is told without the alarm.
+        """
 
         label = _PLAN_FAILURE_LABELS.get(event_type)
         if label is None:
@@ -331,13 +335,17 @@ class ConsoleDecisionReporter:
         self._plan_failure_counts[event_type] += 1
         self._last_plan_failure[event_type] = failure
         step_detail = f" | step {step_id}" if step_id is not None else ""
-        self._write(
-            "\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n"
-            f"!!! {label} !!!\n"
-            f"step {step_index:02d} | {plan_id} v{plan_version}{step_detail}\n"
-            f"{reason}\n"
-            "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n\n"
-        )
+        where = f"step {step_index:02d} | {plan_id} v{plan_version}{step_detail}"
+        if event_type == "plan_aborted":
+            self._write(f"{label} | {where}\n{reason}\n\n")
+        else:
+            self._write(
+                "\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n"
+                f"!!! {label} !!!\n"
+                f"{where}\n"
+                f"{reason}\n"
+                "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n\n"
+            )
         self._say(_PLAN_FAILURE_SPEECH[event_type], key="result")
 
     def action_started(self, step_index: int, action: Action) -> None:

@@ -3149,39 +3149,42 @@ namespace
         }
 
         using KenshiAgentTelemetry::MachineIdleReason;
+        std::vector<std::string> sent;
+        sent.push_back("ruka");
+        sent.push_back("zill");
         // `deposit` is full and has an input loaded.
-        if (std::string(MachineIdleReason(true, deposit)) !=
+        if (std::string(MachineIdleReason(true, deposit, sent)) !=
             "machine_output_full")
         {
             return Fail("a full machine was not blamed for idle workers");
         }
-        if (!std::string(MachineIdleReason(false, deposit)).empty())
+        if (!std::string(MachineIdleReason(false, deposit, sent)).empty())
         {
             return Fail(
                 "a failed order to empty a full machine was told to empty it");
         }
         KenshiAgentTelemetry::MachineSnapshot idle = deposit;
         idle.outputFull = false;
-        if (!std::string(MachineIdleReason(true, idle)).empty())
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
             return Fail("a machine just emptied was still called full");
         idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
-        if (!std::string(MachineIdleReason(true, idle)).empty())
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
             return Fail("a machine with work to do was blamed for a stall");
         idle.productionState =
             KenshiAgentTelemetry::MACHINE_PRODUCTION_IMPOSSIBLE;
-        if (std::string(MachineIdleReason(true, idle)) !=
+        if (std::string(MachineIdleReason(true, idle, sent)) !=
             "machine_cannot_produce")
         {
             return Fail("a machine that cannot produce was not reported");
         }
         // Kenshi's recorded state lags behind the inputs in both directions.
         idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_STARVED;
-        if (!std::string(MachineIdleReason(true, idle)).empty())
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
             return Fail("a machine just supplied was still called starved");
         idle.productionState = KenshiAgentTelemetry::MACHINE_PRODUCTION_NORMAL;
         idle.inputs[0].amount = 0.0;
         idle.inputsEmpty = true;
-        if (std::string(MachineIdleReason(true, idle)) !=
+        if (std::string(MachineIdleReason(true, idle, sent)) !=
             "machine_inputs_empty")
         {
             return Fail("a machine out of an input was not reported");
@@ -3191,8 +3194,40 @@ namespace
         if (emptyJson.str().find("\"inputs_empty\":true") == std::string::npos)
             return Fail("a missing input was not reported as Kenshi has it");
         idle.inputs.clear();
-        if (!std::string(MachineIdleReason(true, idle)).empty())
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
             return Fail("a machine that takes no inputs was called starved");
+
+        idle.operatorCapacity = 2;
+        idle.currentOperatorIds.push_back("carp");
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
+            return Fail("a machine with a place left was called taken");
+        idle.currentOperatorIds.push_back("fence");
+        if (std::string(MachineIdleReason(true, idle, sent)) !=
+            "machine_in_use")
+        {
+            return Fail("a machine other people had taken was not reported");
+        }
+        if (!std::string(MachineIdleReason(false, idle, sent)).empty())
+            return Fail("an order to empty a machine was refused a place at it");
+        idle.currentOperatorsComplete = false;
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
+            return Fail("a machine was called taken by people nobody could name");
+        idle.currentOperatorsComplete = true;
+        idle.currentOperatorIds[1] = "zill";
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
+            return Fail("a machine was called taken by the people sent to it");
+        // Nothing comes out of a training dummy, and it can be taken all the same.
+        idle.currentOperatorIds[1] = "fence";
+        idle.produces = false;
+        if (std::string(MachineIdleReason(true, idle, sent)) !=
+            "machine_in_use")
+        {
+            return Fail("a taken machine that makes nothing was not reported");
+        }
+        idle.operatorCapacity = 0;
+        if (!std::string(MachineIdleReason(true, idle, sent)).empty())
+            return Fail("something nobody can operate was called taken");
+        idle.produces = true;
 
         idle.powerWanted = std::numeric_limits<double>::quiet_NaN();
         std::ostringstream oddJson;

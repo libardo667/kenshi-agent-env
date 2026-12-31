@@ -713,7 +713,8 @@
                             ReachedMachineIdleReason(
                                 contextTarget,
                                 g_activeNativeCommand.expectedTask,
-                                selectedHandles);
+                                selectedHandles,
+                                g_activeNativeCommand.selectedCharacterIds);
                         FinishActiveNativeCommand(
                             "cancelled",
                             idleReason.empty()
@@ -785,11 +786,13 @@
                 // let it go, and reporting that as `movement_stalled` sends the
                 // agent to look at pathing for a problem that was never there.
                 // A machine that cannot be worked is a third: whoever reached a
-                // full ore deposit is standing exactly where they were sent.
+                // full ore deposit, or one with no place left, is standing
+                // exactly where they were sent.
                 const std::string idleReason = ReachedMachineIdleReason(
                     g_activeNativeCommand.targetHandle.getBuilding(),
                     g_activeNativeCommand.expectedTask,
-                    selectedHandles);
+                    selectedHandles,
+                    g_activeNativeCommand.selectedCharacterIds);
                 FinishActiveNativeCommand(
                     "cancelled",
                     !idleReason.empty()

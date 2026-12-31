@@ -561,7 +561,7 @@ def format_event(record: dict[str, Any]) -> str | None:
         )
     if event_type == "plan_aborted":
         return (
-            f"!!! PLAN ABORTED !!! | {payload.get('plan_id', '?')} "
+            f"{step} | PLAN STOPPED EARLY | {payload.get('plan_id', '?')} "
             f"v{payload.get('plan_version', '?')} | "
             f"{payload.get('step_id', '?')}\n"
             f"{payload.get('reason', 'No reason given.')}\n"
@@ -638,7 +638,7 @@ _EVENT_CATEGORIES: dict[str, str] = {
     "plan_patch_rejected": "refused",
     "concurrent_planner_discarded": "refused",
     "plan_step_cancelled": "refused",
-    "plan_aborted": "error",
+    "plan_aborted": "refused",
     "action_rejected": "refused",
     "planner_error": "error",
     "replan_stalled": "safety",

@@ -161,24 +161,63 @@ namespace KenshiAgentTelemetry
         }
     }
 
+    namespace
+    {
+        // Every place is taken, and none of them by the people who were sent.
+        bool IsTakenByOthers(
+            const MachineSnapshot& machine,
+            const std::vector<std::string>& orderedCharacterIds)
+        {
+            // Somebody Kenshi lists but the mod cannot name may be one of them.
+            if (!machine.currentOperatorsComplete ||
+                machine.operatorCapacity <= 0 ||
+                machine.currentOperatorIds.size() <
+                    static_cast<std::size_t>(machine.operatorCapacity))
+            {
+                return false;
+            }
+            for (std::vector<std::string>::const_iterator it =
+                     orderedCharacterIds.begin();
+                 it != orderedCharacterIds.end();
+                 ++it)
+            {
+                if (std::find(
+                        machine.currentOperatorIds.begin(),
+                        machine.currentOperatorIds.end(),
+                        *it) != machine.currentOperatorIds.end())
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     const char* MachineIdleReason(
         bool orderedToWorkIt,
-        const MachineSnapshot& machine)
+        const MachineSnapshot& machine,
+        const std::vector<std::string>& orderedCharacterIds)
     {
-        if (!orderedToWorkIt || !machine.present || !machine.produces)
+        if (!orderedToWorkIt || !machine.present)
             return "";
-        // Asked of the stock, not of the recorded state. Kenshi records `full`
-        // and `starved` only when somebody works the machine and clears them
-        // on its next update. So the state misses a deposit that was full all
-        // along, and in a paused game it still says `full` just after one is
-        // emptied and `starved` just after a furnace is supplied.
-        if (machine.outputFull)
-            return "machine_output_full";
-        // A machine that takes no inputs cannot be out of them.
-        if (machine.inputsEmpty && !machine.inputs.empty())
-            return "machine_inputs_empty";
-        if (machine.productionState == MACHINE_PRODUCTION_IMPOSSIBLE)
-            return "machine_cannot_produce";
+        if (machine.produces)
+        {
+            // Asked of the stock, not of the recorded state. Kenshi records
+            // `full` and `starved` only when somebody works the machine and
+            // clears them on its next update. So the state misses a deposit
+            // that was full all along, and in a paused game it still says
+            // `full` just after one is emptied and `starved` just after a
+            // furnace is supplied.
+            if (machine.outputFull)
+                return "machine_output_full";
+            // A machine that takes no inputs cannot be out of them.
+            if (machine.inputsEmpty && !machine.inputs.empty())
+                return "machine_inputs_empty";
+            if (machine.productionState == MACHINE_PRODUCTION_IMPOSSIBLE)
+                return "machine_cannot_produce";
+        }
+        if (IsTakenByOthers(machine, orderedCharacterIds))
+            return "machine_in_use";
         return "";
     }
 

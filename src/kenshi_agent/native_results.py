@@ -8,7 +8,7 @@ codes to the planner adds its meaning from here.
 
 from __future__ import annotations
 
-from .core.telemetry import NativeCommandAcknowledgement
+from .core.telemetry import NativeCommandAcknowledgement, NativeCommandStatus
 
 _MEANINGS: dict[str, str] = {
     "machine_output_full": (
@@ -22,6 +22,14 @@ _MEANINGS: dict[str, str] = {
     "machine_cannot_produce": (
         "Somebody reached it, but Kenshi says this machine cannot produce as it is "
         "set up."
+    ),
+    "machine_in_use": (
+        "Somebody reached it, but others have every place at it, so there was "
+        "nothing to do. Use another one, or have somebody there do something else."
+    ),
+    "resource_operator_accepted": (
+        "Kenshi gave at least one of them a place at it. Anybody it had no place "
+        "for has nothing to do now, so read who is working it."
     ),
     "item_partly_transferred": (
         "Only some of them moved. The rest stayed where they were, most likely "
@@ -124,6 +132,27 @@ _MEANINGS: dict[str, str] = {
         "for. Read both before relying on either count."
     ),
 }
+
+
+_ENDINGS: dict[NativeCommandStatus, str] = {
+    NativeCommandStatus.ACCEPTED: "The order was given",
+    NativeCommandStatus.COMPLETED: "The order went through",
+    NativeCommandStatus.REJECTED: "The order was not carried out",
+    NativeCommandStatus.CANCELLED: "The order ended unfinished",
+}
+
+
+def tell_native_answer(
+    answer: NativeCommandAcknowledgement,
+    *,
+    already_told: NativeCommandAcknowledgement | None = None,
+) -> str:
+    """What became of an order, its code and what the code means."""
+
+    return (
+        f"{_ENDINGS[answer.status]}: {answer.reason}."
+        f"{explain_native_result(answer, already_told=already_told)}"
+    )
 
 
 def explain_native_result(

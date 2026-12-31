@@ -3487,7 +3487,7 @@ def test_hostility_does_not_preempt_a_normal_future_plan_step(tmp_path: Path) ->
         events = read_events(tmp_path / "events.jsonl")
         assert not any(event["event_type"] == "safety_preempted" for event in events)
         assert not any(event["event_type"] == "plan_aborted" for event in events)
-        assert "!!! PLAN ABORTED !!!" not in stream.getvalue()
+        assert "PLAN STOPPED EARLY" not in stream.getvalue()
 
     asyncio.run(scenario())
 

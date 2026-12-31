@@ -509,7 +509,7 @@ def test_a_transfer_that_failed_reports_the_mods_own_answer() -> None:
 
     full = asyncio.run(run("no_room", NativeCommandStatus.REJECTED))
     assert full.status is OperationStatus.FAILED
-    assert "'rejected': no_room" in full.reason
+    assert "not carried out: no_room" in full.reason
     assert "has no space for this item" in full.reason
 
     moved = asyncio.run(run("item_transferred", NativeCommandStatus.COMPLETED))

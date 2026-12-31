@@ -58,7 +58,7 @@ from ...core.transport import (
 )
 from ...core.world import WorldStateRevision
 from ...input_boundary import ExecutionToken
-from ...native_results import explain_native_result
+from ...native_results import tell_native_answer
 from ...operation_binders import (
     character_has_clearable_jobs,
     is_non_character_discovered_object,
@@ -1026,17 +1026,9 @@ class KenshiControlSurface:
             request_path = self.telemetry_reader.path.parent / NATIVE_COMMAND_REQUEST_FILE
             self._publish_native_command_request(request_path, request)
             primitive_count = 0
-            messages = [
-                "Published the atomic native request; the game-thread file watcher "
-                "dispatches it without desktop input."
-            ]
+            messages = []
             acknowledgement = await self._wait_for_native_acknowledgement(request)
-        acknowledgement_message = (
-            f"Native acknowledgement {acknowledgement.status.value!r} "
-            f"for {acknowledgement.command_id}: {acknowledgement.reason}."
-            + explain_native_result(acknowledgement)
-        )
-        messages.append(acknowledgement_message)
+        messages.append(tell_native_answer(acknowledgement))
 
         if acknowledgement.status == NativeCommandStatus.REJECTED:
             if stationary_speed_gear is not None:
@@ -1081,9 +1073,7 @@ class KenshiControlSurface:
                 timeout_seconds=deferred_terminal_timeout_seconds,
             )
             messages.append(
-                "Native deferred terminal "
-                f"{acknowledgement.status.value!r}: {acknowledgement.reason}."
-                + explain_native_result(acknowledgement, already_told=first_answer)
+                tell_native_answer(acknowledgement, already_told=first_answer)
             )
             return self._accepted_native_terminal_receipt(
                 action=action,

@@ -123,7 +123,8 @@ namespace KenshiAgentTelemetry
     // order to do that which failed must never be answered with it.
     const char* MachineIdleReason(
         bool orderedToWorkIt,
-        const MachineSnapshot& machine);
+        const MachineSnapshot& machine,
+        const std::vector<std::string>& orderedCharacterIds);
 
     // Writes `"machine":{...}`, or `"machine":null` when there is none.
     void AppendMachine(std::ostream& json, const MachineSnapshot& machine);

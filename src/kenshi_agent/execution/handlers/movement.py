@@ -49,7 +49,7 @@ from ...core.transport import (
     Transition,
 )
 from ...input_boundary import ExecutionToken
-from ...native_results import explain_native_result
+from ...native_results import tell_native_answer
 from ...operation_definitions import BoundOperation
 from ...options import (
     NativeMovementAction,
@@ -219,10 +219,7 @@ def _unconfirmed_ending(
 
     if acknowledgement is None:
         return "The mod gave no final answer for this action."
-    return (
-        f"The mod answered {acknowledgement.status.value!r}: "
-        f"{acknowledgement.reason}.{explain_native_result(acknowledgement)}"
-    )
+    return tell_native_answer(acknowledgement)
 
 
 @dataclass(frozen=True, slots=True)

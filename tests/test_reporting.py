@@ -160,14 +160,14 @@ def test_console_reporter_makes_plan_failures_immediate_and_summarizes_them() ->
     assert "!!! PLAN PATCH REJECTED !!!" in output
     assert "step find-shop" in output
     assert "!!! PATCH ADVISORY DISCARDED !!!" in output
-    assert "!!! PLAN ABORTED !!!" in output
+    assert "PLAN STOPPED EARLY | step 09 | plan-pc-9 v2 | step find-shop\n" in output
     assert "movement_stalled" in output
     assert (
-        "PLAN FAILURE SUMMARY | 1 rejected | 1 aborted | "
+        "PLAN FAILURE SUMMARY | 1 rejected | 1 stopped early | "
         "1 patch rejected | 1 advisory discarded"
     ) in output
     assert "Last plan rejection | plan-pc-8 v1" in output
-    assert "Last plan abort | plan-pc-9 v2 | step find-shop" in output
+    assert "Last plan stopped early | plan-pc-9 v2 | step find-shop" in output
 
     spoken = [text for text, _ in narrator.utterances]
     assert "The plan was rejected. I'm replanning." in spoken
