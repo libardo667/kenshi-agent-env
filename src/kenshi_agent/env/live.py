@@ -24,7 +24,7 @@ from ..final_safe_state import (
     ensure_final_safe_state,
 )
 from ..telemetry import TelemetryReader, TelemetryReadError
-from ..terminal_state import terminal_window_event, terminal_window_title
+from ..terminal_state import crash_window_title, terminal_window_event
 from .base import AgentEnvironment
 
 
@@ -112,7 +112,7 @@ class LiveEnvironment(AgentEnvironment):
         if self.controller.emergency_stop_pressed(self.emergency_stop_key):
             events.append("emergency_stop_detected")
         try:
-            terminal_title = terminal_window_title(self.controller)
+            terminal_title = crash_window_title(self.controller)
         except (OSError, RuntimeError, ValueError) as exc:
             events.append(f"Terminal-window probe failed: {type(exc).__name__}: {exc}")
         else:
@@ -157,7 +157,7 @@ class LiveEnvironment(AgentEnvironment):
         if self.controller.emergency_stop_pressed(self.emergency_stop_key):
             events.append("emergency_stop_detected")
         try:
-            terminal_title = terminal_window_title(self.controller)
+            terminal_title = crash_window_title(self.controller)
         except (OSError, RuntimeError, ValueError) as exc:
             events.append(f"Terminal-window probe failed: {type(exc).__name__}: {exc}")
         else:

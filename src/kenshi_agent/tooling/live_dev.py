@@ -60,7 +60,7 @@ from ..scenario_validation import (
     validate_current_scenario,
 )
 from ..telemetry import ClockRead, TelemetryRead, TelemetryReader, TelemetryReadError
-from ..terminal_state import crash_window_title, terminal_window_title
+from ..terminal_state import crash_window_title, startup_failure_title
 from .affordance_watch import (
     AffordanceMenu,
     current_menu,
@@ -233,10 +233,6 @@ def _controller(
     )
 
 
-def _terminal_window_title(controller: InputController) -> str | None:
-    return terminal_window_title(controller)
-
-
 async def _wait_until(
     predicate: Callable[[], bool],
     timeout: float,
@@ -250,7 +246,7 @@ async def _wait_until(
         if health_check is not None:
             health_check()
         try:
-            title = _terminal_window_title(controller)
+            title = startup_failure_title(controller)
         except (OSError, RuntimeError, ValueError):
             title = None
         if title is not None:
@@ -814,7 +810,7 @@ async def _dispatch_native_startup_command(
     while True:
         if health_check is not None:
             health_check()
-        terminal_title = _terminal_window_title(controller)
+        terminal_title = crash_window_title(controller)
         if terminal_title is not None:
             raise LaunchFailed(
                 f"Native {command} failed because {terminal_title!r} appeared."
@@ -866,7 +862,7 @@ async def _dispatch_native_startup_command(
     while time.monotonic() < deadline:
         if health_check is not None:
             health_check()
-        terminal_title = _terminal_window_title(controller)
+        terminal_title = crash_window_title(controller)
         if terminal_title is not None:
             raise LaunchFailed(
                 f"Native {command} failed because {terminal_title!r} appeared."
@@ -1133,7 +1129,7 @@ async def _dispatch_native_loaded_cleanup(
     while time.monotonic() < deadline:
         if health_check is not None:
             health_check()
-        terminal_title = _terminal_window_title(controller)
+        terminal_title = crash_window_title(controller)
         if terminal_title is not None:
             raise LaunchFailed(
                 f"Native {command} cleanup failed because {terminal_title!r} appeared."
@@ -1219,7 +1215,7 @@ async def _confirm_ready_to_play(
         if health_check is not None:
             health_check()
         try:
-            title = _terminal_window_title(controller)
+            title = crash_window_title(controller)
         except (OSError, RuntimeError, ValueError):
             title = None
         if title is not None:
@@ -1452,7 +1448,7 @@ async def _launch(
             verify_installed_authored_starts(authored_bundle, _kenshi_root())
         controller = _controller(config)
         try:
-            terminal_window_title = _terminal_window_title(controller)
+            terminal_window_title = startup_failure_title(controller)
         except (OSError, RuntimeError, ValueError):
             terminal_window_title = None
         try:
@@ -1790,7 +1786,8 @@ async def _close(args: argparse.Namespace) -> int:
     if crash_window_title(_controller(config)) is not None:
         print("Kenshi has crashed, so there is nothing left to pause or save.")
         return await _crash(
-            argparse.Namespace(config=_config_path(args), dismiss=True, timeout=args.timeout)
+            argparse.Namespace(config=_config_path(args), dismiss=True, timeout=args.timeout),
+            crash_window_title,
         )
     try:
         if args.save:
@@ -1832,18 +1829,38 @@ async def _close(args: argparse.Namespace) -> int:
         return 4
 
 
+def _session_failure(
+    config: AppConfig, controller: InputController
+) -> Callable[[InputController], str | None] | None:
+    """How to find the windows that ended this session, or None if none did.
+
+    A Steam error counts only while the mod is silent. Once it reports, Kenshi is
+    up, and Steam is complaining about something else.
+    """
+
+    if crash_window_title(controller) is not None:
+        return crash_window_title
+    if startup_failure_title(controller) is None:
+        return None
+    try:
+        kenshi_is_up = not _telemetry_read(config).read().stale
+    except TelemetryReadError:
+        kenshi_is_up = False
+    return None if kenshi_is_up else startup_failure_title
+
+
 async def _recover(args: argparse.Namespace) -> int:
     if not _windows_runtime():
         raise SystemExit("The live developer recovery command must run with Windows Python.")
     config = load_config(_config_path(args))
-    terminal_window_title = _terminal_window_title(_controller(config))
-    if terminal_window_title is not None:
+    find_title = _session_failure(config, _controller(config))
+    if find_title is not None:
         crash_args = argparse.Namespace(
             config=_config_path(args),
             dismiss=args.dismiss_crash,
             timeout=args.timeout,
         )
-        crash_result = await _crash(crash_args)
+        crash_result = await _crash(crash_args, find_title)
         if crash_result != 0:
             return crash_result
         if not args.dismiss_crash:
@@ -1905,7 +1922,7 @@ async def _doctor(args: argparse.Namespace) -> int:
     if not _windows_runtime():
         raise SystemExit("The live developer doctor must run with Windows Python.")
     config = load_config(_config_path(args))
-    if _terminal_window_title(_controller(config)) is None:
+    if startup_failure_title(_controller(config)) is None:
         return await _launch(args)
 
     crash_result = await _crash(
@@ -1913,7 +1930,8 @@ async def _doctor(args: argparse.Namespace) -> int:
             config=_config_path(args),
             dismiss=False,
             timeout=args.timeout,
-        )
+        ),
+        startup_failure_title,
     )
     if crash_result == 0:
         print(
@@ -2054,6 +2072,7 @@ async def _dismiss_crash_reporter(
 
 async def _dismiss_crash_session(
     probe: InputController,
+    find_title: Callable[[InputController], str | None],
     *,
     timeout_seconds: float,
     controller_for_title: Callable[[str], InputController],
@@ -2061,10 +2080,6 @@ async def _dismiss_crash_session(
 ) -> tuple[str, ...]:
     deadline = time.monotonic() + timeout_seconds
     dismissed: list[str] = []
-    # Steam's windows are its own business once Kenshi itself has crashed.
-    find_title = (
-        terminal_window_title if crash_window_title(probe) is None else crash_window_title
-    )
     while time.monotonic() < deadline:
         try:
             title = find_title(probe)
@@ -2096,13 +2111,15 @@ async def _dismiss_crash_session(
     )
 
 
-async def _crash(args: argparse.Namespace) -> int:
+async def _crash(
+    args: argparse.Namespace, find_title: Callable[[InputController], str | None]
+) -> int:
     if os.name != "nt":
         raise SystemExit("The crash recovery command must run with Windows Python.")
     config = load_config(_config_path(args))
     probe = _controller(config)
     try:
-        title = crash_window_title(probe) or _terminal_window_title(probe)
+        title = find_title(probe)
         if title is None:
             raise LaunchFailed(
                 "No terminal Kenshi crash window is visible; no evidence or input "
@@ -2126,6 +2143,7 @@ async def _crash(args: argparse.Namespace) -> int:
             return 0
         dismissed = await _dismiss_crash_session(
             probe,
+            find_title,
             timeout_seconds=args.timeout,
             controller_for_title=lambda current_title: _controller(
                 config,
@@ -2806,7 +2824,8 @@ def _run(args: argparse.Namespace) -> int:
         config = load_config(_config_path(args))
         process_names = _running_process_names()
         controller = _controller(config)
-        terminal_window_title = _terminal_window_title(controller)
+        # A launch looks out for Steam's errors itself.
+        terminal_window_title = crash_window_title(controller)
         telemetry = (
             _telemetry_read(config).read()
             if "kenshi_x64.exe" in process_names

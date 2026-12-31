@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from .control.base import InputController, PrimitiveInputAction
 from .core.capability import CapabilityDescriptor
 from .telemetry import TelemetryReader, TelemetryReadError
-from .terminal_state import terminal_window_title
+from .terminal_state import crash_window_title
 
 FinalPauseRequest = Callable[[], Awaitable[tuple[int, str]]]
 
@@ -55,7 +55,7 @@ def _terminal_window_failure(
     input_executed: bool = False,
 ) -> FinalSafeStateOutcome | None:
     try:
-        title = terminal_window_title(controller)
+        title = crash_window_title(controller)
     except (OSError, RuntimeError, ValueError) as exc:
         return FinalSafeStateOutcome(
             status=FinalSafeStateStatus.PAUSE_UNVERIFIED,

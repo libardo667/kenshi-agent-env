@@ -7,6 +7,8 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from unreadable_snapshot_mod import UnreadableSnapshotMod
@@ -30,6 +32,7 @@ from kenshi_agent.core.telemetry import (
 )
 from kenshi_agent.core.transport import ActionReceipt, NativeCommandRequest
 from kenshi_agent.telemetry import TelemetryRead, TelemetryReader, TelemetryReadError
+from kenshi_agent.terminal_state import crash_window_title
 from kenshi_agent.tooling import live_dev, overlay
 from kenshi_agent.tooling.dev_cli import parse_args, render_reference
 from kenshi_agent.tooling.gpu_events import GpuTdrDetected
@@ -472,13 +475,15 @@ def test_safe_close_requires_fresh_paused_idle_telemetry() -> None:
         )
 
 
+@pytest.mark.parametrize("others", [[], ["Steam - Error"]])
 def test_supported_close_pauses_natively_before_requesting_wm_close(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    others: list[str],
 ) -> None:
     async def scenario() -> None:
         config = _native_launch_config(tmp_path)
-        controller = LaunchController()
+        controller = LaunchController(visible_titles=[*others, "Kenshi 1.0.65 - x64"])
         command_id = "cmd-" + "1" * 32
         monkeypatch.setattr(live_dev, "new_command_id", lambda: command_id)
 
@@ -1730,6 +1735,7 @@ def test_crash_session_dismisses_each_exact_terminal_layer_before_exit() -> None
     async def scenario() -> None:
         dismissed = await live_dev._dismiss_crash_session(
             LayerController(),
+            crash_window_title,
             timeout_seconds=0.2,
             controller_for_title=lambda title: LayerController(title),
             process_names=lambda: (
@@ -1751,6 +1757,7 @@ def test_crash_session_never_force_terminates_a_lingering_process() -> None:
         with pytest.raises(LaunchFailed, match="no force-termination"):
             await live_dev._dismiss_crash_session(
                 LaunchController(visible_titles=[]),
+                crash_window_title,
                 timeout_seconds=0.01,
                 controller_for_title=lambda _: (_ for _ in ()).throw(
                     AssertionError("no terminal window may receive input")
@@ -1779,17 +1786,16 @@ def test_doctor_archives_a_terminal_crash_without_dismissing_it(
 ) -> None:
     calls: list[bool] = []
 
-    async def archive(args: object) -> int:
+    async def archive(args: object, _find_title: object) -> int:
         calls.append(args.dismiss)  # type: ignore[attr-defined]
         return 0
 
     monkeypatch.setattr(live_dev, "load_config", lambda _: object())
     monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
-    monkeypatch.setattr(live_dev, "_controller", lambda _: object())
     monkeypatch.setattr(
         live_dev,
-        "_terminal_window_title",
-        lambda _: "RE_Kenshi Crash Reporter",
+        "_controller",
+        lambda _: LaunchController(visible_titles=["RE_Kenshi Crash Reporter"]),
     )
     monkeypatch.setattr(live_dev, "_crash", archive)
     monkeypatch.setattr(
@@ -1810,17 +1816,16 @@ def test_recover_archives_a_crash_and_requires_explicit_dismissal(
 ) -> None:
     calls: list[bool] = []
 
-    async def archive(args: object) -> int:
+    async def archive(args: object, _find_title: object) -> int:
         calls.append(args.dismiss)  # type: ignore[attr-defined]
         return 0
 
     monkeypatch.setattr(live_dev, "load_config", lambda _: object())
     monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
-    monkeypatch.setattr(live_dev, "_controller", lambda _: object())
     monkeypatch.setattr(
         live_dev,
-        "_terminal_window_title",
-        lambda _: "RE_Kenshi Crash Reporter",
+        "_controller",
+        lambda _: LaunchController(visible_titles=["RE_Kenshi Crash Reporter"]),
     )
     monkeypatch.setattr(live_dev, "_crash", archive)
     monkeypatch.setattr(
@@ -1835,6 +1840,51 @@ def test_recover_archives_a_crash_and_requires_explicit_dismissal(
     assert asyncio.run(live_dev._recover(args)) == 3
     assert calls == [False]
     assert "--dismiss-crash" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("reporting", [True, False])
+def test_a_steam_error_stops_recovery_only_while_the_mod_is_silent(
+    monkeypatch: pytest.MonkeyPatch, reporting: bool
+) -> None:
+    did: list[str] = []
+
+    async def archive(_args: object, find_title: Any) -> int:
+        did.append(find_title(LaunchController(visible_titles=["Steam DLL Error"])))
+        return 0
+
+    async def pause(*_args: object, **_kwargs: object) -> str:
+        did.append("pause")
+        return "loaded_paused"
+
+    read = TelemetryRead(
+        snapshot=launch_snapshot(3, paused=False),
+        age_seconds=0.0,
+        stale=not reporting,
+        path=Path("t"),
+    )
+    monkeypatch.setattr(live_dev, "load_config", lambda _: object())
+    monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
+    monkeypatch.setattr(
+        live_dev,
+        "_controller",
+        lambda _: LaunchController(visible_titles=["Steam DLL Error", "Kenshi 1.0.65"]),
+    )
+    monkeypatch.setattr(
+        live_dev, "_telemetry_read", lambda _: SimpleNamespace(read=lambda: read)
+    )
+    monkeypatch.setattr(live_dev, "_crash", archive)
+    monkeypatch.setattr(live_dev, "_recover_kenshi_safe_state", pause)
+    monkeypatch.setattr(
+        live_dev,
+        "DisplayTopologyController",
+        lambda: SimpleNamespace(restore_if_stranded=lambda: (None, False)),
+    )
+
+    result = asyncio.run(
+        live_dev._recover(live_dev.build_parser().parse_args(["recover"]))
+    )
+
+    assert (did, result) == ((["pause"], 0) if reporting else (["Steam DLL Error"], 3))
 
 
 def test_launch_preflight_rejects_low_memory_before_profile_read(
@@ -3320,7 +3370,7 @@ def test_stop_closes_a_crashed_game_and_saves_nothing(
     import argparse
     calls: list[bool] = []
 
-    async def crash(args: argparse.Namespace) -> int:
+    async def crash(args: argparse.Namespace, _find_title: object) -> int:
         calls.append(args.dismiss)
         return 0
 

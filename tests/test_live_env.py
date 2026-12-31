@@ -416,6 +416,25 @@ def test_a_pause_during_a_run_needs_only_the_clock(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_a_steam_error_during_play_is_not_a_crash(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        telemetry = PulseTelemetry()
+        telemetry.paused = True
+        telemetry.capabilities = ["game.pause"]
+        controller = PulseController(
+            telemetry, visible_titles=["Kenshi 1.0.65", "Steam - Error"]
+        )
+        environment = live_environment(tmp_path, telemetry, controller)
+
+        observation = await environment.observe_without_capture()
+        outcome = await environment.close()
+
+        assert not any("terminal_window" in event for event in observation.events)
+        assert outcome.status == "pause_confirmed"
+
+    asyncio.run(scenario())
+
+
 def test_terminal_crash_invalidates_frozen_pause_and_emits_no_input(
     tmp_path: Path,
 ) -> None:

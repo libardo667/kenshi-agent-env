@@ -11,12 +11,12 @@
     "installed_dll_sha256": "8c46c59892aa8cc69009ef8b876c59264578bbf4cb83348d87e6dd2d34ec8e94",
     "note": "Both digests were taken from the installed files afterwards, with no installation in between."
   },
-  "selected": [
-    "Ruka",
-    "Zill",
-    "Slowline"
-  ],
   "one_person_talks": {
+    "selected": [
+      "Ruka",
+      "Zill",
+      "Slowline"
+    ],
     "command_id": "cmd-68f2d1e5eb1a4cc3b922b38c368f11a4",
     "order": "perform_character_order, PLAYER_TALK_TO the barman Carp",
     "steps": [
@@ -54,6 +54,9 @@
     "end": "The trade window was still open when the game was paused, at sequence 1911 or shortly before."
   },
   "one_place_at_a_deposit": {
+    "selected": [
+      "Slowline"
+    ],
     "target": "Small Copper Resource, with room for one",
     "note": "Seconds since the watch began, at 5x. All three were still on their way to work there from an order before it, and nobody had the place yet.",
     "steps": [
@@ -92,6 +95,14 @@
         ]
       },
       {
+        "seconds": 23.3,
+        "selected": [
+          "Ruka",
+          "Zill",
+          "Slowline"
+        ]
+      },
+      {
         "seconds": 33.5,
         "output": 2
       },
@@ -114,6 +125,11 @@
     "second_order": "The probe sent all three there once more, 12 seconds after the first such order. Neither the answer nor who was working changed."
   },
   "locked_shop": {
+    "selected": [
+      "Ruka",
+      "Zill",
+      "Slowline"
+    ],
     "order": "go_to_place, to the General Shop, locked for the night",
     "note": "Seconds since the watch began, at 5x.",
     "steps": [

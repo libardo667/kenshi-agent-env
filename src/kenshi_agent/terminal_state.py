@@ -15,12 +15,12 @@ CRASH_WINDOW_TITLES = frozenset(
         "re_kenshi crash reporter",
     }
 )
-# Steam shows these about any game, so they can appear while Kenshi runs well.
+# Steam shows these about any game. They matter only until Kenshi is up.
 _STEAM_ERROR_TITLES = frozenset({"steam - error", "steam dll error"})
 
 
-def terminal_window_title(controller: InputController) -> str | None:
-    """The title of a window that keeps Kenshi from starting or continuing."""
+def startup_failure_title(controller: InputController) -> str | None:
+    """The title of a window that keeps Kenshi from starting."""
 
     return _visible_title(controller, CRASH_WINDOW_TITLES | _STEAM_ERROR_TITLES)
 
