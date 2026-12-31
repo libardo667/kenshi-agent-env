@@ -3,7 +3,7 @@
   "kind": "reduced_live_evidence",
   "run_id": "20261231-waiting-for-a-place-by-hand",
   "source": {
-    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read goals, orders and operators from the telemetry and noted every change. Readings marked printed_by_the_probe come from what the probe scripts printed at the time, not from that list of changes."
+    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read goals, orders, positions and operators from the telemetry and noted every change. Readings marked printed_by_the_probe come from what the probe scripts printed at the time, not from that list of changes."
   },
   "provenance": {
     "source_commit": "eb7426f",

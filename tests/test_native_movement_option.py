@@ -1519,6 +1519,25 @@ def test_an_order_that_somebody_refuses_ends_with_their_words() -> None:
 
 
 @pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (NativeCommandStatus.CANCELLED, "machine_output_full"),
+        (NativeCommandStatus.CANCELLED, "machine_in_use"),
+        (NativeCommandStatus.CANCELLED, "order_waiting"),
+        (NativeCommandStatus.COMPLETED, "resource_operator_accepted"),
+    ],
+)
+def test_an_answer_about_people_who_wait_sends_the_agent_to_see_who_does(
+    status: NativeCommandStatus, reason: str
+) -> None:
+    """The mod can give each of these while somebody it was sent for holds no order."""
+
+    answer = context_acknowledgement(3, status).model_copy(update={"reason": reason})
+
+    assert "who still has this order" in tell_native_answer(answer)
+
+
+@pytest.mark.parametrize(
     ("reason", "explained"),
     [
         ("machine_output_full", "Whoever still has the order waits"),

@@ -14,7 +14,7 @@ _MEANINGS: dict[str, str] = {
     "machine_output_full": (
         "Its output is full, so there is nothing to do there until some is taken "
         "out. Whoever still has the order waits, and sets out without being told "
-        "again once there is room. Read who still has an order."
+        "again once there is room. Read who still has this order."
     ),
     "machine_inputs_empty": (
         "It has run out of an input, so there is nothing to do there until it is "
@@ -27,18 +27,18 @@ _MEANINGS: dict[str, str] = {
     "machine_in_use": (
         "Others have every place at it for now. Whoever still has the order waits "
         "where they are, and sets out without being told again once there is a "
-        "place, unless they get another order. Read who still has an order. "
+        "place, unless they get another order. Read who still has this order. "
         "Another machine may have room now."
     ),
     "order_waiting": (
         "There is nothing to do for this order right now. Whoever still has it "
         "stands waiting, and carries on with it once they can, unless they get "
-        "another order. Read who still has an order."
+        "another order. Read who still has this order."
     ),
     "resource_operator_accepted": (
         "Kenshi gave at least one of them a place at it. Whoever it had no place "
         "for waits for one if they still have the order, so read who is working it "
-        "and who still has an order."
+        "and who still has this order."
     ),
     "item_partly_transferred": (
         "Only some of them moved. The rest stayed where they were, most likely "
