@@ -3,7 +3,7 @@
   "kind": "reduced_live_evidence",
   "run_id": "20261231-waiting-for-a-place-by-hand",
   "source": {
-    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read goals, orders and operators from the telemetry and noted every change."
+    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read goals, orders and operators from the telemetry and noted every change. Readings marked printed_by_the_probe come from what the probe scripts printed at the time, not from that list of changes."
   },
   "provenance": {
     "source_commit": "eb7426f",
@@ -149,7 +149,7 @@
     ]
   },
   "three_for_one_place": {
-    "order": "OPERATE_MACHINERY for all three, sent after the first step. By the last step the output had reached five of five.",
+    "order": "OPERATE_MACHINERY for all three, sent after the first step.",
     "steps": [
       {
         "telemetry_sequence": 476,
@@ -212,7 +212,7 @@
     ]
   },
   "ordered_while_full": {
-    "order": "OPERATE_MACHINERY for Zill alone, sent after this step. It ended as cancelled/movement_stalled at sequence 705.",
+    "order": "OPERATE_MACHINERY for Zill alone, sent after this step.",
     "steps": [
       {
         "telemetry_sequence": 676,
@@ -232,10 +232,31 @@
         },
         "working_it": []
       }
-    ]
+    ],
+    "printed_by_the_probe": {
+      "before": {
+        "output_item": "Copper",
+        "output_quantity": 5,
+        "output_capacity": 5
+      },
+      "after": {
+        "telemetry_sequence": 705,
+        "acknowledgement": "cancelled/movement_stalled",
+        "has_player_orders": {
+          "Ruka": true,
+          "Zill": true,
+          "Slowline": false
+        },
+        "current_activity": {
+          "Ruka": null,
+          "Zill": null,
+          "Slowline": null
+        }
+      }
+    }
   },
   "room_was_made": {
-    "order": "Five Copper were taken out shortly before sequence 969. Nobody got a new order to work there.",
+    "order": "Slowline took Copper out between the first two steps. Nobody got a new order to work there.",
     "steps": [
       {
         "telemetry_sequence": 950,
@@ -341,6 +362,10 @@
           "Zill"
         ]
       }
-    ]
+    ],
+    "printed_by_the_probe": {
+      "request": "transfer_item, five Copper from the deposit to Slowline",
+      "reason": "item_transferred"
+    }
   }
 }

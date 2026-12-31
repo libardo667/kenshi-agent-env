@@ -1525,7 +1525,7 @@ def test_an_order_that_somebody_refuses_ends_with_their_words() -> None:
         ("machine_inputs_empty", "run out of an input"),
         ("machine_cannot_produce", "cannot produce"),
         ("machine_in_use", "Others have every place"),
-        ("order_waiting", "stand waiting"),
+        ("order_waiting", "stands waiting"),
         ("movement_stalled", None),
     ],
 )

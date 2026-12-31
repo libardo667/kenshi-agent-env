@@ -25,14 +25,14 @@ _MEANINGS: dict[str, str] = {
         "nothing to do there."
     ),
     "machine_in_use": (
-        "Others have every place at it for now. Whoever was sent keeps the order, "
-        "waits where they are, and sets out without being told again once there is a "
+        "Others have every place at it for now. Whoever still has the order waits "
+        "where they are, and sets out without being told again once there is a "
         "place, unless they get another order. Another machine may have room now."
     ),
     "order_waiting": (
-        "Kenshi keeps this order but has nothing for them to do for it yet, so they "
-        "stand waiting. They carry on with it once they can, unless they get "
-        "another order."
+        "There is nothing to do for this order right now. Whoever still has it "
+        "stands waiting, and carries on with it once they can, unless they get "
+        "another order. Read who still has an order."
     ),
     "resource_operator_accepted": (
         "Kenshi gave at least one of them a place at it. Anybody it had no place "
