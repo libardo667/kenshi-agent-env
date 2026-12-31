@@ -288,7 +288,11 @@ class Laptop:
                         "paused": not (self.fake / "playing").exists(),
                         "location_name": "The Hub",
                     },
-                    "roster": [{"name": "Ruka", "conscious": False}],
+                    "roster": [
+                        {"name": "Ruka", "conscious": False, "can_act": False},
+                        {"name": "Zill", "conscious": True, "can_act": False},
+                        {"name": "Slowline", "conscious": True, "can_act": True},
+                    ],
                 }
                 temporary = target.with_suffix(".tmp")
                 temporary.write_text(json.dumps(snapshot))
@@ -322,7 +326,10 @@ def test_status_reports_the_game_and_never_guesses_it_is_closed(laptop: Laptop) 
 
     laptop.flag("game-open")
     paused = laptop.remote("status")
-    assert "Kenshi  paused at The Hub, with Ruka (unconscious)" in paused.stdout
+    assert (
+        "Kenshi  paused at The Hub, with Ruka (unconscious), Zill (cannot act), Slowline\n"
+        in paused.stdout
+    )
 
     laptop.flag("mod-silent")
     assert "the mod is not reporting" in laptop.remote("status").stdout

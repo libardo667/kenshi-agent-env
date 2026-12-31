@@ -22,7 +22,7 @@ def visible_immediate_hostile(observation: Observation) -> bool:
         return False
     return any(
         entity.disposition.value == "hostile"
-        and entity.conscious is not False
+        and not entity.is_helpless
         and entity.visible is True
         and entity.distance is not None
         and entity.distance <= IMMEDIATE_THREAT_DISTANCE
@@ -110,7 +110,7 @@ def threat_response_authority_error(
         for entity in telemetry.nearby_entities
         if entity.disposition.value == "hostile"
         and entity.visible is True
-        and entity.conscious is not False
+        and not entity.is_helpless
         and entity.distance is not None
         and entity.distance <= IMMEDIATE_THREAT_DISTANCE
         and entity.position is not None
@@ -152,7 +152,7 @@ def withdrawal_move(
         for entity in telemetry.nearby_entities
         if entity.disposition.value == "hostile"
         and entity.visible is True
-        and entity.conscious is not False
+        and not entity.is_helpless
         and entity.distance is not None
         and entity.distance <= IMMEDIATE_THREAT_DISTANCE
         and entity.position is not None

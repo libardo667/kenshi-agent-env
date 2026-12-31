@@ -628,22 +628,34 @@ def _object_order_description(order: str, found: DiscoveredObject) -> str:
 
 
 def _locked_door_told(order: str, found: DiscoveredObject) -> str:
-    """What going through a locked door means, which its order does not say.
+    """What an order means for a lock, which its name does not say.
 
     On 31 December 2026 somebody was told to open the door of a shop that had shut
     for the night. They picked its lock, the guards knocked down the whole squad,
     and all three woke up in jail.
     """
 
-    if found.locked is not True or "door" not in order and "gate" not in order:
-        return ""
-    if "bash" in order:
-        return " It is locked, and this breaks it open."
-    told = " It is locked, so this means picking the lock."
-    if found.owner is not None and found.owner.protected_by_law:
+    picks = order == "pick_lock" or (order == "open_door" and found.locked is True)
+    crime = found.owner is not None and found.owner.protected_by_law is True
+    told = ""
+    if found.locked is True:
+        told = " It is locked"
+        if picks:
+            told += ", so this means picking the lock"
+        elif order.startswith("bash_"):
+            told += ", and this breaks it open"
+        told += "."
+    if picks and crime:
         told += (
-            " That is a crime, with a bounty of 1,000 cats, and guards who notice it"
-            " attack. A shop that is shut for the night opens again by day."
+            " Picking it is a crime, with a bounty of 1,000 cats, and guards who notice"
+            " it attack."
+        )
+        if found.locked is True:
+            told += " A shop that is shut for the night opens again by day."
+    elif found.locked is True and order.startswith("bash_") and crime:
+        told += (
+            " It is not known whether the law counts that as a crime, but the door"
+            " belongs to somebody it protects."
         )
     return told
 
@@ -864,7 +876,12 @@ def _character_order_description(
     """
 
     if isinstance(entity, NearbyEntity):
-        standing = "unconscious" if entity.conscious is False else "conscious"
+        if entity.conscious is False:
+            standing = "unconscious"
+        elif entity.is_helpless:
+            standing = "conscious, but carried, limp or playing dead"
+        else:
+            standing = "conscious"
         faction = entity.faction or "no faction"
         law = person_told(entity)
     else:

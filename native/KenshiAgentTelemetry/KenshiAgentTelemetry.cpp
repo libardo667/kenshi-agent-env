@@ -1153,8 +1153,10 @@ namespace
                          << ",\"y\":" << screenY << "},";
                 }
                 json << "\"visible\":" << JsonBool(hasScreenPosition) << ",";
-                json << "\"conscious\":" << JsonBool(!target->isUnconcious());
-                json << ",";
+                json << "\"conscious\":"
+                     << JsonBool(!target->isLiterallyUnconciousNotPretending())
+                     << ",";
+                json << "\"can_act\":" << JsonBool(!target->isUnconcious()) << ",";
                 KenshiAgentTelemetry::AppendLaw(
                     json,
                     &JsonEscape,

@@ -70,6 +70,11 @@ def member_changes(before: CharacterState, after: CharacterState) -> list[Teleme
         told.append(TelemetryChange(f"{name} was picked up and is being carried"))
     elif (before.carried, after.carried) == (True, False):
         told.append(TelemetryChange(f"{name} is no longer being carried"))
+    elif before.conscious is True and after.conscious is True and not after.carried:
+        if (before.can_act, after.can_act) == (True, False):
+            told.append(TelemetryChange(f"{name} is awake but lies limp or plays dead"))
+        elif (before.can_act, after.can_act) == (False, True):
+            told.append(TelemetryChange(f"{name} can act again"))
     # An older mod says nothing about loads, and nothing about `carried` either.
     if after.carried is not None and before.carrying_id != after.carrying_id:
         told.append(

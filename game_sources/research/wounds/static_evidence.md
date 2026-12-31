@@ -47,7 +47,8 @@ at the declared `0x2F8`, is `IN_BED`, it passes a deterioration rate of zero.
 when the `MedicalSystem` flag `unconcious` or `dead` is set, and also for somebody
 who is a ragdoll (`isRagdoll`), who is being carried (`_isBeingCarried`), or whose
 `getProneState` is 3 or higher. `Character::isLiterallyUnconciousNotPretending`
-(declared `0x5C9670`) reads those two flags alone. The mod exports the opposite of
-the second as `conscious` and of the first as `can_act`. In run
+(declared `0x5C9670`) reads those two flags alone. For the squad and for
+everybody nearby, the mod exports the opposite of the second as `conscious` and of the
+first as `can_act`. In run
 `20261231-refusals-01`, whose mod still used the first for `conscious`, an awake
 person seemed to lose consciousness each time somebody lifted them.

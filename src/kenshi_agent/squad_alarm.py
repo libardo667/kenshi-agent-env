@@ -42,6 +42,8 @@ class _Member:
     name: str
     alive: bool | None
     conscious: bool | None
+    taken: bool | None = None
+    """Whether somebody outside the squad has them on their shoulder."""
     fought_at: float | None = None
     last_order: str | None = None
     """What they were last seen doing for the player, until its end has been noted."""
@@ -63,6 +65,7 @@ class _News:
 
 
 _FIGHT = "got into a fight"
+_TAKEN = "got picked up by somebody outside the squad"
 _CAME_TO = "came to"
 _FIGHT_OVER = "stopped fighting"
 _OUT_OF_ORDERS = "ran out of orders"
@@ -130,9 +133,11 @@ class SquadWatch:
             )
         self._last = (telemetry.captured_at, telemetry.game.paused is False)
 
+        carried_by_us = {member.carrying_id for member in telemetry.roster}
         known_fights = [item for item in self._members.values() if self._fighting(item)]
         for member in telemetry.roster:
             self._see_member(member, telemetry.sequence, known_fights)
+            self._see_carrier(member, telemetry.sequence, carried_by_us)
             self._see_orders(member, telemetry.sequence)
         self._see_fight_end(telemetry.sequence)
 
@@ -172,6 +177,17 @@ class SquadWatch:
             seen.fought_at = self._played
             self._fighters.add(member.id)
             self._no_longer(member.id, _FIGHT_OVER)
+
+    def _see_carrier(
+        self, member: CharacterState, sequence: int, carried_by_us: set[str | None]
+    ) -> None:
+        if member.carried is None:
+            return
+        seen = self._members[member.id]
+        taken = member.carried and member.id not in carried_by_us
+        if taken and seen.taken is False and member.alive is not False:
+            self._news.append(_News(sequence, member.id, member.name, _TAKEN))
+        seen.taken = taken
 
     def _see_orders(self, member: CharacterState, sequence: int) -> None:
         seen = self._members[member.id]

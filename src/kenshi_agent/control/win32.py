@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import math
 import os
 import time
 from collections.abc import AsyncIterator
@@ -232,6 +233,7 @@ class Win32InputController(InputController):
     MOUSEEVENTF_ABSOLUTE = 0x8000
     SW_RESTORE = 9
     LISTENS_AFTER_SECONDS = 0.25
+    _came_forward_at = -math.inf
     SM_XVIRTUALSCREEN = 76
     SM_YVIRTUALSCREEN = 77
     SM_CXVIRTUALSCREEN = 78
@@ -560,16 +562,17 @@ class Win32InputController(InputController):
             return False
         return True
 
-    def _focus(self) -> bool:
-        """Bring Kenshi to the front, and say whether it was somewhere else."""
+    def _focus(self) -> None:
+        """Bring Kenshi to the front, and note when it came from behind."""
 
         hwnd = self._find_window()
         gained = bool(self.user32.GetForegroundWindow() != hwnd)
         self._focus_handle(hwnd, restore_window=True, strict=True)
+        if gained:
+            self._came_forward_at = time.monotonic()
         if self._lease_active:
             self._expected_foreground = hwnd
             self._lease_kenshi_foreground = hwnd
-        return gained
 
     async def _focus_until_it_listens(self, *, safety_override: bool) -> None:
         """Bring Kenshi to the front, and wait until it hears what is pressed.
@@ -579,13 +582,25 @@ class Win32InputController(InputController):
         pressed a tenth of a second later never in 7.
         """
 
-        if not self._focus():
-            return
-        await asyncio.sleep(self.LISTENS_AFTER_SECONDS)
-        if self._lease_active and self.user_input_detected() and not safety_override:
-            raise RuntimeError("User input resumed; yielding the planned input turn.")
-        # Somebody may have gone elsewhere meanwhile, and the key is not for there.
-        self._focus()
+        give_up_at = time.monotonic() + 4 * self.LISTENS_AFTER_SECONDS
+        while True:
+            # Each time round, because somebody may have gone elsewhere meanwhile:
+            # the key is not for there, and Kenshi is deaf again once it is back.
+            self._focus()
+            now = time.monotonic()
+            deaf_for = self._came_forward_at + self.LISTENS_AFTER_SECONDS - now
+            if deaf_for <= 0:
+                return
+            if now >= give_up_at:
+                if safety_override:
+                    # Better tried than not. Who asked for it checks what it did.
+                    return
+                raise RuntimeError(
+                    "Kenshi did not stay in front for long enough to hear a key."
+                )
+            await asyncio.sleep(deaf_for)
+            if self._lease_active and self.user_input_detected() and not safety_override:
+                raise RuntimeError("User input resumed; yielding the planned input turn.")
 
     def focus_window(self) -> None:
         self._focus()

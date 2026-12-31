@@ -32,7 +32,8 @@ class Squad:
         self.fighting: set[str] = set()
         self.unconscious: set[str] = set()
         self.dead: set[str] = set()
-        self.carried: set[str] = set()
+        self.carried: dict[str, str | None] = {}
+        """Who is carried, and which of the squad does it, if any of them."""
         self.orders: dict[str, str | None] = {}
         self.at = {"Zill": 0.0, "Ruka": 5.0}
         self.stale = False
@@ -58,8 +59,12 @@ class Squad:
                             name=name,
                             alive=name not in self.dead,
                             conscious=name not in self.unconscious | self.dead,
-                            can_act=name not in self.unconscious | self.dead | self.carried,
+                            can_act=name
+                            not in self.unconscious | self.dead | self.carried.keys(),
                             carried=name in self.carried,
+                            carrying_id=next(
+                                (who for who, by in self.carried.items() if by == name), None
+                            ),
                             in_combat=name in self.fighting,
                             work=working_on(self.orders.get(name)),
                             position=Vec3(x=x, y=0.0, z=0.0),
@@ -396,9 +401,41 @@ def test_somebody_awake_who_is_carried_neither_passes_out_nor_finishes_anything(
     squad = Squad()
     squad.orders = {"Zill": "Walk"}
     squad.live(3)
-    squad.carried, squad.orders = {"Zill"}, {}
+    squad.carried, squad.orders = {"Zill": "Ruka"}, {}
     squad.live(5)
-    squad.carried = set()
+    squad.carried = {}
     squad.live(5)
     assert squad.watch.news is None
     assert squad.watch.worth_waiting_for is None
+
+
+@pytest.mark.parametrize("unconscious", [set(), {"Zill"}])
+def test_a_stranger_carrying_somebody_off_is_news(unconscious: set[str]) -> None:
+    squad = Squad()
+    squad.unconscious = unconscious
+    squad.live(3)
+    squad.decide()
+    squad.carried = {"Zill": None}
+    squad.live(2)
+    assert squad.watch.news == "Zill got picked up by somebody outside the squad"
+    squad.decide()
+    squad.live(5)
+    assert squad.watch.news is None
+    # From a friend's shoulder onto a stranger's is the same news again.
+    squad.carried = {"Zill": "Ruka"}
+    squad.live(2)
+    assert squad.watch.news is None
+    squad.carried = {"Zill": None}
+    squad.live(2)
+    assert squad.watch.news == "Zill got picked up by somebody outside the squad"
+
+
+def test_a_knockout_is_news_for_somebody_already_carried() -> None:
+    squad = Squad()
+    squad.live(3)
+    squad.carried = {"Zill": "Ruka"}
+    squad.live(2)
+    squad.decide()
+    squad.unconscious = {"Zill"}
+    squad.live(2)
+    assert squad.watch.news == "Zill lost consciousness"

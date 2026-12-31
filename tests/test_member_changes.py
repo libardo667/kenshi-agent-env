@@ -212,6 +212,16 @@ def test_the_end_of_a_treatment_is_told() -> None:
             "Zill is no longer being carried",
         ),
         (
+            {"can_act": True, "carried": False},
+            {"can_act": False, "carried": False},
+            "Zill is awake but lies limp or plays dead",
+        ),
+        (
+            {"can_act": False, "carried": False},
+            {"can_act": True, "carried": False},
+            "Zill can act again",
+        ),
+        (
             {"carried": False, "carrying_id": None},
             {"carried": False, "carrying_id": "char-ruka"},
             "Zill carries somebody now",

@@ -395,14 +395,23 @@ def test_a_locked_door_says_what_opening_it_means() -> None:
         return offer.description
 
     assert "picking the lock" in told("OPEN_DOOR", theirs, True)
-    assert "a crime, with a bounty of 1,000 cats" in told("OPEN_DOOR", theirs, True)
+    for order in ("OPEN_DOOR", "PICK_LOCK"):
+        assert "a crime, with a bounty of 1,000 cats" in told(order, theirs, True)
+    # A chest has a lock too, and the mod does not call it a door.
+    assert "a crime, with a bounty of 1,000 cats" in told("PICK_LOCK", theirs, None)
+    assert "crime" not in told("PICK_LOCK", outlaws, True)
     assert "picking the lock" in told("OPEN_DOOR", outlaws, True)
     assert "crime" not in told("OPEN_DOOR", outlaws, True)
     assert "breaks it open" in told("BASH_DOOR_PLAYER_ORDER", theirs, True)
+    assert "not known whether" in told("BASH_DOOR_PLAYER_ORDER", theirs, True)
+    assert "not known whether" not in told("BASH_DOOR_PLAYER_ORDER", outlaws, True)
+    # Other orders on that door do not touch the lock the way a thief does.
+    for order in ("LOCK_DOOR", "CLOSE_DOOR", "LOOK_AT"):
+        assert "It is locked." in told(order, theirs, True)
+        assert "crime" not in told(order, theirs, True)
     # An open door, or a mod that does not say, is no reason to warn anybody.
     assert "lock" not in told("OPEN_DOOR", theirs, False)
     assert "lock" not in told("OPEN_DOOR", theirs, None)
-    assert "lock" not in told("LOOK_AT", theirs, True)
 
 
 def test_agent_adviser_and_record_all_get_everybodys_standing() -> None:

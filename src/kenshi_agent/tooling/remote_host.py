@@ -235,7 +235,11 @@ class Host:
             "location": world.get("location_name"),
             "money": world.get("money"),
             "squad": [
-                {"name": member.get("name"), "conscious": member.get("conscious")}
+                {
+                    "name": member.get("name"),
+                    "conscious": member.get("conscious"),
+                    "can_act": member.get("can_act"),
+                }
                 for member in latest.get("roster") or []
             ],
         }

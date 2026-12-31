@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from kenshi_agent.affordance_sources import _trade_window_offers
+from kenshi_agent.affordance_sources import _character_order_description, _trade_window_offers
 from kenshi_agent.affordances import bind_affordance, offered_affordances, selection_for
 from kenshi_agent.approach import ApproachMonitor
 from kenshi_agent.config import SafetyConfig
@@ -495,6 +495,20 @@ def test_unconscious_hostiles_and_injured_unselected_squadmates_do_not_veto_acti
     status = monitor.begin(ko_only_obs)
     assert status.hostile_in_threat_range is False
     assert visible_immediate_hostile(ko_only_obs) is False
+
+    # Nor is one who is awake and can do nothing, whom the menu does not call unconscious.
+    limp = ko_bandit.model_copy(update={"conscious": True, "can_act": False})
+    limp_obs = ko_only_obs.model_copy(
+        update={
+            "telemetry": ko_only_obs.telemetry.model_copy(  # type: ignore[union-attr]
+                update={"nearby_entities": [limp, vendor]}
+            )
+        }
+    )
+    assert visible_immediate_hostile(limp_obs) is False
+    assert monitor.begin(limp_obs).hostile_in_threat_range is False
+    assert "conscious, but carried, limp" in _character_order_description("loot_target", limp)
+    assert "unconscious" in _character_order_description("loot_target", ko_bandit)
 
     active_bandit = ko_bandit.model_copy(
         update={

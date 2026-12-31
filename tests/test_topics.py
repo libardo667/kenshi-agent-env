@@ -184,6 +184,7 @@ def test_every_topic_can_be_traced_to_something_in_this_repository() -> None:
         }])),
         ("machines_and_mining", _telemetry(discovered_objects=[_thing("refinery")])),
         ("health_and_food", _telemetry(_person(conscious=False))),
+        ("health_and_food", _telemetry(_person(conscious=True, can_act=False))),
         ("health_and_food", _telemetry(_person(hunger=1.9))),
         ("health_and_food", _telemetry(_person(body_parts=[{
             "name": "Chest", "current_hp": 40.0, "max_hp": 100.0, "treated_hp": 0.0,
@@ -472,7 +473,7 @@ def test_the_names_of_missing_topics_push_nobody_out() -> None:
         assert len(payload["topics"].get("did_not_fit", [])) == len(observation.topics.open)
         return len(payload["telemetry"]["nearby_entities"])
 
-    for room in (400, 800, 1_600, 3_200):
+    for room in (500, 800, 1_600, 3_200):
         assert 0 < people(unguided, room) == people(guided, room) < 40
 
 

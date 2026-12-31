@@ -461,6 +461,8 @@ class NearbyEntity(StrictModel):
     screen_position: Vec2 | None = None
     visible: bool | None = None
     conscious: bool | None = None
+    # False also for somebody awake who is carried, lies limp or plays dead.
+    can_act: bool | None = None
     law: LawStanding | None = None
     # Whether the law protects their faction from the selected person.
     protected_by_law: bool | None = None
@@ -473,6 +475,12 @@ class NearbyEntity(StrictModel):
     # entity is silence, not a denial.
     advertised_tasks: list[AdvertisedTask] = Field(default_factory=list, max_length=64)
     advertised_tasks_probed: bool = False
+
+    @property
+    def is_helpless(self) -> bool:
+        """Whether they are known to be unable to do anything just now."""
+
+        return self.conscious is False or self.can_act is False
 
     def orderable_task_names(self) -> tuple[str, ...]:
         """Lowercased task names this person currently affords, wire-ready.

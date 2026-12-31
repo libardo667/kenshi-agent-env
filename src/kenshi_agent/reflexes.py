@@ -31,6 +31,7 @@ def _can_shift_into_nearby_body(observation: Observation) -> bool:
         bool(entity.id and entity.name)
         and entity.is_animal is not True
         and entity.conscious is True
+        and not entity.is_helpless
         and entity.disposition != Disposition.HOSTILE
         for entity in telemetry.nearby_entities
     )

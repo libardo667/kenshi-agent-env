@@ -5462,6 +5462,18 @@
           "default": null,
           "title": "Conscious"
         },
+        "can_act": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Can Act"
+        },
         "law": {
           "anyOf": [
             {

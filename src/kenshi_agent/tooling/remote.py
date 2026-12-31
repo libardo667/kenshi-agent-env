@@ -181,7 +181,14 @@ def render_status(state: dict[str, Any]) -> list[str]:
         if game.get("location"):
             described += f" at {game['location']}"
         squad = ", ".join(
-            f"{member['name']}{'' if member['conscious'] else ' (unconscious)'}"
+            member["name"]
+            + (
+                " (unconscious)"
+                if not member["conscious"]
+                else " (cannot act)"
+                if member.get("can_act") is False
+                else ""
+            )
             for member in game["squad"]
         )
         if squad:

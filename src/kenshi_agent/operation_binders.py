@@ -507,6 +507,7 @@ def _body_is_shiftable(entity: NearbyEntity) -> bool:
         entity.kind == "character"
         and entity.is_animal is False
         and entity.conscious is True
+        and not entity.is_helpless
         and entity.disposition is not Disposition.HOSTILE
         and entity.id
     )

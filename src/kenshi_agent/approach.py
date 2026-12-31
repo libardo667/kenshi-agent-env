@@ -66,7 +66,7 @@ def _hostile_in_range(observation: Observation, threat_distance: float) -> bool:
         return False
     return any(
         entity.disposition is Disposition.HOSTILE
-        and entity.conscious is not False
+        and not entity.is_helpless
         and entity.distance is not None
         and entity.distance <= threat_distance
         for entity in telemetry.nearby_entities

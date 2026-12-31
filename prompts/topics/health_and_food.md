@@ -20,8 +20,8 @@ Read from the game itself:
   maximum is above, or when they starve completely.
 - `roster_wounds` says for everybody which of this applies and how close it is.
 - `conscious` says whether somebody is knocked out, and `can_act` whether they can
-  do anything just now. Somebody awake who is carried can do nothing until their
-  carrier puts them down with `put_down_object`.
+  do anything just now. Somebody awake can do nothing while they lie limp, play
+  dead or are carried. A carrier puts them down with `put_down_object`.
 
 What players report:
 

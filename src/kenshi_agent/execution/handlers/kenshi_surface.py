@@ -2038,6 +2038,7 @@ class KenshiControlSurface:
             not isinstance(target, NearbyEntity)
             or not target.is_dialogue_target()
             or target.conscious is not True
+            or target.is_helpless
         ):
             return (
                 "Native command target lacks exact current conscious non-hostile "

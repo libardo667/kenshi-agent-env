@@ -102,7 +102,7 @@ def _trade_and_money(telemetry: TelemetrySnapshot) -> str | None:
     traders = [
         person.name
         for person in telemetry.nearby_entities
-        if person.conscious is not False and person.is_confirmed_vendor()
+        if not person.is_helpless and person.is_confirmed_vendor()
     ]
     return f"Trading nearby: {_named(traders)}." if traders else None
 
@@ -134,9 +134,9 @@ def _health_and_food(telemetry: TelemetrySnapshot) -> str | None:
     if names := _those(
         telemetry,
         lambda member: member.alive is not False
-        and (member.conscious is False or member.crippled is True),
+        and (member.is_helpless or member.crippled is True),
     ):
-        return f"Knocked out or crippled: {names}."
+        return f"Knocked out, crippled or unable to act: {names}."
     if names := _those(
         telemetry,
         lambda member: nutrition_status(member.hunger)
@@ -152,7 +152,7 @@ def _fighting(telemetry: TelemetrySnapshot) -> str | None:
     hostile = [
         person.name
         for person in telemetry.nearby_entities
-        if person.disposition is Disposition.HOSTILE and person.conscious is not False
+        if person.disposition is Disposition.HOSTILE and not person.is_helpless
     ]
     return f"Hostile nearby: {_named(hostile)}." if hostile else None
 

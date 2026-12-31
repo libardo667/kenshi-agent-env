@@ -300,6 +300,43 @@ def test_kenshi_hears_a_safety_key_even_when_it_had_stopped_listening(deaf: bool
     assert kenshi.front == kenshi.KENSHI
 
 
+def test_kenshi_hears_a_key_after_somebody_went_elsewhere_and_back() -> None:
+    kenshi = DeafKenshi(deaf=True)
+
+    async def press() -> None:
+        asyncio.get_running_loop().call_later(0.15, setattr, kenshi, "front", 99)
+        await kenshi.execute_safety(KeyAction(key="f5"))
+
+    asyncio.run(press())
+
+    assert kenshi.heard == [False, True]
+
+
+def test_kenshi_hears_a_key_right_after_a_picture_was_taken_of_it() -> None:
+    kenshi = DeafKenshi(deaf=False)
+    kenshi.front = 99
+    kenshi.focus_window()
+
+    asyncio.run(kenshi.execute(KeyAction(key="f5")))
+
+    assert kenshi.heard == [False, True]
+
+
+def test_a_key_is_not_sent_to_a_kenshi_that_never_stays_in_front() -> None:
+    class Restless(DeafKenshi):
+        def SetForegroundWindow(self, hwnd: int) -> bool:
+            asyncio.get_running_loop().call_soon(setattr, self, "front", 99)
+            return super().SetForegroundWindow(hwnd)
+
+    kenshi = Restless(deaf=False)
+    kenshi.front = 99
+
+    with pytest.raises(RuntimeError, match="did not stay in front"):
+        asyncio.run(kenshi.execute(KeyAction(key="f5")))
+
+    assert kenshi.heard == []
+
+
 def test_a_safety_key_is_still_sent_where_there_is_no_taskbar() -> None:
     kenshi = DeafKenshi(deaf=False, taskbar=False)
 
