@@ -2540,46 +2540,66 @@ namespace
         return left == right;
     }
 
-    // Every three orders in a row to some of three people, to talk or not. Each
-    // person belongs with whoever got the same last order, and with nobody else.
+    struct RefusedBy
+    {
+        const int* answers;
+
+        bool operator()(const int& person) const
+        {
+            return answers[person] == 2;
+        }
+    };
+
+    // Every three orders in a row to three people, to talk or not, where each
+    // of them is not asked (0), takes the order (1) or refuses it (2). Each
+    // person belongs with whoever took the same last order, and nobody else.
     int TestNativePartiesSentToTalk()
     {
-        const unsigned int KINDS = 14;
+        const unsigned int KINDS = 54;
         for (unsigned int run = 0; run < KINDS * KINDS * KINDS; ++run)
         {
             const unsigned int orders[] = {
                 run % KINDS, run / KINDS % KINDS, run / KINDS / KINDS };
             std::vector<KenshiAgentTelemetry::SentToTalk<int> > parties;
-            int lastOrder[] = { -1, -1, -1 };
+            int lastTaken[] = { -1, -1, -1 };
+            bool isTogether[] = { false, false, false };
             for (int order = 0; order < 3; ++order)
             {
-                const unsigned int who = orders[order] / 2 + 1;
-                std::vector<int> people;
+                const unsigned int who = orders[order] / 2;
+                const int answers[] = {
+                    static_cast<int>(who % 3),
+                    static_cast<int>(who / 3 % 3),
+                    static_cast<int>(who / 9) };
+                const bool isTalk = orders[order] % 2 == 1;
+                std::vector<int> asked;
+                int taken = 0;
                 for (int person = 0; person < 3; ++person)
                 {
-                    if ((who & (1u << person)) != 0)
+                    if (answers[person] != 0)
+                        asked.push_back(person);
+                    if (answers[person] == 1)
                     {
-                        people.push_back(person);
-                        lastOrder[person] = order;
+                        lastTaken[person] = order;
+                        ++taken;
                     }
                 }
+                isTogether[order] = isTalk && taken > 1;
+                RefusedBy hasRefused = { answers };
                 KenshiAgentTelemetry::RememberOrderToPerson(
                     parties,
-                    people,
+                    asked,
                     100 + order,
-                    orders[order] % 2 == 1,
-                    IsSamePerson);
+                    isTalk,
+                    IsSamePerson,
+                    hasRefused);
             }
             size_t expected = 0;
             for (int order = 0; order < 3; ++order)
             {
-                const unsigned int who = orders[order] / 2 + 1;
-                const bool together =
-                    orders[order] % 2 == 1 && (who & (who - 1)) != 0;
                 std::vector<int> people;
                 for (int person = 0; person < 3; ++person)
                 {
-                    if (together && lastOrder[person] == order)
+                    if (isTogether[order] && lastTaken[person] == order)
                         people.push_back(person);
                 }
                 if (people.empty())

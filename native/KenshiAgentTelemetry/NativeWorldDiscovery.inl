@@ -2632,6 +2632,11 @@
         }
     };
 
+    bool HasRefusedOrder(const hand& person)
+    {
+        return g_orderRefusals.Refused(StableEntityId(person.getCharacter()));
+    }
+
     // Gives the selection an order about a person, through the door first for
     // whoever is not in that person's building.
     //
@@ -2657,7 +2662,8 @@
             selectedHandles,
             target->getHandle(),
             task == PLAYER_TALK_TO,
-            SameHandleIdentity);
+            SameCharacterIdentity,
+            HasRefusedOrder);
     }
 
     // Takes out whoever refused the order being followed.

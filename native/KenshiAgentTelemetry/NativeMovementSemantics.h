@@ -251,16 +251,24 @@ namespace KenshiAgentTelemetry
         HandleT target;
     };
 
-    // Several parties can be on their way at once. Whoever gets an order of
+    // Several parties can be on their way at once. Whoever takes an order of
     // their own leaves the one they were in; the rest of it stays together.
-    template <class HandleT, class SameT>
+    // Whoever refuses goes on with what they were doing, so they stay in theirs.
+    template <class HandleT, class SameT, class RefusedT>
     void RememberOrderToPerson(
         std::vector<SentToTalk<HandleT> >& parties,
-        const std::vector<HandleT>& people,
+        const std::vector<HandleT>& ordered,
         const HandleT& target,
         bool isTalk,
-        SameT isSame)
+        SameT isSame,
+        RefusedT hasRefused)
     {
+        std::vector<HandleT> people;
+        for (size_t person = 0; person < ordered.size(); ++person)
+        {
+            if (!hasRefused(ordered[person]))
+                people.push_back(ordered[person]);
+        }
         for (size_t party = parties.size(); party-- > 0;)
         {
             std::vector<HandleT>& sent = parties[party].people;
