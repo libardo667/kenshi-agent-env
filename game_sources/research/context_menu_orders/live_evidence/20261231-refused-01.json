@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "kind": "reduced_live_evidence",
+  "run_id": "20261231-refused-01",
+  "source": {
+    "events_path": "runs/20261231-refused-01/events.jsonl",
+    "events_sha256": "0f24991089ab02cc870bda91aea23b19491025148229cd4f4a154e4055f32012",
+    "events_size_bytes": 17137851,
+    "note": "The digest is of the complete event log, which is not in the repository."
+  },
+  "provenance": {
+    "source_commit": "d9c9784",
+    "kenshi_executable_sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+    "installed_dll_sha256": "8c46c59892aa8cc69009ef8b876c59264578bbf4cb83348d87e6dd2d34ec8e94",
+    "note": "Both digests were taken from the installed files afterwards, with no installation in between."
+  },
+  "start": {
+    "telemetry_sequence": 366,
+    "money": 252,
+    "selected": [
+      "Slowline"
+    ],
+    "unconscious": [
+      "Ruka",
+      "Zill"
+    ]
+  },
+  "steps": [
+    {
+      "command_id": "cmd-1810c6047458428aa39c410fa2b49494",
+      "order": "perform_character_order, SPLINT_ORDER on Zill",
+      "acknowledgement": "rejected/order_refused",
+      "refusal": {
+        "by": "Slowline",
+        "line": "I don't have a splint kit."
+      }
+    },
+    {
+      "command_id": "cmd-da9b1b57481d4ce4bd385740863be7f0",
+      "order": "go_to_place, to the shop Travel Gear",
+      "acknowledgement": "completed/place_entered"
+    },
+    {
+      "command_id": "cmd-5516486a48b64f99be657783c380939a",
+      "order": "perform_character_order, PLAYER_TALK_TO the shopkeeper",
+      "acknowledgement": "completed/context_task_started"
+    },
+    {
+      "command_id": "cmd-1d2e4b5c5a844cab8188901ce0142fd3",
+      "order": "transfer_item, one Splint Kit",
+      "acknowledgement": "completed/item_transferred",
+      "money_after": 31,
+      "telemetry_sequence": 493
+    },
+    {
+      "command_id": "cmd-fb8d2ad0c1244acb91bb2d3b762a01b6",
+      "order": "go_to_place, back to Zill",
+      "acknowledgement": "completed/place_entered"
+    },
+    {
+      "command_id": "cmd-2cf54cab205d4492a7cc9fec975019a3",
+      "order": "perform_character_order, SPLINT_ORDER on Zill",
+      "acknowledgement": "completed/context_task_started",
+      "zill_right_arm_splinted_hp": [
+        {
+          "telemetry_sequence": 599,
+          "value": 0.6
+        },
+        {
+          "telemetry_sequence": 600,
+          "value": 2.5
+        },
+        {
+          "telemetry_sequence": 601,
+          "value": 3.0
+        }
+      ]
+    },
+    {
+      "command_id": "cmd-9b1fbfcb6c3d4e2bbcf68a2d1c2c5f67",
+      "order": "perform_character_order, FIRST_AID_ORDER on Ruka",
+      "acknowledgement": "completed/context_task_started",
+      "telemetry_sequence": 634
+    }
+  ],
+  "end": {
+    "zill_conscious_from_telemetry_sequence": 730,
+    "ruka_conscious": false
+  }
+}

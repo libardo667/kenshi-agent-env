@@ -35,9 +35,17 @@ locked.
 **Three people and one barman, 31 December 2026** (`20261231-carried-01`). Three selected
 people were sent to talk to a barman and did so in turn, so the third closed the trade
 window that the second had opened. Earlier all three had stopped halfway to a shop, because
-Kenshi dropped the order to walk there. The mod now lets one of them talk and sends on
-whoever is dropped, which has not been seen in a live world yet.
-[Goals and windows](../game_sources/research/context_menu_orders/live_evidence/20261231-carried-01.json).
+Kenshi dropped the order to walk there. The mod now lets one of them talk. With the same
+three people that kept the trade window open. It also sends on whoever is dropped, which has
+not been seen in a live world yet.
+[Goals and windows](../game_sources/research/context_menu_orders/live_evidence/20261231-carried-01.json)
+and [the same with one person talking](../game_sources/research/context_menu_orders/live_evidence/20261231-group-orders-by-hand.json).
+
+**A splint kit, 31 December 2026** (`20261231-refused-01`). Slowline was ordered to splint
+Zill's broken arm and refused: "I don't have a splint kit." The agent walked to a shop, bought
+one for 221 of its 252 cats, went back and splinted the arm. Zill later woke up. Ruka got first
+aid and was still unconscious when the run ended.
+[Orders, money and wounds](../game_sources/research/context_menu_orders/live_evidence/20261231-refused-01.json).
 
 **Digging, walking and selling, 10 August 2026**
 (`native-mining-local-trade-regression-20260810-r1`). Native productive work created one

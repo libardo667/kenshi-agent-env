@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "kind": "reduced_live_evidence",
+  "run_id": "20261231-group-orders-by-hand",
+  "source": {
+    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read the telemetry about ten times a second. Every change it saw is listed."
+  },
+  "provenance": {
+    "source_commit": "d9c9784",
+    "kenshi_executable_sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+    "installed_dll_sha256": "8c46c59892aa8cc69009ef8b876c59264578bbf4cb83348d87e6dd2d34ec8e94",
+    "note": "Both digests were taken from the installed files afterwards, with no installation in between."
+  },
+  "selected": [
+    "Ruka",
+    "Zill",
+    "Slowline"
+  ],
+  "one_person_talks": {
+    "command_id": "cmd-68f2d1e5eb1a4cc3b922b38c368f11a4",
+    "order": "perform_character_order, PLAYER_TALK_TO the barman Carp",
+    "steps": [
+      {
+        "telemetry_sequence": 1833,
+        "Ruka": "Talking",
+        "Zill": "Talking",
+        "Slowline": "Talking"
+      },
+      {
+        "telemetry_sequence": 1841,
+        "Ruka": "Aimless",
+        "Zill": "Move order",
+        "Slowline": "Move order",
+        "conversation_open_with": "Carp"
+      },
+      {
+        "telemetry_sequence": 1859,
+        "Zill": "Aimless",
+        "open_inventories": [
+          "Carp",
+          "Ruka"
+        ],
+        "after": "the first reply on offer"
+      },
+      {
+        "telemetry_sequence": 1860,
+        "Slowline": "Aimless",
+        "open_inventories": [
+          "Carp",
+          "Ruka"
+        ]
+      }
+    ],
+    "end": "The trade window was still open when the game was paused, at sequence 1911 or shortly before."
+  },
+  "one_place_at_a_deposit": {
+    "target": "Small Copper Resource, with room for one",
+    "note": "Seconds since the watch began, at 5x.",
+    "steps": [
+      {
+        "seconds": 0.0,
+        "order": "Zill already had the only place, and Slowline alone was ordered to work there"
+      },
+      {
+        "seconds": 16.3,
+        "acknowledgement": "cancelled/movement_stalled",
+        "working_it": [
+          "Zill"
+        ]
+      },
+      {
+        "seconds": 35.3,
+        "order": "all three ordered to work there",
+        "acknowledgement": "completed/resource_operator_accepted",
+        "working_it": [
+          "Zill"
+        ],
+        "output": 2
+      },
+      {
+        "seconds": 66.7,
+        "working_it": [
+          "Zill"
+        ],
+        "output": 3
+      }
+    ]
+  },
+  "locked_shop": {
+    "order": "go_to_place, to the General Shop, locked for the night",
+    "note": "Seconds since the watch began, at 5x.",
+    "steps": [
+      {
+        "seconds": 0.0,
+        "Ruka": "Move order",
+        "Zill": "Move order",
+        "Slowline": "Move order"
+      },
+      {
+        "seconds": 3.8,
+        "Ruka": "Aimless",
+        "Zill": "Aimless",
+        "Slowline": "Aimless"
+      },
+      {
+        "seconds": 5.7,
+        "acknowledgement": "completed/place_door_reached"
+      }
+    ]
+  }
+}

@@ -33,6 +33,9 @@ live_probe_ids:
   - splint_refused_in_kenshis_words
   - selected_people_talk_in_turn
   - walk_order_dropped_partway
+  - one_selected_person_talks
+  - full_deposit_keeps_its_worker
+  - splint_refusal_led_to_purchase
 crash_ids:
   - problem_check_world_load_crashes
   - task_probability_nearby_character_crash
@@ -92,8 +95,18 @@ opened. In the same run all three lost an order to walk halfway to a shop, with
 nothing sent to them in between ([evidence](live_evidence/20261231-carried-01.json)).
 Why Kenshi dropped that order is unknown. Since then the mod lets one person talk
 while the others come along, and sends on whoever stops short of where they were
-going, never twice from the same spot. Portable tests cover both rules. Neither has
-been seen in a live world yet.
+going, never twice from the same spot. Portable tests cover both rules. The first was
+then seen with the same three people and the same barman: one talked, the other two
+came along, and the trade window stayed open. Kenshi has not dropped a walk since, so
+the second has not been seen in a live world yet.
+
+An order to work a deposit with room for one left the person who had the place at
+work, however often everybody was sent there. Those it had no place for were let go
+([evidence](live_evidence/20261231-group-orders-by-hand.json)).
+
+A refusal can be put right. In `20261231-refused-01` the splint order was refused as
+above, the agent bought a splint kit, and the same order then splinted the arm
+([evidence](live_evidence/20261231-refused-01.json)).
 
 ## Withheld
 
