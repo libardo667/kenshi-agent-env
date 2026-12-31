@@ -243,6 +243,63 @@ namespace KenshiAgentTelemetry
         return true;
     }
 
+    // People who were sent to talk to somebody together.
+    template <class HandleT>
+    struct SentToTalk
+    {
+        std::vector<HandleT> people;
+        HandleT target;
+    };
+
+    // Several parties can be on their way at once. Whoever gets an order of
+    // their own leaves the one they were in; the rest of it stays together.
+    template <class HandleT, class SameT>
+    void RememberOrderToPerson(
+        std::vector<SentToTalk<HandleT> >& parties,
+        const std::vector<HandleT>& people,
+        const HandleT& target,
+        bool isTalk,
+        SameT isSame)
+    {
+        for (size_t party = parties.size(); party-- > 0;)
+        {
+            std::vector<HandleT>& sent = parties[party].people;
+            for (size_t index = sent.size(); index-- > 0;)
+            {
+                for (size_t person = 0; person < people.size(); ++person)
+                {
+                    if (isSame(sent[index], people[person]))
+                    {
+                        sent.erase(sent.begin() + index);
+                        break;
+                    }
+                }
+            }
+            if (sent.empty())
+                parties.erase(parties.begin() + party);
+        }
+        if (isTalk && people.size() > 1)
+        {
+            SentToTalk<HandleT> together;
+            together.people = people;
+            together.target = target;
+            parties.push_back(together);
+        }
+    }
+
+    // An order is only already being carried out once everybody it is for is at
+    // it. While somebody is not, it still has to be given.
+    template <class PartyT>
+    bool IsEverybodyAtIt(const PartyT& party)
+    {
+        for (unsigned int index = 0; index < party.Size(); ++index)
+        {
+            if (!party.IsAtIt(index))
+                return false;
+        }
+        return party.Size() > 0;
+    }
+
     enum NativePlaceVisit
     {
         PLACE_VISIT_CONTINUE,

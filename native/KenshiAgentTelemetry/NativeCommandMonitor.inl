@@ -107,16 +107,17 @@
 
     struct PartySentToTalk
     {
+        const KenshiAgentTelemetry::SentToTalk<hand>* sent;
         Character* target;
 
         unsigned int Size() const
         {
-            return static_cast<unsigned int>(g_sentToTalk.size());
+            return static_cast<unsigned int>(sent->people.size());
         }
 
         Character* Member(unsigned int index) const
         {
-            Character* member = g_sentToTalk[index].getCharacter();
+            Character* member = sent->people[index].getCharacter();
             return member != NULL && member->isValid() ? member : NULL;
         }
 
@@ -130,21 +131,21 @@
                    (IsExactOrder(
                         tasks->orders.getFirstTask(),
                         PLAYER_TALK_TO,
-                        g_sentToTalkTo) ||
+                        sent->target) ||
                     IsExactOrder(
                         tasks->orders.getSecondTask(),
                         PLAYER_TALK_TO,
-                        g_sentToTalkTo));
+                        sent->target));
         }
 
         bool IsTalkOpen() const
         {
-            return IsExactDialogueTargetOpen(g_sentToTalkTo);
+            return IsExactDialogueTargetOpen(sent->target);
         }
 
         bool IsTalking(unsigned int index) const
         {
-            return IsExactDialogueTargetOpen(g_sentToTalk[index]);
+            return IsExactDialogueTargetOpen(sent->people[index]);
         }
 
         void ComeAlong(unsigned int index)
@@ -153,17 +154,19 @@
         }
     };
 
-    void MonitorPartySentToTalk()
+    void MonitorPartiesSentToTalk()
     {
-        if (g_sentToTalk.empty())
-            return;
-        PartySentToTalk party;
-        party.target = g_sentToTalkTo.getCharacter();
-        if (party.target == NULL ||
-            !party.target->isValid() ||
-            KenshiAgentTelemetry::LetOnePersonTalk(party))
+        for (size_t index = g_sentToTalk.size(); index-- > 0;)
         {
-            g_sentToTalk.clear();
+            PartySentToTalk party;
+            party.sent = &g_sentToTalk[index];
+            party.target = party.sent->target.getCharacter();
+            if (party.target == NULL ||
+                !party.target->isValid() ||
+                KenshiAgentTelemetry::LetOnePersonTalk(party))
+            {
+                g_sentToTalk.erase(g_sentToTalk.begin() + index);
+            }
         }
     }
 

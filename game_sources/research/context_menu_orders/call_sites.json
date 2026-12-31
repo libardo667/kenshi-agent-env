@@ -126,16 +126,16 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/NativeSessionState.inl",
-          "line": 535,
+          "line": 534,
           "contains": "g_originalCheckOrder(member",
-          "source_sha256": "5c7d793cdcb28c3df15ee0bfdf7127f55ce113b19ee07e7ab826e91b7fc22f12",
+          "source_sha256": "0c423f7f3f669f5404a186f8bd5a48e8f837e6868181d54adee13596c7609128",
           "enclosing_function": "bool CheckOrderHook"
         },
         {
           "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
           "line": 1805,
           "contains": "checkPlayerOrderForProblems",
-          "source_sha256": "4986372f3afc0a5dc75a7c9b7663aec673774942ec6a05bee5dfb6c2d42794ec",
+          "source_sha256": "793d6054ef4de6b9e10fd913990c20082edc42124483174e83d7ebb78cd8fabc",
           "enclosing_function": "void startPlugin"
         }
       ]
@@ -155,16 +155,16 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/NativeSessionState.inl",
-          "line": 548,
+          "line": 547,
           "contains": "g_originalCharacterSay(speaker",
-          "source_sha256": "5c7d793cdcb28c3df15ee0bfdf7127f55ce113b19ee07e7ab826e91b7fc22f12",
+          "source_sha256": "0c423f7f3f669f5404a186f8bd5a48e8f837e6868181d54adee13596c7609128",
           "enclosing_function": "void CharacterSayHook"
         },
         {
           "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
           "line": 1809,
           "contains": "_NV_say_WithARepeatLimiter",
-          "source_sha256": "4986372f3afc0a5dc75a7c9b7663aec673774942ec6a05bee5dfb6c2d42794ec",
+          "source_sha256": "793d6054ef4de6b9e10fd913990c20082edc42124483174e83d7ebb78cd8fabc",
           "enclosing_function": "void startPlugin"
         }
       ]

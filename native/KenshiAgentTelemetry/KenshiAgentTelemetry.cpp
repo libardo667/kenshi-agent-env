@@ -1639,7 +1639,7 @@ namespace
         // clears it. Keeping the camera center on the command owner also keeps
         // terrain and interactable streaming aligned with native movement.
         MaintainCameraFollowForActiveCommand(player);
-        MonitorPartySentToTalk();
+        MonitorPartiesSentToTalk();
         MonitorActiveNativeCommand(player);
         if (NativeCommandRequestChanged())
             ProcessNativeCommandRequest(player);

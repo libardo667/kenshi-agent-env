@@ -1411,10 +1411,11 @@
             }
             const hand& targetHandle = target->getHandle();
             const bool exactTaskAlreadyActive =
-                AnySelectedHasExactContextGoal(
+                IsSelectionAtOrder(
                     selectedHandles,
                     orderedTask,
-                    targetHandle);
+                    targetHandle,
+                    false);
             if (!exactTaskAlreadyActive)
             {
                 OrderSelectionToPerson(
@@ -1527,11 +1528,11 @@
             }
             const hand& targetHandle = target->getHandle();
             const bool exactTaskAlreadyActive =
-                AnySelectedHasAdoptedObjectOrder(
+                IsSelectionAtOrder(
                     selectedHandles,
                     orderedTask,
                     targetHandle,
-                    false);
+                    true);
             if (!exactTaskAlreadyActive)
             {
                 player->newPlayerTaskSelectedCharacters(
@@ -1625,13 +1626,13 @@
                         : "order_probe_unavailable");
                 return;
             }
-            Character* selected = selectedHandle.getCharacter();
             const hand& targetHandle = target->getHandle();
             const bool exactTaskAlreadyActive =
-                HasExactContextGoal(
-                    selected,
+                IsSelectionAtOrder(
+                    selectedHandles,
                     FIRST_AID_ORDER,
-                    targetHandle);
+                    targetHandle,
+                    false);
             if (!exactTaskAlreadyActive)
             {
                 OrderSelectionToPerson(
@@ -2035,11 +2036,18 @@
             const bool trackedIsLettingGo =
                 trackedMinesHere &&
                 g_activeNativeCommand.resourceTaskReleaseRequested;
+            // Output is asked of the machine, so one of them working it is
+            // enough, and that person's job stays as it was. A standing job is
+            // asked of each of them.
             const bool acceptedOperatorAlreadyActive =
                 !trackedIsLettingGo &&
-                HasSelectedResourceOperator(
-                    target,
-                    request.selectedCharacterIds);
+                (isResourceProduction
+                    ? HasSelectedResourceOperator(
+                          target,
+                          request.selectedCharacterIds)
+                    : IsSelectionOperating(
+                          target,
+                          request.selectedCharacterIds));
             const bool jobWasStartedByTracked =
                 trackedMinesHere &&
                 acceptedOperatorAlreadyActive &&

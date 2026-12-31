@@ -160,8 +160,7 @@
     ActiveNativeCommand g_activeNativeCommand;
     // Who was told to talk to somebody together, until one of them does. It
     // outlives the command, which can end as soon as Kenshi takes the order up.
-    std::vector<hand> g_sentToTalk;
-    hand g_sentToTalkTo;
+    std::vector<KenshiAgentTelemetry::SentToTalk<hand> > g_sentToTalk;
     // Body-shift probe only: the last body released out of the active
     // roster, so it can be seized back without searching a roster it left.
     hand g_shiftProbeReleased;

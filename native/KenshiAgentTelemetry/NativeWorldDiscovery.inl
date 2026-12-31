@@ -2121,6 +2121,41 @@
         return false;
     }
 
+    struct SelectionAtOrder
+    {
+        const std::vector<hand>* selectedHandles;
+        TaskType task;
+        const hand* target;
+        bool isObject;
+
+        unsigned int Size() const
+        {
+            return static_cast<unsigned int>(selectedHandles->size());
+        }
+
+        bool IsAtIt(unsigned int index) const
+        {
+            Character* member = (*selectedHandles)[index].getCharacter();
+            return isObject
+                ? HasAdoptedObjectOrder(member, task, *target, false)
+                : HasExactContextGoal(member, task, *target);
+        }
+    };
+
+    bool IsSelectionAtOrder(
+        const std::vector<hand>& selectedHandles,
+        TaskType task,
+        const hand& target,
+        bool isObject)
+    {
+        SelectionAtOrder selection;
+        selection.selectedHandles = &selectedHandles;
+        selection.task = task;
+        selection.target = &target;
+        selection.isObject = isObject;
+        return KenshiAgentTelemetry::IsEverybodyAtIt(selection);
+    }
+
     // Whether Kenshi is holding nothing at all for this character.
     //
     // An order that does not take leaves the character idle, and the position
@@ -2189,7 +2224,8 @@
     }
 
     // An order clears what somebody is at, and Kenshi does not count getting up
-    // as an order.
+    // as an order. GET_UP_STAY_DOWN_THOUGH is left out: somebody who stays down
+    // can still crawl, and may never leave it.
     bool IsGettingUp(Character* character)
     {
         AI* ai = character->getAI();
@@ -2198,7 +2234,6 @@
             return false;
         const TaskType goal = tasks->getCurrentGoal().key();
         return goal == STAND_UP ||
-               goal == GET_UP_STAY_DOWN_THOUGH ||
                goal == GET_UP_STAND_UP ||
                goal == FORCE_GET_UP;
     }
@@ -2617,23 +2652,12 @@
         selection.task = task;
         selection.target = target;
         KenshiAgentTelemetry::OrderPartyThroughDoor(selection);
-        // Whoever gets an order of their own is no longer one of a party.
-        for (unsigned int index = 0; index < selectedHandles.size(); ++index)
-        {
-            for (size_t sent = g_sentToTalk.size(); sent-- > 0;)
-            {
-                if (SameHandleIdentity(
-                        g_sentToTalk[sent], selectedHandles[index]))
-                {
-                    g_sentToTalk.erase(g_sentToTalk.begin() + sent);
-                }
-            }
-        }
-        if (task == PLAYER_TALK_TO && selectedHandles.size() > 1)
-        {
-            g_sentToTalk = selectedHandles;
-            g_sentToTalkTo = target->getHandle();
-        }
+        KenshiAgentTelemetry::RememberOrderToPerson(
+            g_sentToTalk,
+            selectedHandles,
+            target->getHandle(),
+            task == PLAYER_TALK_TO,
+            SameHandleIdentity);
     }
 
     // Takes out whoever refused the order being followed.
@@ -2816,5 +2840,33 @@
             }
         }
         return false;
+    }
+
+    struct SelectionOperating
+    {
+        Building* target;
+        const std::vector<std::string>* selectedCharacterIds;
+
+        unsigned int Size() const
+        {
+            return static_cast<unsigned int>(selectedCharacterIds->size());
+        }
+
+        bool IsAtIt(unsigned int index) const
+        {
+            return HasSelectedResourceOperator(
+                target,
+                std::vector<std::string>(1, (*selectedCharacterIds)[index]));
+        }
+    };
+
+    bool IsSelectionOperating(
+        Building* target,
+        const std::vector<std::string>& selectedCharacterIds)
+    {
+        SelectionOperating selection;
+        selection.target = target;
+        selection.selectedCharacterIds = &selectedCharacterIds;
+        return KenshiAgentTelemetry::IsEverybodyAtIt(selection);
     }
 

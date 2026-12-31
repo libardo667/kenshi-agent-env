@@ -2535,6 +2535,101 @@ namespace
         return 0;
     }
 
+    bool IsSamePerson(const int& left, const int& right)
+    {
+        return left == right;
+    }
+
+    // Every three orders in a row to some of three people, to talk or not. Each
+    // person belongs with whoever got the same last order, and with nobody else.
+    int TestNativePartiesSentToTalk()
+    {
+        const unsigned int KINDS = 14;
+        for (unsigned int run = 0; run < KINDS * KINDS * KINDS; ++run)
+        {
+            const unsigned int orders[] = {
+                run % KINDS, run / KINDS % KINDS, run / KINDS / KINDS };
+            std::vector<KenshiAgentTelemetry::SentToTalk<int> > parties;
+            int lastOrder[] = { -1, -1, -1 };
+            for (int order = 0; order < 3; ++order)
+            {
+                const unsigned int who = orders[order] / 2 + 1;
+                std::vector<int> people;
+                for (int person = 0; person < 3; ++person)
+                {
+                    if ((who & (1u << person)) != 0)
+                    {
+                        people.push_back(person);
+                        lastOrder[person] = order;
+                    }
+                }
+                KenshiAgentTelemetry::RememberOrderToPerson(
+                    parties,
+                    people,
+                    100 + order,
+                    orders[order] % 2 == 1,
+                    IsSamePerson);
+            }
+            size_t expected = 0;
+            for (int order = 0; order < 3; ++order)
+            {
+                const unsigned int who = orders[order] / 2 + 1;
+                const bool together =
+                    orders[order] % 2 == 1 && (who & (who - 1)) != 0;
+                std::vector<int> people;
+                for (int person = 0; person < 3; ++person)
+                {
+                    if (together && lastOrder[person] == order)
+                        people.push_back(person);
+                }
+                if (people.empty())
+                    continue;
+                if (expected >= parties.size() ||
+                    parties[expected].target != 100 + order ||
+                    parties[expected].people != people)
+                {
+                    return Fail("a party sent to talk was forgotten or mixed up");
+                }
+                ++expected;
+            }
+            if (expected != parties.size())
+                return Fail("somebody was kept in a party they had left");
+        }
+        return 0;
+    }
+
+    struct FakeOrdered
+    {
+        unsigned int size;
+        unsigned int atIt;
+
+        unsigned int Size() const
+        {
+            return size;
+        }
+        bool IsAtIt(unsigned int index) const
+        {
+            return (atIt & (1u << index)) != 0;
+        }
+    };
+
+    int TestNativeOrderAlreadyCarriedOut()
+    {
+        for (unsigned int size = 0; size <= 3; ++size)
+        {
+            for (unsigned int atIt = 0; atIt < (1u << size); ++atIt)
+            {
+                FakeOrdered party = { size, atIt };
+                if (KenshiAgentTelemetry::IsEverybodyAtIt(party) !=
+                    (size > 0 && atIt == (1u << size) - 1))
+                {
+                    return Fail("an order was held back from somebody not at it");
+                }
+            }
+        }
+        return 0;
+    }
+
     // Every party of up to three, each inside or outside and gathered or not.
     int TestNativePlaceVisit()
     {
@@ -3267,6 +3362,12 @@ int main(int argc, char** argv)
     const int onePersonTalksResult = TestNativeOnePersonTalks();
     if (onePersonTalksResult != 0)
         return onePersonTalksResult;
+    const int partiesSentToTalkResult = TestNativePartiesSentToTalk();
+    if (partiesSentToTalkResult != 0)
+        return partiesSentToTalkResult;
+    const int alreadyCarriedOutResult = TestNativeOrderAlreadyCarriedOut();
+    if (alreadyCarriedOutResult != 0)
+        return alreadyCarriedOutResult;
     const int throughDoorResult = TestNativeOrderThroughDoor();
     if (throughDoorResult != 0)
         return throughDoorResult;
