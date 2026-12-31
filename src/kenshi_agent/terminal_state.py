@@ -8,22 +8,32 @@ TERMINAL_WINDOW_EVENT_PREFIX = "terminal_window_detected: "
 
 # Whole titles: these are read off every window on the desktop, and somebody may
 # have a page about a Kenshi crash open in a browser.
-_TERMINAL_WINDOW_TITLES = frozenset(
+CRASH_WINDOW_TITLES = frozenset(
     {
         "bad stuff",
         "kenshi has crashed",
         "re_kenshi crash reporter",
-        "steam - error",
-        "steam dll error",
     }
 )
+# Steam shows these about any game, so they can appear while Kenshi runs well.
+_STEAM_ERROR_TITLES = frozenset({"steam - error", "steam dll error"})
 
 
 def terminal_window_title(controller: InputController) -> str | None:
-    """Return the exact visible title that proves Kenshi cannot continue."""
+    """The title of a window that keeps Kenshi from starting or continuing."""
 
+    return _visible_title(controller, CRASH_WINDOW_TITLES | _STEAM_ERROR_TITLES)
+
+
+def crash_window_title(controller: InputController) -> str | None:
+    """The title of a window that Kenshi shows only once it has crashed."""
+
+    return _visible_title(controller, CRASH_WINDOW_TITLES)
+
+
+def _visible_title(controller: InputController, titles: frozenset[str]) -> str | None:
     for title in controller.visible_window_titles():
-        if title.strip().casefold() in _TERMINAL_WINDOW_TITLES:
+        if title.strip().casefold() in titles:
             return title
     return None
 

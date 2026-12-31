@@ -3216,7 +3216,7 @@ namespace
         idle.currentOperatorIds[1] = "zill";
         if (!std::string(MachineIdleReason(true, idle, sent)).empty())
             return Fail("a machine was called taken by the people sent to it");
-        // Nothing comes out of a training dummy, and it can be taken all the same.
+        // Kenshi counts no output for a research bench, and it can be taken too.
         idle.currentOperatorIds[1] = "fence";
         idle.produces = false;
         if (std::string(MachineIdleReason(true, idle, sent)) !=

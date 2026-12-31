@@ -29,6 +29,7 @@ from kenshi_agent.core.telemetry import (
     NativeCommandAcknowledgement,
     NativeCommandStatus,
     NativeControlState,
+    NativeOrderRefusal,
     NearbyEntity,
     TelemetrySnapshot,
     UIState,
@@ -43,6 +44,7 @@ from kenshi_agent.core.transport import (
 from kenshi_agent.core.world import WorldStateRevision
 from kenshi_agent.env.base import AgentEnvironment
 from kenshi_agent.movement_ownership import has_keyed_native_movement_terminal
+from kenshi_agent.native_results import tell_native_answer
 from kenshi_agent.operation_definitions import NATIVE_WALK_DESTINATION_REACHED_RESULT
 from kenshi_agent.options import OptionStatus, StatefulNativeMovementOption
 from kenshi_agent.world_state import SequenceStatus, StateDelta, StoreUpdate
@@ -1561,3 +1563,26 @@ def test_an_order_that_ended_at_an_idle_machine_says_why(
             assert explained in outcome.reason
 
     asyncio.run(scenario())
+
+
+def test_the_last_answer_names_only_those_who_refused_since_the_first() -> None:
+    def answer(status: NativeCommandStatus, *names: str) -> NativeCommandAcknowledgement:
+        refusals = [
+            NativeOrderRefusal(character_id=name, character_name=name, line="No kit.")
+            for name in names
+        ]
+        return context_acknowledgement(3, status).model_copy(update={"refusals": refusals})
+
+    first = answer(NativeCommandStatus.ACCEPTED, "Ruka")
+    assert "Ruka refused" in tell_native_answer(first)
+
+    same = tell_native_answer(
+        answer(NativeCommandStatus.COMPLETED, "Ruka"), already_told=first
+    )
+    assert "refused" not in same
+
+    later = tell_native_answer(
+        answer(NativeCommandStatus.COMPLETED, "Ruka", "Zill"), already_told=first
+    )
+    assert 'Zill refused: "No kit."' in later
+    assert "Ruka" not in later

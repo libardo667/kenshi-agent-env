@@ -43,12 +43,19 @@ def enable_per_monitor_dpi_awareness(user32: Any) -> bool:
     return bool(setter(ctypes.c_void_p(-4)))
 
 
-def select_unique_window(matches: list[tuple[int, str]], title_filter: str) -> int:
+def select_unique_window(
+    windows: list[tuple[int, str]], title_filter: str, *, whole_title: bool = False
+) -> int:
+    wanted = title_filter.casefold()
+    matches = [
+        (hwnd, title)
+        for hwnd, title in windows
+        if (title.casefold() == wanted if whole_title else wanted in title.casefold())
+    ]
     if not matches:
-        raise WindowNotFoundError(f"No visible window title contains {title_filter!r}.")
-    whole = [hwnd for hwnd, title in matches if title.casefold() == title_filter.casefold()]
-    if len(whole) == 1:
-        return whole[0]
+        raise WindowNotFoundError(
+            f"No visible window title {'is' if whole_title else 'contains'} {title_filter!r}."
+        )
     if len(matches) > 1:
         titles = ", ".join(repr(title) for _, title in matches)
         raise AmbiguousWindowError(
@@ -312,6 +319,7 @@ class Win32InputController(InputController):
         self,
         window_title_contains: str,
         *,
+        whole_title: bool = False,
         focus_before_input: bool = True,
         post_input_delay_seconds: float = 0.08,
         polite_input_enabled: bool = True,
@@ -332,6 +340,7 @@ class Win32InputController(InputController):
         if os.name != "nt":
             raise RuntimeError("Win32InputController is available only on Windows.")
         self.window_title_contains = window_title_contains.casefold()
+        self.whole_title = whole_title
         self.focus_before_input = focus_before_input
         self.post_input_delay_seconds = post_input_delay_seconds
         self.polite_input_enabled = polite_input_enabled
@@ -442,12 +451,11 @@ class Win32InputController(InputController):
         return windows
 
     def _find_window(self) -> int:
-        matches = [
-            (hwnd, title)
-            for hwnd, title in self._visible_windows()
-            if self.window_title_contains in title.casefold()
-        ]
-        return select_unique_window(matches, self.window_title_contains)
+        return select_unique_window(
+            self._visible_windows(),
+            self.window_title_contains,
+            whole_title=self.whole_title,
+        )
 
     def visible_window_titles(self) -> list[str]:
         return [title for _, title in self._visible_windows()]

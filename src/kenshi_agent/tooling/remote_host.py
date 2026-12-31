@@ -32,16 +32,38 @@ AGENT_COMMAND = re.compile(r"kenshi_agent(?:\.tooling\.live_dev|\.cli)?\"?\s+run
 FAILED = 4
 OBJECTIVE_WAIT_SECONDS = 30.0
 
+# The windows Kenshi shows only once it has crashed, as in ``terminal_state.py``.
+CRASH_WINDOW_TITLES = frozenset(
+    {"bad stuff", "kenshi has crashed", "re_kenshi crash reporter"}
+)
+
+# A crash window need not be its process's main window, so every visible window
+# is read. That takes compiled code, which is only worth it while Kenshi runs.
+_VISIBLE_TITLES = (
+    "Add-Type 'using System;using System.Collections.Generic;using System.Text;"
+    "using System.Runtime.InteropServices;public class KaeWindows{"
+    "delegate bool Each(IntPtr w,IntPtr p);"
+    "[DllImport(\"user32.dll\")]static extern bool EnumWindows(Each e,IntPtr p);"
+    "[DllImport(\"user32.dll\")]static extern bool IsWindowVisible(IntPtr w);"
+    "[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]"
+    "static extern int GetWindowText(IntPtr w,StringBuilder s,int n);"
+    "public static string[] Titles(){var all=new List<string>();"
+    "EnumWindows((w,p)=>{var s=new StringBuilder(512);"
+    "if(IsWindowVisible(w)&&GetWindowText(w,s,512)>0)all.Add(s.ToString());return true;},"
+    "IntPtr.Zero);return all.ToArray();}}';"
+    "$titles=@([KaeWindows]::Titles())"
+)
+
 _WINDOWS_QUERY = (
     "$ErrorActionPreference='Stop';"
     "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
     "$p=@(Get-CimInstance Win32_Process -Filter "
     "\"Name='Kenshi_x64.exe' OR Name='python.exe'\" |"
     " Select-Object ProcessId,Name,CommandLine);"
+    "$titles=@();if($p.Name -contains 'Kenshi_x64.exe'){" + _VISIBLE_TITLES + "};"
     "ConvertTo-Json -Compress -InputObject ([pscustomobject]@{"
     "local_app_data=[Environment]::GetFolderPath('LocalApplicationData');"
-    "crashed=[bool]@(Get-Process | Where-Object {$_.MainWindowTitle -in"
-    " 'Kenshi has crashed','RE_Kenshi Crash Reporter'}).Count;"
+    "titles=$titles;"
     "processes=$p})"
 )
 
@@ -87,7 +109,9 @@ class Host:
             payload = json.loads(result.stdout.decode("utf-8-sig"))
         except (OSError, subprocess.TimeoutExpired, ValueError):
             return None
-        if not isinstance(payload, dict) or not isinstance(payload.get("processes"), list):
+        if not isinstance(payload, dict) or not all(
+            isinstance(payload.get(key), list) for key in ("processes", "titles")
+        ):
             return None
         return payload
 
@@ -132,7 +156,10 @@ class Host:
     def game_crashed(self) -> bool:
         """Whether Kenshi's own crash window is up. The process stays until it is closed."""
 
-        return self.game_running() and self.windows().get("crashed") is True
+        return self.game_running() and any(
+            str(title).strip().casefold() in CRASH_WINDOW_TITLES
+            for title in self.windows()["titles"]
+        )
 
     def close_crashed_game(self) -> None:
         """Clear a crashed Kenshi away. It holds nothing that could still be saved."""
@@ -532,7 +559,7 @@ def install(host: Host, request: dict[str, Any]) -> int:
     host.refuse_during_run()
     host.refuse_to_lose_work(target)
     build_mod = not host.mod_matches(target)
-    if build_mod and host.game_crashed():
+    if host.game_crashed():
         host.close_crashed_game()
     if build_mod and host.game_running() and not request["close_game"]:
         raise HostError(

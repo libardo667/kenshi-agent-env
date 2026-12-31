@@ -1691,13 +1691,17 @@ def test_a_crash_window_is_closed_without_a_key_even_while_somebody_types(
             visible_titles=["RE_Kenshi Crash Reporter"],
             human_input=human_input,
         )
-        await live_dev._dismiss_crash_reporter(controller, timeout_seconds=0.1)
+        await live_dev._dismiss_crash_reporter(
+            controller, "RE_Kenshi Crash Reporter", timeout_seconds=0.1
+        )
         assert controller.close_requested is True
         assert controller.actions == []
 
         stuck = LaunchController(title="RE_Kenshi Crash Reporter")
         with pytest.raises(LaunchFailed, match="did not close"):
-            await live_dev._dismiss_crash_reporter(stuck, timeout_seconds=0.1)
+            await live_dev._dismiss_crash_reporter(
+                stuck, "RE_Kenshi Crash Reporter", timeout_seconds=0.1
+            )
 
     asyncio.run(scenario())
 
@@ -1715,7 +1719,8 @@ def test_crash_session_dismisses_each_exact_terminal_layer_before_exit() -> None
             self.target = target
 
         def visible_window_titles(self) -> list[str]:
-            return ["Kenshi has crashed - Lo-Fi Games forum - Browser", *terminal_titles]
+            others = ["Steam - Error", "Kenshi has crashed - Lo-Fi Games forum - Browser"]
+            return [*others, *terminal_titles]
 
         def request_close(self) -> None:
             assert self.target == terminal_titles[0]
@@ -3358,7 +3363,12 @@ def test_stop_with_save_only_closes_after_the_save(
 
     monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
     monkeypatch.setattr(live_dev, "load_config", lambda _path: _native_launch_config(tmp_path))
-    monkeypatch.setattr(live_dev, "_controller", lambda _config: LaunchController())
+    # Steam complaining about some other game does not mean that Kenshi crashed.
+    monkeypatch.setattr(
+        live_dev,
+        "_controller",
+        lambda _config: LaunchController(visible_titles=["Steam - Error", "Kenshi 1.0.65"]),
+    )
     monkeypatch.setattr(live_dev, "_telemetry_read", lambda _config: None)
     monkeypatch.setattr(live_dev, "_kenshi_root", lambda: tmp_path)
     monkeypatch.setattr(live_dev, "_recover_kenshi_safe_state", recover)

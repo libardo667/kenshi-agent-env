@@ -8,6 +8,7 @@ from kenshi_agent.control.base import WindowRect
 from kenshi_agent.control.win32 import (
     AmbiguousWindowError,
     Win32InputController,
+    WindowNotFoundError,
     enable_per_monitor_dpi_awareness,
     normalize_virtual_desktop_point,
     relative_drag_steps,
@@ -216,10 +217,15 @@ def test_window_target_must_be_unique() -> None:
     assert select_unique_window([(42, "Kenshi 1.0.68")], "kenshi") == 42
     with pytest.raises(AmbiguousWindowError, match="narrower window title"):
         select_unique_window([(42, "Kenshi 1.0.68"), (84, "Kenshi crash reporter")], "kenshi")
-    page = (7, "Kenshi has crashed - Lo-Fi Games forum - Browser")
-    assert select_unique_window([page, (8, "Kenshi has crashed")], "kenshi has crashed") == 8
+    # A folder of the same name must not be taken for the game.
     with pytest.raises(AmbiguousWindowError):
-        select_unique_window([page, (8, "Kenshi 1.0.68")], "kenshi")
+        select_unique_window([(7, "Kenshi"), (8, "Kenshi 1.0.68")], "kenshi")
+
+    page = (7, "Kenshi has crashed - Lo-Fi Games forum - Browser")
+    crash = (8, "Kenshi has crashed")
+    assert select_unique_window([page, crash], "kenshi has crashed", whole_title=True) == 8
+    with pytest.raises(WindowNotFoundError):
+        select_unique_window([page], "kenshi has crashed", whole_title=True)
 
 
 def test_relative_correction_needs_a_synchronised_starting_point() -> None:

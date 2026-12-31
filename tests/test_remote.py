@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from kenshi_agent.objective_inbox import ObjectiveInbox
+from kenshi_agent.terminal_state import CRASH_WINDOW_TITLES
 from kenshi_agent.tooling import dev_cli, remote_host
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="./dev remote runs from Linux or WSL")
@@ -77,7 +78,9 @@ if "-Command" in sys.argv:
     print(json.dumps({
         "local_app_data": str(appdata),
         "processes": processes,
-        "crashed": (fake / "crash-window").exists(),
+        "titles": ["Kenshi has crashed - Lo-Fi Games forum - Browser", "Steam - Error"]
+            + ((fake / "crash-window").read_text().splitlines()
+               if (fake / "crash-window").exists() else []),
     }))
     sys.exit(0)
 script = pathlib.Path(sys.argv[sys.argv.index("-File") + 1])
@@ -542,15 +545,23 @@ def test_an_unnamed_run_is_told_apart_from_an_older_one(tmp_path: Path) -> None:
     assert host.run_being_written() is None
 
 
-def _crash(laptop: Laptop) -> None:
+def _crash(laptop: Laptop, title: str = "Kenshi has crashed") -> None:
     laptop.flag("game-open")
     laptop.flag("mod-silent")
-    laptop.flag("crash-window")
+    laptop.flag("crash-window").write_text(title)
 
 
-def test_a_crashed_game_is_named_and_never_in_the_way(laptop: Laptop) -> None:
+def test_both_halves_know_the_same_crash_windows() -> None:
+    assert remote_host.CRASH_WINDOW_TITLES == CRASH_WINDOW_TITLES
+
+
+@pytest.mark.parametrize("title", ["Bad stuff", "RE_Kenshi Crash Reporter"])
+def test_a_crashed_game_is_named_and_never_in_the_way(laptop: Laptop, title: str) -> None:
     laptop.remote("deploy")
-    _crash(laptop)
+    laptop.flag("game-open")
+    laptop.flag("mod-silent")
+    assert "crashed" not in laptop.remote("status").stdout
+    _crash(laptop, title)
     assert "Kenshi  crashed" in laptop.remote("status").stdout
     paused = laptop.remote("pause")
     assert paused.returncode == 0, paused.stderr
@@ -575,6 +586,11 @@ def test_deploy_clears_a_crashed_game_without_being_asked_to_save_it(laptop: Lap
     result = laptop.remote("deploy")
     assert result.returncode == 0, result.stderr
     assert not any(step.startswith("dev stop") for step in laptop.steps())
+
+    # The same commit again needs no new mod, and still clears the crash away.
+    _crash(laptop)
+    assert laptop.remote("deploy").returncode == 0
+    assert "Kenshi  crashed" not in laptop.remote("status").stdout
 
 
 def test_pause_does_not_claim_a_pause_it_cannot_see(laptop: Laptop) -> None:

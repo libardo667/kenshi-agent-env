@@ -100,8 +100,8 @@ then seen with the same three people and the same barman: one talked, the other 
 came along, and the trade window stayed open. Kenshi has not dropped a walk since, so
 the second has not been seen in a live world yet.
 
-An order to work a deposit with room for one left the person who had the place at
-work, however often everybody was sent there. Those it had no place for were let go
+A deposit with room for one took one of the three sent to work there and let the other
+two go. Sending all three again, twice, left that one at work
 ([evidence](live_evidence/20261231-group-orders-by-hand.json)).
 
 A refusal can be put right. In `20261231-refused-01` the splint order was refused as

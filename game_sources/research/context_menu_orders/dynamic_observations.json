@@ -241,10 +241,10 @@
       "executable_sha256_at_probe": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
       "installed_dll_sha256_at_probe": "8c46c59892aa8cc69009ef8b876c59264578bbf4cb83348d87e6dd2d34ec8e94",
       "run_bundle": "No agent run. Orders sent by scripts/dispatch_native_command.py.",
-      "pre_dispatch_state": "Zill had the only place at a Small Copper Resource.",
+      "pre_dispatch_state": "Ruka, Zill and Slowline were on their way to a Small Copper Resource with room for one, and nobody had the place yet.",
       "request": "OPERATE_MACHINERY for Slowline alone, then twice for all three.",
       "acknowledgement": "cancelled/movement_stalled for Slowline alone, then completed/resource_operator_accepted.",
-      "later_engine_evidence": "Zill stayed the only operator throughout and the output rose from 1 to 3. Ruka and Slowline ended without a goal.",
+      "later_engine_evidence": "Zill took the place six seconds in and stayed the only operator while the output rose from 1 to 3. Ruka and Slowline ended without a goal.",
       "final_disposition": "An order for everybody does not interrupt whoever has the place, and whoever there is no place for is let go.",
       "evidence_source": "The deposit's operators and output in the telemetry file.",
       "remaining_uncertainty": [

@@ -3,7 +3,7 @@
   "kind": "reduced_live_evidence",
   "run_id": "20261231-group-orders-by-hand",
   "source": {
-    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read the telemetry about ten times a second. Every change it saw is listed."
+    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read the telemetry about ten times a second and noted every change."
   },
   "provenance": {
     "source_commit": "d9c9784",
@@ -55,11 +55,34 @@
   },
   "one_place_at_a_deposit": {
     "target": "Small Copper Resource, with room for one",
-    "note": "Seconds since the watch began, at 5x.",
+    "note": "Seconds since the watch began, at 5x. All three were still on their way to work there from an order before it, and nobody had the place yet.",
     "steps": [
       {
         "seconds": 0.0,
-        "order": "Zill already had the only place, and Slowline alone was ordered to work there"
+        "Ruka": "Operating machine",
+        "Zill": "Operating machine",
+        "Slowline": "Operating machine",
+        "working_it": [],
+        "output": 1
+      },
+      {
+        "seconds": 4.3,
+        "order": "Slowline alone was ordered to work there",
+        "acknowledgement": "accepted/issued"
+      },
+      {
+        "seconds": 6.2,
+        "working_it": [
+          "Zill"
+        ]
+      },
+      {
+        "seconds": 7.2,
+        "Slowline": "Aimless"
+      },
+      {
+        "seconds": 8.5,
+        "Ruka": "Aimless"
       },
       {
         "seconds": 16.3,
@@ -69,13 +92,16 @@
         ]
       },
       {
+        "seconds": 33.5,
+        "output": 2
+      },
+      {
         "seconds": 35.3,
         "order": "all three ordered to work there",
         "acknowledgement": "completed/resource_operator_accepted",
         "working_it": [
           "Zill"
-        ],
-        "output": 2
+        ]
       },
       {
         "seconds": 66.7,
@@ -84,7 +110,8 @@
         ],
         "output": 3
       }
-    ]
+    ],
+    "second_order": "The probe sent all three there once more, 12 seconds after the first such order. Neither the answer nor who was working changed."
   },
   "locked_shop": {
     "order": "go_to_place, to the General Shop, locked for the night",
@@ -97,10 +124,16 @@
         "Slowline": "Move order"
       },
       {
-        "seconds": 3.8,
-        "Ruka": "Aimless",
-        "Zill": "Aimless",
+        "seconds": 1.9,
+        "Zill": "Aimless"
+      },
+      {
+        "seconds": 2.7,
         "Slowline": "Aimless"
+      },
+      {
+        "seconds": 3.8,
+        "Ruka": "Aimless"
       },
       {
         "seconds": 5.7,

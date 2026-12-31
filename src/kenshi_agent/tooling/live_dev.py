@@ -60,7 +60,7 @@ from ..scenario_validation import (
     validate_current_scenario,
 )
 from ..telemetry import ClockRead, TelemetryRead, TelemetryReader, TelemetryReadError
-from ..terminal_state import terminal_window_title
+from ..terminal_state import crash_window_title, terminal_window_title
 from .affordance_watch import (
     AffordanceMenu,
     current_menu,
@@ -205,10 +205,11 @@ def _validate_safe_close_snapshot(
 def _controller(
     config: AppConfig,
     *,
-    window_title_contains: str | None = None,
+    window_title: str | None = None,
 ) -> Win32InputController:
     return Win32InputController(
-        window_title_contains or config.capture.window_title_contains,
+        window_title or config.capture.window_title_contains,
+        whole_title=window_title is not None,
         focus_before_input=config.controls.focus_before_input,
         post_input_delay_seconds=config.controls.post_input_delay_seconds,
         polite_input_enabled=True,
@@ -1786,7 +1787,7 @@ async def _close(args: argparse.Namespace) -> int:
     if not _windows_runtime():
         raise SystemExit("The live developer stop command must run with Windows Python.")
     config = load_config(_config_path(args))
-    if _terminal_window_title(_controller(config)) is not None:
+    if crash_window_title(_controller(config)) is not None:
         print("Kenshi has crashed, so there is nothing left to pause or save.")
         return await _crash(
             argparse.Namespace(config=_config_path(args), dismiss=True, timeout=args.timeout)
@@ -2032,12 +2033,10 @@ def _collect_crash_evidence(
 
 async def _dismiss_crash_reporter(
     controller: InputController,
+    title: str,
     *,
     timeout_seconds: float,
 ) -> None:
-    title = _terminal_window_title(controller)
-    if title is None:
-        raise LaunchFailed("No terminal Kenshi crash window is visible; nothing was closed.")
     controller.request_close()
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
@@ -2062,9 +2061,13 @@ async def _dismiss_crash_session(
 ) -> tuple[str, ...]:
     deadline = time.monotonic() + timeout_seconds
     dismissed: list[str] = []
+    # Steam's windows are its own business once Kenshi itself has crashed.
+    find_title = (
+        terminal_window_title if crash_window_title(probe) is None else crash_window_title
+    )
     while time.monotonic() < deadline:
         try:
-            title = _terminal_window_title(probe)
+            title = find_title(probe)
         except (OSError, RuntimeError, ValueError):
             title = None
         if title is None:
@@ -2083,6 +2086,7 @@ async def _dismiss_crash_session(
         remaining = deadline - time.monotonic()
         await _dismiss_crash_reporter(
             controller_for_title(title),
+            title,
             timeout_seconds=remaining,
         )
         dismissed.append(title)
@@ -2098,7 +2102,7 @@ async def _crash(args: argparse.Namespace) -> int:
     config = load_config(_config_path(args))
     probe = _controller(config)
     try:
-        title = _terminal_window_title(probe)
+        title = crash_window_title(probe) or _terminal_window_title(probe)
         if title is None:
             raise LaunchFailed(
                 "No terminal Kenshi crash window is visible; no evidence or input "
@@ -2125,7 +2129,7 @@ async def _crash(args: argparse.Namespace) -> int:
             timeout_seconds=args.timeout,
             controller_for_title=lambda current_title: _controller(
                 config,
-                window_title_contains=current_title,
+                window_title=current_title,
             ),
         )
         print(

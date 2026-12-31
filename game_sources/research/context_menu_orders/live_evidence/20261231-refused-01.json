@@ -80,7 +80,29 @@
       "command_id": "cmd-9b1fbfcb6c3d4e2bbcf68a2d1c2c5f67",
       "order": "perform_character_order, FIRST_AID_ORDER on Ruka",
       "acknowledgement": "completed/context_task_started",
-      "telemetry_sequence": 634
+      "telemetry_sequence": 634,
+      "ruka_treated_hp": [
+        {
+          "telemetry_sequence": 600,
+          "Head": 0,
+          "Stomach": 0,
+          "Right Arm": 0,
+          "Left Leg": 0,
+          "Right Leg": 0
+        },
+        {
+          "telemetry_sequence": 722,
+          "Head": 1
+        },
+        {
+          "telemetry_sequence": 909,
+          "Head": 44,
+          "Stomach": 195,
+          "Right Arm": 27,
+          "Left Leg": 82,
+          "Right Leg": 68
+        }
+      ]
     }
   ],
   "end": {
