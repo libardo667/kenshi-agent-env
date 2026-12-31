@@ -46,6 +46,9 @@ def enable_per_monitor_dpi_awareness(user32: Any) -> bool:
 def select_unique_window(matches: list[tuple[int, str]], title_filter: str) -> int:
     if not matches:
         raise WindowNotFoundError(f"No visible window title contains {title_filter!r}.")
+    whole = [hwnd for hwnd, title in matches if title.casefold() == title_filter.casefold()]
+    if len(whole) == 1:
+        return whole[0]
     if len(matches) > 1:
         titles = ", ".join(repr(title) for _, title in matches)
         raise AmbiguousWindowError(

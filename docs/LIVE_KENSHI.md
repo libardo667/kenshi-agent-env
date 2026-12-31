@@ -85,7 +85,8 @@ If a run or terminal is interrupted, use:
 ```
 
 This pauses Kenshi and releases display ownership. Use `./dev stop` to pause and close
-the game through the supported path.
+the game through the supported path. If Kenshi has crashed, `./dev stop` keeps the crash
+evidence under `runs/crashes` and closes what is left of the game.
 
 For an interactive terminal launcher, run `./dev tui`. Other useful read-only tools
 are:
@@ -121,6 +122,7 @@ open and the mod needs replacing. `--close-game` makes it quicksave and close Ke
 `objective` gives the running agent something else to do, without restarting it; on the
 computer with Kenshi, `./dev objective "…"` does the same.
 `pause` reports success only once it has seen the agent stop and the game paused.
+`status` says when Kenshi has crashed; the next `start` or `deploy` clears it away.
 
 See the [generated `./dev` command reference](generated/DEV_CLI.md) for every
 option.

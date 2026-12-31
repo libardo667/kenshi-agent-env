@@ -13,9 +13,6 @@ from unreadable_snapshot_mod import UnreadableSnapshotMod
 
 from kenshi_agent.config import ControlsConfig, load_config
 from kenshi_agent.control.base import InputController, PrimitiveInputAction, WindowRect
-from kenshi_agent.core.operation import (
-    HotkeyAction,
-)
 from kenshi_agent.core.telemetry import (
     CharacterState,
     GameState,
@@ -38,7 +35,6 @@ from kenshi_agent.tooling.dev_cli import parse_args, render_reference
 from kenshi_agent.tooling.gpu_events import GpuTdrDetected
 from kenshi_agent.tooling.live_dev import (
     LaunchFailed,
-    LaunchInterrupted,
     _agent_argv,
     _confirm_ready_to_play,
     _disable_re_kenshi_startup_panel,
@@ -1680,37 +1676,28 @@ def test_crash_evidence_archives_latest_dump_logs_telemetry_and_frame(
     assert manifest["terminal_window_title"] == "RE_Kenshi Crash Reporter"
 
 
-def test_crash_reporter_dismissal_is_exact_bounded_and_human_preemptible() -> None:
+@pytest.mark.parametrize("human_input", [True, False])
+def test_a_crash_window_is_closed_without_a_key_even_while_somebody_types(
+    human_input: bool,
+) -> None:
     class DismissController(LaunchController):
-        async def execute(self, action: PrimitiveInputAction) -> ActionReceipt:
-            receipt = await super().execute(action)
-            self.title = None
+        def request_close(self) -> None:
+            super().request_close()
             self.visible_titles = []
-            return receipt
 
     async def scenario() -> None:
         controller = DismissController(
             title="RE_Kenshi Crash Reporter",
             visible_titles=["RE_Kenshi Crash Reporter"],
+            human_input=human_input,
         )
+        await live_dev._dismiss_crash_reporter(controller, timeout_seconds=0.1)
+        assert controller.close_requested is True
+        assert controller.actions == []
 
-        await live_dev._dismiss_crash_reporter(
-            controller,
-            timeout_seconds=0.1,
-        )
-
-        assert controller.actions == [HotkeyAction(keys=["alt", "f4"])]
-
-        interrupted = DismissController(
-            title="RE_Kenshi Crash Reporter",
-            human_input=True,
-        )
-        with pytest.raises(LaunchInterrupted, match="human input"):
-            await live_dev._dismiss_crash_reporter(
-                interrupted,
-                timeout_seconds=0.1,
-            )
-        assert interrupted.actions == []
+        stuck = LaunchController(title="RE_Kenshi Crash Reporter")
+        with pytest.raises(LaunchFailed, match="did not close"):
+            await live_dev._dismiss_crash_reporter(stuck, timeout_seconds=0.1)
 
     asyncio.run(scenario())
 
@@ -1720,7 +1707,7 @@ def test_crash_session_dismisses_each_exact_terminal_layer_before_exit() -> None
         "RE_Kenshi Crash Reporter",
         "Kenshi has crashed",
     ]
-    actions: list[tuple[str, PrimitiveInputAction]] = []
+    closed: list[str | None] = []
 
     class LayerController(LaunchController):
         def __init__(self, target: str | None = None) -> None:
@@ -1728,18 +1715,12 @@ def test_crash_session_dismisses_each_exact_terminal_layer_before_exit() -> None
             self.target = target
 
         def visible_window_titles(self) -> list[str]:
-            return list(terminal_titles)
+            return ["Kenshi has crashed - Lo-Fi Games forum - Browser", *terminal_titles]
 
-        async def execute(self, action: PrimitiveInputAction) -> ActionReceipt:
+        def request_close(self) -> None:
             assert self.target == terminal_titles[0]
-            actions.append((self.target, action))
+            closed.append(self.target)
             terminal_titles.pop(0)
-            return ActionReceipt(
-                action=action,
-                accepted=True,
-                executed=True,
-                dry_run=False,
-            )
 
     async def scenario() -> None:
         dismissed = await live_dev._dismiss_crash_session(
@@ -1755,16 +1736,7 @@ def test_crash_session_dismisses_each_exact_terminal_layer_before_exit() -> None
             "RE_Kenshi Crash Reporter",
             "Kenshi has crashed",
         )
-        assert actions == [
-            (
-                "RE_Kenshi Crash Reporter",
-                HotkeyAction(keys=["alt", "f4"]),
-            ),
-            (
-                "Kenshi has crashed",
-                HotkeyAction(keys=["alt", "f4"]),
-            ),
-        ]
+        assert closed == list(dismissed)
 
     asyncio.run(scenario())
 
@@ -3240,7 +3212,6 @@ def test_supported_launch_contains_no_mouse_or_keyboard_delivery() -> None:
         "KeyAction",
         "HotkeyAction",
         "_click",
-        "_execute_primitive",
         "input_lease",
     ):
         assert forbidden not in source
@@ -3335,6 +3306,34 @@ def test_quicksave_refuses_a_save_kenshi_did_not_finish(
             await live_dev._quicksave(controller, controller.log, timeout_seconds=0.7)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("save", [True, False])
+def test_stop_closes_a_crashed_game_and_saves_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], save: bool
+) -> None:
+    import argparse
+    calls: list[bool] = []
+
+    async def crash(args: argparse.Namespace) -> int:
+        calls.append(args.dismiss)
+        return 0
+
+    monkeypatch.setattr(live_dev, "_windows_runtime", lambda: True)
+    monkeypatch.setattr(live_dev, "load_config", lambda _path: object())
+    monkeypatch.setattr(
+        live_dev,
+        "_controller",
+        lambda _config: LaunchController(visible_titles=["Kenshi has crashed"]),
+    )
+    monkeypatch.setattr(live_dev, "_crash", crash)
+
+    result = asyncio.run(
+        live_dev._close(argparse.Namespace(config=None, timeout=1.0, save=save))
+    )
+
+    assert (result, calls) == (0, [True])
+    assert "nothing left to pause or save" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("saved", [True, False])

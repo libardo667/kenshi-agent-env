@@ -6,11 +6,16 @@ from .control.base import InputController
 
 TERMINAL_WINDOW_EVENT_PREFIX = "terminal_window_detected: "
 
-_TERMINAL_WINDOW_MARKERS = (
-    "crash reporter",
-    "has crashed",
-    "steam dll error",
-    "steam - error",
+# Whole titles: these are read off every window on the desktop, and somebody may
+# have a page about a Kenshi crash open in a browser.
+_TERMINAL_WINDOW_TITLES = frozenset(
+    {
+        "bad stuff",
+        "kenshi has crashed",
+        "re_kenshi crash reporter",
+        "steam - error",
+        "steam dll error",
+    }
 )
 
 
@@ -18,10 +23,7 @@ def terminal_window_title(controller: InputController) -> str | None:
     """Return the exact visible title that proves Kenshi cannot continue."""
 
     for title in controller.visible_window_titles():
-        normalized = title.strip().casefold()
-        if normalized == "bad stuff" or any(
-            marker in normalized for marker in _TERMINAL_WINDOW_MARKERS
-        ):
+        if title.strip().casefold() in _TERMINAL_WINDOW_TITLES:
             return title
     return None
 

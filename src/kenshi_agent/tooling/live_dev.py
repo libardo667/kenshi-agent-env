@@ -28,14 +28,13 @@ from typing import Literal
 
 from ..application import main as application_main
 from ..config import AppConfig, ControlsConfig, load_config
-from ..control.base import InputController, PrimitiveInputAction, WindowRect
+from ..control.base import InputController, WindowRect
 from ..control.calibration import validate_expected_client_size
 from ..control.capture import WindowCapture
 from ..control.win32 import Win32InputController
 from ..core.observation import Observation
 from ..core.operation import (
     ControlMode,
-    HotkeyAction,
     KeyAction,
 )
 from ..core.scenario import MANAGED_SAVE_NAME, ScenarioFixtureManifest
@@ -113,10 +112,6 @@ def agent_main(argv: list[str]) -> int:
         argv,
         scenario_proof_loader=load_verified_scenario_attestation,
     )
-
-
-class LaunchInterrupted(RuntimeError):
-    pass
 
 
 class LaunchFailed(RuntimeError):
@@ -235,14 +230,6 @@ def _controller(
             config.controls.relative_pointer_warp_offset_pixels
         ),
     )
-
-
-def _abort_if_human_input(controller: InputController) -> None:
-    if controller.continuous_user_input_detected():
-        raise LaunchInterrupted(
-            "Kenshi desktop-safety action stopped because human input was detected; "
-            "no input was emitted."
-        )
 
 
 def _terminal_window_title(controller: InputController) -> str | None:
@@ -1196,18 +1183,6 @@ async def _dispatch_native_loaded_cleanup(
     raise TimeoutError(f"Timed out waiting for native {command} cleanup.")
 
 
-async def _execute_primitive(
-    controller: InputController,
-    action: PrimitiveInputAction,
-) -> None:
-    _abort_if_human_input(controller)
-    async with controller.input_lease():
-        _abort_if_human_input(controller)
-        receipt = await controller.execute(action)
-    if not receipt.executed:
-        raise RuntimeError(receipt.message)
-
-
 def _validate_calibrated_client_rect(
     rect: WindowRect,
     controls: ControlsConfig,
@@ -1811,6 +1786,11 @@ async def _close(args: argparse.Namespace) -> int:
     if not _windows_runtime():
         raise SystemExit("The live developer stop command must run with Windows Python.")
     config = load_config(_config_path(args))
+    if _terminal_window_title(_controller(config)) is not None:
+        print("Kenshi has crashed, so there is nothing left to pause or save.")
+        return await _crash(
+            argparse.Namespace(config=_config_path(args), dismiss=True, timeout=args.timeout)
+        )
     try:
         if args.save:
             state = await _recover_kenshi_safe_state(
@@ -2057,8 +2037,8 @@ async def _dismiss_crash_reporter(
 ) -> None:
     title = _terminal_window_title(controller)
     if title is None:
-        raise LaunchFailed("No terminal Kenshi crash window is visible; no input was sent.")
-    await _execute_primitive(controller, HotkeyAction(keys=["alt", "f4"]))
+        raise LaunchFailed("No terminal Kenshi crash window is visible; nothing was closed.")
+    controller.request_close()
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         try:
@@ -2153,9 +2133,6 @@ async def _crash(args: argparse.Namespace) -> int:
             + ", ".join(repr(current_title) for current_title in dismissed)
         )
         return 0
-    except LaunchInterrupted as exc:
-        print(str(exc), file=sys.stderr)
-        return 3
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 4

@@ -93,6 +93,11 @@ class InputController(ABC):
         del button_text, control_id
         raise RuntimeError("This controller cannot route native dialog commands.")
 
+    def request_close(self) -> None:
+        """Ask the target window to close without synthesizing input."""
+
+        raise RuntimeError("This controller cannot close a window.")
+
     @abstractmethod
     def focus_window(self) -> None:
         raise NotImplementedError

@@ -40,6 +40,8 @@ _WINDOWS_QUERY = (
     " Select-Object ProcessId,Name,CommandLine);"
     "ConvertTo-Json -Compress -InputObject ([pscustomobject]@{"
     "local_app_data=[Environment]::GetFolderPath('LocalApplicationData');"
+    "crashed=[bool]@(Get-Process | Where-Object {$_.MainWindowTitle -in"
+    " 'Kenshi has crashed','RE_Kenshi Crash Reporter'}).Count;"
     "processes=$p})"
 )
 
@@ -126,6 +128,21 @@ class Host:
             str(process.get("Name", "")).lower() == "kenshi_x64.exe"
             for process in self.windows()["processes"]
         )
+
+    def game_crashed(self) -> bool:
+        """Whether Kenshi's own crash window is up. The process stays until it is closed."""
+
+        return self.game_running() and self.windows().get("crashed") is True
+
+    def close_crashed_game(self) -> None:
+        """Clear a crashed Kenshi away. It holds nothing that could still be saved."""
+
+        self.step(
+            "Keep the crash evidence and close Kenshi", "./dev", "recover", "--dismiss-crash"
+        )
+        self.windows(refresh=True)
+        if self.game_running():
+            raise HostError("Kenshi crashed and is still open. Close it on the laptop.")
 
     def windows_agents(self) -> list[int]:
         return [
@@ -214,6 +231,8 @@ class Host:
 
         if not self.game_running():
             return {"state": "closed"}
+        if self.game_crashed():
+            return {"state": "crashed"}
         first = self._read_telemetry()
         deadline = time.monotonic() + 4.0
         latest = first
@@ -513,6 +532,8 @@ def install(host: Host, request: dict[str, Any]) -> int:
     host.refuse_during_run()
     host.refuse_to_lose_work(target)
     build_mod = not host.mod_matches(target)
+    if build_mod and host.game_crashed():
+        host.close_crashed_game()
     if build_mod and host.game_running() and not request["close_game"]:
         raise HostError(
             "This commit needs a new build of the mod, and Kenshi has the old one open. "
@@ -598,6 +619,8 @@ def start(host: Host, request: dict[str, Any]) -> int:
     log = host.state / f"{run_id}.log"
     if log.exists() or (host.repo / "runs" / run_id).exists():
         raise HostError(f"There is already a run called {run_id}.")
+    if host.game_crashed():
+        host.close_crashed_game()
     exit_file = host.state / f"{run_id}.exit"
     with log.open("wb") as output:
         subprocess.Popen(
@@ -753,6 +776,8 @@ def pause(host: Host, request: dict[str, Any]) -> int:
         game = host.game()
     if game["state"] == "closed":
         say("No agent is running, and Kenshi is closed.")
+    elif game["state"] == "crashed":
+        say("No agent is running, and Kenshi has crashed. The next start or deploy closes it.")
     elif game["state"] == "paused":
         say("No agent is running, and Kenshi is paused.")
     elif game["state"] == "no_world":

@@ -74,7 +74,11 @@ if "-Command" in sys.argv:
     if (fake / "stray-agent").exists():
         processes.append({"ProcessId": 77, "Name": "python.exe",
             "CommandLine": '"C:\\\\v\\\\python.exe" -u -m kenshi_agent.tooling.live_dev run'})
-    print(json.dumps({"local_app_data": str(appdata), "processes": processes}))
+    print(json.dumps({
+        "local_app_data": str(appdata),
+        "processes": processes,
+        "crashed": (fake / "crash-window").exists(),
+    }))
     sys.exit(0)
 script = pathlib.Path(sys.argv[sys.argv.index("-File") + 1])
 with (fake / "steps.log").open("a") as log:
@@ -105,6 +109,9 @@ if command == "stop":
     (fake / "game-open").unlink()
 if command == "recover" and not (fake / "stuck-playing").exists():
     (fake / "playing").unlink(missing_ok=True)
+if "--dismiss-crash" in sys.argv and not (fake / "stuck-crash").exists():
+    (fake / "crash-window").unlink()
+    (fake / "game-open").unlink()
 if command == "run":
     def stop(*_):
         if not (fake / "stuck-playing").exists():
@@ -533,6 +540,41 @@ def test_an_unnamed_run_is_told_apart_from_an_older_one(tmp_path: Path) -> None:
     assert host.run_being_written() == "going"
     writer.join()
     assert host.run_being_written() is None
+
+
+def _crash(laptop: Laptop) -> None:
+    laptop.flag("game-open")
+    laptop.flag("mod-silent")
+    laptop.flag("crash-window")
+
+
+def test_a_crashed_game_is_named_and_never_in_the_way(laptop: Laptop) -> None:
+    laptop.remote("deploy")
+    _crash(laptop)
+    assert "Kenshi  crashed" in laptop.remote("status").stdout
+    paused = laptop.remote("pause")
+    assert paused.returncode == 0, paused.stderr
+    assert "Kenshi has crashed" in paused.stdout
+
+    started = laptop.remote("start", "--run-id", "after-a-crash")
+    assert started.returncode == 0, started.stderr
+    steps = laptop.steps()
+    assert steps.index("dev recover --dismiss-crash") < next(
+        index for index, step in enumerate(steps) if step.startswith("dev run")
+    )
+
+
+def test_deploy_clears_a_crashed_game_without_being_asked_to_save_it(laptop: Laptop) -> None:
+    _crash(laptop)
+    laptop.flag("stuck-crash")
+    stuck = laptop.remote("deploy")
+    assert stuck.returncode != 0
+    assert "crashed and is still open" in stuck.stderr
+
+    (laptop.fake / "stuck-crash").unlink()
+    result = laptop.remote("deploy")
+    assert result.returncode == 0, result.stderr
+    assert not any(step.startswith("dev stop") for step in laptop.steps())
 
 
 def test_pause_does_not_claim_a_pause_it_cannot_see(laptop: Laptop) -> None:

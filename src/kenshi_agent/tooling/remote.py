@@ -196,6 +196,7 @@ def render_status(state: dict[str, Any]) -> list[str]:
     else:
         described = {
             "closed": "closed",
+            "crashed": "crashed; the next start or deploy closes it",
             "no_world": "open with no world loaded",
             "silent": "open, but the mod is not reporting",
         }[game["state"]]
