@@ -16,7 +16,7 @@ from math import dist
 
 from .core.telemetry import CharacterState, TaskCollection
 from .law import law_changes
-from .nutrition import nutrition_reserve_change
+from .nutrition import nutrition_reserve_change, nutrition_status
 from .wounds import body_changes
 
 KINDS_NAMED = 6
@@ -74,7 +74,14 @@ def member_changes(before: CharacterState, after: CharacterState) -> list[Teleme
     ]
     reserve = nutrition_reserve_change(before.hunger, after.hunger)
     if reserve is not None:
-        told.append(TelemetryChange(f"{name} {reserve}"))
+        told.append(
+            TelemetryChange(
+                f"{name} {reserve}",
+                # Everybody gets hungrier whatever is done, until it starts to matter.
+                decision_relevant=(after.hunger or 0.0) > (before.hunger or 0.0)
+                or nutrition_status(before.hunger) is not nutrition_status(after.hunger),
+            )
+        )
     told += [TelemetryChange(label) for label in law_changes(before, after)]
     distance = moved(before, after)
     if distance is not None and distance >= 0.5:

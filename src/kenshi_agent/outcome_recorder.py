@@ -311,21 +311,11 @@ class OutcomeRecorder:
             target_id=target_id,
         )
         # One person throughout, so that a change of selection is not a walk.
-        selected_after = self._selected_character(after.telemetry) or (
+        followed = self._selected_character(after.telemetry) or (
             self._selected_character(before.telemetry)
         )
-        selected_before = (
-            next(
-                (
-                    member
-                    for member in before.telemetry.roster
-                    if member.id == selected_after.id
-                ),
-                None,
-            )
-            if before.telemetry is not None and selected_after is not None
-            else None
-        )
+        selected_before = self._same_person(followed, before.telemetry)
+        selected_after = self._same_person(followed, after.telemetry)
         movement_distance = moved(selected_before, selected_after)
         assessment, feedback = self._assess_outcome(
             receipt,
@@ -412,9 +402,7 @@ class OutcomeRecorder:
             completed_at_revision=receipt.completed_at_revision,
             visual_change_fraction=visual_change,
             telemetry_changes=self._told(telemetry_changes),
-            selected_character_name=(
-                selected_after.name if selected_after is not None else None
-            ),
+            selected_character_name=followed.name if followed is not None else None,
             position_before=(selected_before.position if selected_before is not None else None),
             position_after=(selected_after.position if selected_after is not None else None),
             identity_session_id=(
@@ -862,6 +850,14 @@ class OutcomeRecorder:
             "Do not repeat a bearing on the same evidence; either name an "
             "observed destination or change approach."
         )
+
+    @staticmethod
+    def _same_person(
+        member: CharacterState | None, snapshot: TelemetrySnapshot | None
+    ) -> CharacterState | None:
+        if member is None or snapshot is None:
+            return None
+        return next((other for other in snapshot.roster if other.id == member.id), None)
 
     @staticmethod
     def _selected_character(snapshot: TelemetrySnapshot | None) -> CharacterState | None:

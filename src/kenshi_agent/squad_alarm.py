@@ -63,6 +63,9 @@ class _News:
 
 
 _FIGHT = "got into a fight"
+_CAME_TO = "came to"
+_FIGHT_OVER = "stopped fighting"
+_OUT_OF_ORDERS = "ran out of orders"
 
 
 class SquadWatch:
@@ -148,10 +151,12 @@ class SquadWatch:
                 seen.fought_at = self._played
         if member.alive is False and seen.alive is True:
             self._news.append(_News(sequence, member.id, member.name, "died"))
+            self._no_longer(member.id, _CAME_TO, _FIGHT_OVER, _OUT_OF_ORDERS)
         elif member.conscious is False and seen.conscious is True:
             self._news.append(_News(sequence, member.id, member.name, "lost consciousness"))
+            self._no_longer(member.id, _CAME_TO, _FIGHT_OVER, _OUT_OF_ORDERS)
         elif member.conscious is True and seen.conscious is False:
-            self._welcome(sequence, member.id, "came to")
+            self._welcome(sequence, member.id, _CAME_TO)
         if member.alive is not None:
             seen.alive = member.alive
         if member.conscious is not None:
@@ -166,6 +171,7 @@ class SquadWatch:
                 self._news.append(_News(sequence, member.id, member.name, _FIGHT))
             seen.fought_at = self._played
             self._fighters.add(member.id)
+            self._no_longer(member.id, _FIGHT_OVER)
 
     def _see_orders(self, member: CharacterState, sequence: int) -> None:
         seen = self._members[member.id]
@@ -182,13 +188,14 @@ class SquadWatch:
             named = orders[0].description or orders[0].task_name if orders else None
             seen.last_order = named or seen.last_order or "unnamed"
             seen.idle_since = None
+            self._no_longer(member.id, _OUT_OF_ORDERS)
         elif seen.last_order is not None:
             if seen.idle_since is None:
                 seen.idle_since = (sequence, self._played)
             gone_in, gone_at = seen.idle_since
             if self._played - gone_at >= ORDERS_OVER_AFTER_SECONDS:
                 self._welcome(
-                    gone_in, member.id, f"ran out of orders (the last was {seen.last_order!r})"
+                    gone_in, member.id, f"{_OUT_OF_ORDERS} (the last was {seen.last_order!r})"
                 )
                 seen.last_order = seen.idle_since = None
 
@@ -198,8 +205,19 @@ class SquadWatch:
         for member_id in sorted(self._fighters):
             member = self._members[member_id]
             if member.conscious is not False and member.alive is not False:
-                self._welcome(sequence, member_id, "stopped fighting")
+                self._welcome(sequence, member_id, _FIGHT_OVER)
         self._fighters.clear()
+
+    def _no_longer(self, member_id: str, *whats: str) -> None:
+        """Forget what has stopped being true, so that no later wait ends over it."""
+
+        self._news = [
+            item
+            for item in self._news
+            if not (
+                item.welcome and item.member_id == member_id and item.what.startswith(whats)
+            )
+        ]
 
     def _welcome(self, sequence: int, member_id: str, what: str) -> None:
         self._news.append(

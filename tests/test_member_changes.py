@@ -13,17 +13,21 @@ from typing import Any
 
 import pytest
 
-from kenshi_agent.core.operation import WaitAction
+from kenshi_agent.continuity import ContinuityLedger
+from kenshi_agent.core.observation import Observation
+from kenshi_agent.core.operation import ControlMode, WaitAction
 from kenshi_agent.core.telemetry import (
     CharacterState,
     NativeCommandAcknowledgement,
     TelemetrySnapshot,
 )
 from kenshi_agent.core.transport import ActionReceipt
+from kenshi_agent.core.world import WorldStateRevision
 from kenshi_agent.member_changes import member_changes
 from kenshi_agent.native_results import explain_native_result
-from kenshi_agent.outcome_recorder import OutcomeRecorder
+from kenshi_agent.outcome_recorder import OutcomeRecorder, _OutcomeIntent
 from kenshi_agent.reporting import describe_receipt
+from kenshi_agent.session_log import SessionLogger
 
 REFUSED = Path(__file__).parent / "fixtures/native_commands/valid_refused_acknowledgement.json"
 
@@ -90,7 +94,8 @@ def test_waiting_while_a_friend_is_bandaged_is_not_nothing() -> None:
     after = _look(ruka, _member("Zill", _part("Chest", -62.0, 60.0), conscious=False))
 
     assert OutcomeRecorder._telemetry_changes(before, after) == [
-        "Zill was treated, damage left untreated: Chest 159 -> 102"
+        "Zill was treated, damage left untreated: Chest 159 -> 102",
+        "Zill lost health where a wound was open: Chest -59 -> -62",
     ]
     assert _judge_waiting(before, after)[0] == "changed"
     assert _judge_waiting(before, before)[0] == "no_op"
@@ -104,7 +109,7 @@ def test_waiting_while_a_friend_is_bandaged_is_not_nothing() -> None:
         (
             (20.0, 0.0),
             (17.0, 0.0),
-            "Zill got worse for want of treatment: Chest 20 -> 17",
+            "Zill lost health where a wound was open: Chest 20 -> 17",
             False,
         ),
         ((100.0, 0.0), (60.0, 0.0), "Zill got hurt: Chest 100 -> 60", True),
@@ -123,6 +128,51 @@ def test_what_time_does_to_a_body_is_told_apart_from_what_somebody_did(
     judged, feedback = _judge_waiting(_look(old, selected="Zill"), _look(new, selected="Zill"))
     assert judged == ("changed" if came_about else "no_op")
     assert came_about or "came with that time" in feedback
+
+
+def test_a_blow_on_an_open_wound_is_not_put_down_to_time() -> None:
+    """Both look the same from here, so only somebody out of a fight is spared the question."""
+
+    old = _member("Zill", _part("Chest", 20.0), in_combat=True)
+    new = _member("Zill", _part("Chest", -40.0), in_combat=True)
+
+    assert _told(old, new) == {"Zill lost health where a wound was open: Chest 20 -> -40": True}
+    assert _judge_waiting(_look(old, selected="Zill"), _look(new, selected="Zill"))[0] == "changed"
+
+
+def test_everything_that_happened_to_one_part_is_told() -> None:
+    struck_while_treated = _told(
+        _member("Zill", _part("Chest", 85.0)), _member("Zill", _part("Chest", 10.0, 60.0))
+    )
+    assert struck_while_treated == {
+        "Zill was treated, damage left untreated: Chest 15 -> 30": True,
+        "Zill got hurt: Chest 85 -> 10": True,
+    }
+    stunned = _member("Zill", _part("Head", 100.0, stun_damage=70.0))
+    fresh = _member("Zill", _part("Head", 100.0))
+    assert _told(fresh, stunned) == {"Zill got hurt: stun on Head 0 -> 70": True}
+    assert _told(stunned, fresh) == {"Zill healed: stun on Head 70 -> 0": False}
+
+
+@pytest.mark.parametrize(
+    "parts", [[], [_part("Chest", 20.0, treated_hp=None)], [_part("Chest", 0.0, missing=True)]]
+)
+def test_not_knowing_or_losing_a_part_is_no_all_clear(parts: list[dict[str, Any]]) -> None:
+    told = _told(_member("Zill", _part("Chest", 20.0)), _member("Zill", *parts))
+
+    assert not any("no wound left" in label for label in told)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "matters"),
+    [(2.4, 2.2, False), (2.4, 2.45, None), (2.2, 2.4, True), (2.1, 1.9, True)],
+)
+def test_getting_hungry_is_times_doing_until_it_matters(
+    before: float, after: float, matters: bool | None
+) -> None:
+    told = _told(_member("Zill", hunger=before), _member("Zill", hunger=after))
+
+    assert list(told.values()) == ([] if matters is None else [matters])
 
 
 def test_the_end_of_a_treatment_is_told() -> None:
@@ -179,6 +229,53 @@ def test_choosing_somebody_else_does_not_compare_two_people() -> None:
 
     changes = OutcomeRecorder._telemetry_changes(before, after)
     assert changes and all(change.startswith("selected character") for change in changes)
+
+
+def test_where_somebody_ended_up_does_not_need_them_selected(tmp_path: Path) -> None:
+    def seen(sequence: int, x: float, *selected: str) -> Observation:
+        ruka = _member("Ruka", position={"x": x, "y": 0, "z": 0})
+        chosen = {"selected_character_ids": list(selected)}
+        return Observation(
+            run_id="run",
+            step_index=0,
+            mode="live",
+            control_mode=ControlMode.NATIVE_ASSISTED,
+            world_revision=WorldStateRevision(telemetry_sequence=sequence),
+            telemetry=TelemetrySnapshot.model_validate({"roster": [ruka]} | chosen),
+        )
+
+    ledger = ContinuityLedger(run_id="run", action_outcome_limit=4)
+    logger = SessionLogger(tmp_path / "events.jsonl", "run")
+    recorder = OutcomeRecorder(
+        ledger=ledger,
+        logger=logger,
+        reporter=None,
+        run_id="run",
+        decorate=lambda seen: seen,
+        log_observation=lambda _: None,
+        log_world_state_update=lambda _: None,
+        state_store=lambda: None,
+    )
+    try:
+        recorder.record_action_outcome(
+            _OutcomeIntent("walk"),
+            ActionReceipt(
+                action=WaitAction(seconds=1.0), accepted=True, executed=True, dry_run=False
+            ),
+            seen(1, 0.0, "char-ruka"),
+            seen(2, 100.0),
+            plan_id="plan",
+            plan_version=1,
+            step_id="step",
+        )
+    finally:
+        logger.close()
+
+    written = json.loads((tmp_path / "events.jsonl").read_text().splitlines()[-1])["payload"]
+    assert written["selected_character_name"] == "Ruka"
+    assert written["position_before"]["x"] == 0.0
+    assert written["position_after"]["x"] == 100.0
+    assert "Ruka moved 100.00 world units" in written["telemetry_changes"]
 
 
 def test_goods_are_named_and_not_only_counted() -> None:

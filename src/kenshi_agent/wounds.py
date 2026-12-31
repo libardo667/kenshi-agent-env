@@ -225,6 +225,11 @@ def body_changes(before: CharacterState, after: CharacterState) -> list[BodyChan
 
     Kenshi turns treated damage into health as it heals, so the two together
     only rise when somebody treats the part, and only fall when it takes damage.
+    Both can happen between two looks.
+
+    A blow on an open wound and the wound getting worse by itself look the same
+    from here. Nobody is told which it was, and it only counts as time's doing for
+    somebody who is not in a fight.
     """
 
     name = after.name
@@ -259,13 +264,23 @@ def body_changes(before: CharacterState, after: CharacterState) -> list[BodyChan
             continue
         if old.current_hp is None or new.current_hp is None:
             continue
+        gained = new.current_hp - old.current_hp
         health = f"{new.name} {old.current_hp:.0f} -> {new.current_hp:.0f}"
-        if open_before - open_after >= NOTICEABLE:
-            treated.append(f"{new.name} {open_before:.0f} -> {open_after:.0f}")
-        elif open_after - open_before >= NOTICEABLE:
-            (worse if _worsens(before, old) else hurt).append(health)
-        elif new.current_hp - old.current_hp >= NOTICEABLE:
+        left_open = f"{new.name} {open_before:.0f} -> {open_after:.0f}"
+        lost = worse if _worsens(before, old) else hurt
+        if (new.treated_hp or 0.0) - (old.treated_hp or 0.0) + max(0.0, gained) >= NOTICEABLE:
+            treated.append(left_open)
+        elif gained >= NOTICEABLE:
             healed.append(health)
+        if gained <= -NOTICEABLE:
+            lost.append(health)
+        elif open_after - open_before >= NOTICEABLE:
+            lost.append(f"untreated damage on {left_open}")
+        stun = (new.stun_damage or 0.0) - (old.stun_damage or 0.0)
+        if abs(stun) >= NOTICEABLE:
+            (hurt if stun > 0 else healed).append(
+                f"stun on {new.name} {old.stun_damage or 0.0:.0f} -> {new.stun_damage or 0.0:.0f}"
+            )
     if treated:
         told.append(
             BodyChange(f"{name} was treated, damage left untreated: {', '.join(treated)}")
@@ -274,13 +289,26 @@ def body_changes(before: CharacterState, after: CharacterState) -> list[BodyChan
         told.append(BodyChange(f"{name} was splinted: {', '.join(splinted)}"))
     if hurt:
         told.append(BodyChange(f"{name} got hurt: {', '.join(hurt)}"))
-    if any(is_open_wound(part) for part in before.body_parts) and not any(
-        is_open_wound(part) for part in after.body_parts
+    if (
+        any(is_open_wound(part) for part in before.body_parts)
+        and len(after.body_parts) == len(before.body_parts)
+        # Neither a part nobody can say anything about nor a lost one was treated.
+        and all(
+            part.missing is True or (untreated(part) is not None and not is_open_wound(part))
+            for part in after.body_parts
+        )
+        and not any(
+            new.missing is True and old.missing is not True
+            for old, new in zip(before.body_parts, after.body_parts, strict=False)
+        )
     ):
         told.append(BodyChange(f"{name} has no wound left that gets worse"))
     if worse:
         told.append(
-            BodyChange(f"{name} got worse for want of treatment: {', '.join(worse)}", True)
+            BodyChange(
+                f"{name} lost health where a wound was open: {', '.join(worse)}",
+                comes_with_time=not (before.in_combat is True or after.in_combat is True),
+            )
         )
     if healed:
         told.append(BodyChange(f"{name} healed: {', '.join(healed)}", True))

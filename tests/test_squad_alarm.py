@@ -365,3 +365,23 @@ def test_somebody_who_lost_the_fight_did_not_stop_fighting() -> None:
     squad.fighting, squad.unconscious = set(), {"Zill"}
     squad.live(30)
     assert squad.watch.worth_waiting_for is None
+
+
+def test_what_is_no_longer_so_does_not_end_a_later_wait() -> None:
+    """A new order can be given before the end of the last one was ever told."""
+
+    squad = Squad()
+    squad.unconscious, squad.fighting = {"Zill"}, {"Ruka"}
+    squad.orders = {"Ruka": "First aid"}
+    squad.live(3)
+    squad.decide()
+    squad.unconscious, squad.fighting, squad.orders = set(), set(), {}
+    squad.live(15)
+    told = squad.watch.worth_waiting_for
+    assert told is not None
+    assert all(what in told for what in ("Zill came to", "Ruka stopped", "Ruka ran out"))
+
+    squad.unconscious, squad.fighting = {"Zill"}, {"Ruka"}
+    squad.orders = {"Ruka": "Splint"}
+    squad.live(1)
+    assert squad.watch.worth_waiting_for is None
