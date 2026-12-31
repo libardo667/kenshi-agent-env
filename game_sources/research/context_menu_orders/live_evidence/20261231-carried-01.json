@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "kind": "reduced_live_evidence",
+  "run_id": "20261231-carried-01",
+  "source": {
+    "events_path": "runs/20261231-carried-01/events.jsonl",
+    "events_sha256": "e9f37a8ddc1ab169afae615e06683dcc8e3c6d2d005958d2d79da83a87ccf6a4",
+    "events_size_bytes": 24549532,
+    "note": "This run wrote no manifest. The digest is of its complete event log, which is not in the repository."
+  },
+  "provenance": {
+    "source_commit": "edcd34d",
+    "kenshi_executable_sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+    "installed_dll_sha256": "11cd453c808450bd4bec2192076c9aede177f6879a03733fbbf19d84a6ab6d79",
+    "note": "Both digests were taken from the installed files after the run ended, with no installation in between."
+  },
+  "selected": [
+    "Ruka",
+    "Zill",
+    "Slowline"
+  ],
+  "dropped_walk": {
+    "command_id": "cmd-144b5850e08747978cf6d9b7594c458e",
+    "order": "go_to_place, to the General Shop, locked for the night",
+    "note": "Every change of a current goal. The agent sent nothing between the order and its end.",
+    "goals": [
+      {
+        "telemetry_sequence": 361,
+        "Ruka": "Move order",
+        "Zill": "Move order"
+      },
+      {
+        "telemetry_sequence": 365,
+        "Slowline": "Move order"
+      },
+      {
+        "telemetry_sequence": 374,
+        "Ruka": "Aimless",
+        "Zill": "Aimless",
+        "Slowline": "Aimless"
+      }
+    ],
+    "acknowledgement": "cancelled/movement_stalled",
+    "same_order_by_hand": "Sent seven times from the bar with the same save by scripts/dispatch_native_command.py, it ended seven times as place_door_reached."
+  },
+  "talk_in_turn": {
+    "command_id": "cmd-0efa43ee407c4b46906958d377b2cb23",
+    "order": "approach_dialogue_target, to the barman Carp",
+    "steps": [
+      {
+        "telemetry_sequence": 439,
+        "Ruka": "Talking",
+        "Zill": "Talking",
+        "Slowline": "Talking"
+      },
+      {
+        "telemetry_sequence": 450,
+        "Slowline": "Aimless",
+        "conversation_open_with": "Carp"
+      },
+      {
+        "telemetry_sequence": 465,
+        "Ruka": "Aimless",
+        "conversation_open_with": "Carp"
+      },
+      {
+        "telemetry_sequence": 481,
+        "open_inventories": [
+          "Carp",
+          "Ruka"
+        ],
+        "after": "the reply \"1. I'm here to trade\""
+      },
+      {
+        "telemetry_sequence": 486,
+        "Zill": "Aimless",
+        "conversation_open_with": "Carp",
+        "open_inventories": []
+      }
+    ]
+  }
+}

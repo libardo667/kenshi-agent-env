@@ -7,10 +7,9 @@ sources:
 ---
 How trading works here:
 
-- To trade, one person walks up to a shopkeeper and talks to them. Everybody who
-  is selected obeys an order to talk, and with several selected each starts the
-  same conversation on arriving, which closes the trade window of the one before.
-  Select only the person who should trade.
+- To trade, one person walks up to a shopkeeper and talks to them. With several
+  selected, whoever gets there first does the talking and the others come along.
+  Select only the person who should trade, so that it is their pack.
 - An open shop trades only with the person who opened it. Goods stay in the pack
   of whoever collected them, so selling out one pack is not selling out the
   squad. Read every squad member's `inventory` before calling goods sold or

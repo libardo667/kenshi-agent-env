@@ -1,3 +1,170 @@
+    // Has one person walk to another, through the door first if need be.
+    void WalkToPerson(Character* member, Character* target)
+    {
+        const std::vector<hand> one(1, member->getHandle());
+        SelectionOrderedToPerson order;
+        order.player = NULL;
+        order.selectedHandles = &one;
+        order.task = MOVE_CUS_ORDERED;
+        order.target = target;
+        member->addOrder(
+            target->isIndoors().getBuilding(),
+            MOVE_CUS_ORDERED,
+            target,
+            false,
+            true,
+            target->getPosition());
+        if (!order.IsInside(0))
+            order.WalkInThenOrder(0);
+    }
+
+    // Whoever is walking on the active command.
+    struct PartyOnAWalk
+    {
+        const std::vector<hand>* selectedHandles;
+        // The building they walk into, if any.
+        Building* building;
+        // The person they walk to, if any.
+        Character* person;
+
+        Character* Member(unsigned int index) const
+        {
+            return (*selectedHandles)[index].getCharacter();
+        }
+
+        // Nobody is called away from a fight, a conversation or another order.
+        bool IsFreeToWalk(unsigned int index) const
+        {
+            Character* member = Member(index);
+            return !member->isUnconcious() &&
+                   !member->isInCombatMode(true, true) &&
+                   !HoldsPlayerOrder(member) &&
+                   !IsExactDialogueTargetOpen((*selectedHandles)[index]);
+        }
+
+        void SendOn(unsigned int index)
+        {
+            Character* member = Member(index);
+            if (person != NULL)
+            {
+                WalkToPerson(member, person);
+                return;
+            }
+            Ogre::Vector3 destination = member->getPosition();
+            destination.x = g_activeNativeCommand.destinationX;
+            destination.y = g_activeNativeCommand.destinationY;
+            destination.z = g_activeNativeCommand.destinationZ;
+            member->addOrder(
+                building, MOVE_CUS_ORDERED, NULL, false, true, destination);
+        }
+    };
+
+    void SendOnWhoStoppedShortOf(
+        const std::vector<hand>& selectedHandles,
+        const std::vector<KenshiAgentTelemetry::NativeMovementPosition>&
+            positions,
+        const std::vector<bool>& gotThere,
+        Building* building,
+        Character* person)
+    {
+        PartyOnAWalk party;
+        party.selectedHandles = &selectedHandles;
+        party.building = building;
+        party.person = person;
+        KenshiAgentTelemetry::SendOnWhoStoppedShort(
+            party, g_activeNativeCommand.sentOnFrom, positions, gotThere);
+    }
+
+    // Where everybody on a walk is, and whether they are in the same building,
+    // or both outdoors, as where they are going. False once somebody is gone.
+    bool TryGetWalkPositions(
+        const std::vector<hand>& selectedHandles,
+        const hand* destinationIndoors,
+        std::vector<KenshiAgentTelemetry::NativeMovementPosition>& positions)
+    {
+        positions.clear();
+        for (unsigned int index = 0; index < selectedHandles.size(); ++index)
+        {
+            Character* member = selectedHandles[index].getCharacter();
+            if (member == NULL || !member->isValid())
+                return false;
+            const Ogre::Vector3 memberPosition = member->getPosition();
+            KenshiAgentTelemetry::NativeMovementPosition position;
+            position.x = memberPosition.x;
+            position.z = memberPosition.z;
+            position.walking = IsStillWalking(member);
+            if (destinationIndoors != NULL)
+            {
+                position.sameSideOfWall = SameHandleIdentity(
+                    member->isIndoors(), *destinationIndoors);
+            }
+            positions.push_back(position);
+        }
+        return true;
+    }
+
+    struct PartySentToTalk
+    {
+        Character* target;
+
+        unsigned int Size() const
+        {
+            return static_cast<unsigned int>(g_sentToTalk.size());
+        }
+
+        Character* Member(unsigned int index) const
+        {
+            Character* member = g_sentToTalk[index].getCharacter();
+            return member != NULL && member->isValid() ? member : NULL;
+        }
+
+        // The order may wait behind the one to walk in through the door.
+        bool WantsToTalk(unsigned int index) const
+        {
+            Character* member = Member(index);
+            AI* ai = member != NULL ? member->getAI() : NULL;
+            AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+            return tasks != NULL &&
+                   (IsExactOrder(
+                        tasks->orders.getFirstTask(),
+                        PLAYER_TALK_TO,
+                        g_sentToTalkTo) ||
+                    IsExactOrder(
+                        tasks->orders.getSecondTask(),
+                        PLAYER_TALK_TO,
+                        g_sentToTalkTo));
+        }
+
+        bool IsTalkOpen() const
+        {
+            return IsExactDialogueTargetOpen(g_sentToTalkTo);
+        }
+
+        bool IsTalking(unsigned int index) const
+        {
+            return IsExactDialogueTargetOpen(g_sentToTalk[index]);
+        }
+
+        void ComeAlong(unsigned int index)
+        {
+            WalkToPerson(Member(index), target);
+        }
+    };
+
+    void MonitorPartySentToTalk()
+    {
+        if (g_sentToTalk.empty())
+            return;
+        PartySentToTalk party;
+        party.target = g_sentToTalkTo.getCharacter();
+        if (party.target == NULL ||
+            !party.target->isValid() ||
+            KenshiAgentTelemetry::LetOnePersonTalk(party))
+        {
+            g_sentToTalk.clear();
+        }
+    }
+
     void MonitorActiveNativeCommand(PlayerInterface* player)
     {
         if (!g_activeNativeCommand.active)
@@ -765,7 +932,9 @@
                     g_activeNativeCommand.originX = here.x;
                     g_activeNativeCommand.originZ = here.z;
                     g_activeNativeCommand.destinationX = interior.x;
+                    g_activeNativeCommand.destinationY = interior.y;
                     g_activeNativeCommand.destinationZ = interior.z;
+                    g_activeNativeCommand.sentOnFrom.clear();
                     g_lastNativeCommandResult =
                         "map_destination_entry_issued";
                     KenshiAgentTelemetry::ResetNativeMovementStallWindow(
@@ -780,6 +949,16 @@
                         "map_destination_entry_unconfirmed");
                     return;
                 }
+                SendOnWhoStoppedShortOf(
+                    selectedHandles,
+                    positions,
+                    KenshiAgentTelemetry::WhoGotThere(
+                        positions,
+                        destinationX,
+                        destinationZ,
+                        KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE),
+                    NULL,
+                    NULL);
                 if (KenshiAgentTelemetry::ObserveNativeMovementStall(
                         g_activeNativeCommand.stallWindow,
                         false,
@@ -809,28 +988,14 @@
                 }
                 std::vector<KenshiAgentTelemetry::NativeMovementPosition>
                     positions;
-                for (unsigned int index = 0;
-                     index < selectedHandles.size();
-                     ++index)
+                const hand insidePlace = place->getHandle();
+                if (!TryGetWalkPositions(
+                        selectedHandles, &insidePlace, positions))
                 {
-                    Character* member =
-                        selectedHandles[index].getCharacter();
-                    if (member == NULL || !member->isValid())
-                    {
-                        FinishActiveNativeCommand(
-                            "cancelled",
-                            "selection_mismatch");
-                        return;
-                    }
-                    const Ogre::Vector3 memberPosition =
-                        member->getPosition();
-                    KenshiAgentTelemetry::NativeMovementPosition position;
-                    position.x = memberPosition.x;
-                    position.z = memberPosition.z;
-                    position.walking = IsStillWalking(member);
-                    position.sameSideOfWall = SameHandleIdentity(
-                        member->isIndoors(), place->getHandle());
-                    positions.push_back(position);
+                    FinishActiveNativeCommand(
+                        "cancelled",
+                        "selection_mismatch");
+                    return;
                 }
                 // Shops lock up at night and open by day, and somebody may still
                 // be on the way when they do.
@@ -841,7 +1006,9 @@
                     const Ogre::Vector3 inside =
                         OrderSelectedToPlace(player, place, walker, true);
                     g_activeNativeCommand.destinationX = inside.x;
+                    g_activeNativeCommand.destinationY = inside.y;
                     g_activeNativeCommand.destinationZ = inside.z;
+                    g_activeNativeCommand.sentOnFrom.clear();
                     KenshiAgentTelemetry::ResetNativeMovementStallWindow(
                         g_activeNativeCommand.stallWindow);
                 }
@@ -854,7 +1021,9 @@
                             place, walker, here, false, doorstep, true))
                     {
                         g_activeNativeCommand.destinationX = doorstep.x;
+                        g_activeNativeCommand.destinationY = doorstep.y;
                         g_activeNativeCommand.destinationZ = doorstep.z;
+                        g_activeNativeCommand.sentOnFrom.clear();
                     }
                 }
                 g_activeNativeCommand.placeOpenToWalkIn = openToWalkIn;
@@ -891,6 +1060,24 @@
                             : "place_door_reached");
                     return;
                 }
+                std::vector<bool> gotThere = KenshiAgentTelemetry::WhoGotThere(
+                    atDoor,
+                    destinationX,
+                    destinationZ,
+                    KenshiAgentTelemetry::WALK_TO_PERSON_REACH);
+                // Nobody is there before they are inside, however near the door.
+                for (unsigned int index = 0;
+                     openToWalkIn && index < positions.size();
+                     ++index)
+                {
+                    gotThere[index] = positions[index].sameSideOfWall;
+                }
+                SendOnWhoStoppedShortOf(
+                    selectedHandles,
+                    positions,
+                    gotThere,
+                    openToWalkIn ? place : NULL,
+                    NULL);
                 if (KenshiAgentTelemetry::ObserveNativeMovementStall(
                         g_activeNativeCommand.stallWindow,
                         false,
@@ -928,8 +1115,29 @@
             bool arrived = false;
             float stallX = here.x;
             float stallZ = here.z;
+            Character* const person = g_activeNativeCommand.hasFixedDestination
+                ? NULL
+                : g_activeNativeCommand.targetHandle.getCharacter();
+            hand personIndoors;
+            if (person != NULL)
+                personIndoors = person->isIndoors();
+            std::vector<KenshiAgentTelemetry::NativeMovementPosition> positions;
+            if (!TryGetWalkPositions(
+                    selectedHandles,
+                    person != NULL ? &personIndoors : NULL,
+                    positions))
+            {
+                FinishActiveNativeCommand("cancelled", "selection_mismatch");
+                return;
+            }
+            std::vector<bool> gotThere(positions.size(), false);
             if (g_activeNativeCommand.isBuildingExit)
             {
+                for (unsigned int index = 0; index < positions.size(); ++index)
+                {
+                    gotThere[index] = selectedHandles[index].getCharacter()->
+                        isIndoors().getBuilding() == NULL;
+                }
                 arrived =
                     KenshiAgentTelemetry::HasReachedResolvedExitDestination(
                         g_activeNativeCommand.originX,
@@ -941,6 +1149,17 @@
             }
             else if (g_activeNativeCommand.hasFixedDestination)
             {
+                for (unsigned int index = 0; index < positions.size(); ++index)
+                {
+                    gotThere[index] = KenshiAgentTelemetry::
+                        HasReachedFixedDirectionDestination(
+                            g_activeNativeCommand.originX,
+                            g_activeNativeCommand.originZ,
+                            destinationX,
+                            destinationZ,
+                            positions[index].x,
+                            positions[index].z);
+                }
                 arrived =
                     KenshiAgentTelemetry::HasReachedFixedDirectionDestination(
                         g_activeNativeCommand.originX,
@@ -952,34 +1171,16 @@
             }
             else
             {
-                std::vector<KenshiAgentTelemetry::NativeMovementPosition>
-                    positions;
-                const hand personIndoors = g_activeNativeCommand.
-                    targetHandle.getCharacter()->isIndoors();
-                for (unsigned int index = 0;
-                     index < selectedHandles.size();
-                     ++index)
+                for (unsigned int index = 0; index < positions.size(); ++index)
                 {
-                    Character* member =
-                        selectedHandles[index].getCharacter();
-                    if (member == NULL || !member->isValid())
-                    {
-                        FinishActiveNativeCommand(
-                            "cancelled",
-                            "selection_mismatch");
-                        return;
-                    }
-                    const Ogre::Vector3 memberPosition =
-                        member->getPosition();
-                    KenshiAgentTelemetry::NativeMovementPosition position;
-                    position.x = memberPosition.x;
-                    position.z = memberPosition.z;
-                    position.walking =
-                        IsStillWalking(member) || HoldsPlayerOrder(member);
-                    position.sameSideOfWall = SameHandleIdentity(
-                        member->isIndoors(), personIndoors);
-                    positions.push_back(position);
+                    positions[index].walking = positions[index].walking ||
+                        HoldsPlayerOrder(selectedHandles[index].getCharacter());
                 }
+                gotThere = KenshiAgentTelemetry::WhoGotThere(
+                    positions,
+                    destinationX,
+                    destinationZ,
+                    KenshiAgentTelemetry::WALK_TO_PERSON_REACH);
                 arrived = KenshiAgentTelemetry::
                     ObserveNativeGroupArrival(
                         g_activeNativeCommand.stallWindow,
@@ -1002,6 +1203,12 @@
                             : "walk_destination_reached"));
                 return;
             }
+            SendOnWhoStoppedShortOf(
+                selectedHandles,
+                positions,
+                gotThere,
+                NULL,
+                person);
             if (KenshiAgentTelemetry::ObserveNativeMovementStall(
                     g_activeNativeCommand.stallWindow,
                     false,

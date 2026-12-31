@@ -845,21 +845,21 @@ def _body_shift_offers(observation: Observation) -> Iterable[AffordanceOffer]:
 MAX_ORDERS_OFFERED_PER_PERSON = None
 
 
-def _group_talk_warning(telemetry: TelemetrySnapshot) -> str:
-    """What happens when several people are sent to talk to one person.
+def _who_will_talk(telemetry: TelemetrySnapshot) -> str:
+    """Who does the talking when several people are sent to one person.
 
-    Kenshi gives the order to everybody selected. In two live runs on 2026-12-29
-    a shop's window was open for under a second before the next of three people
-    arrived and started the same conversation over it.
+    Kenshi gives the order to everybody selected, and they would take turns, each
+    closing the trade window of the one before. The mod calls the others off once
+    one of them is talking.
     """
 
     count = len(telemetry.selected_character_ids)
     if count < 2:
         return ""
     return (
-        f" All {count} people selected will start this conversation, one after "
-        "another, and each closes the trade window of the one before. To trade, "
-        "select one person first."
+        f" One of the {count} people selected will start this conversation, "
+        "whoever gets there first, and the others come along. A shop then trades "
+        "with that person's pack. To choose who it is, select one person first."
     )
 
 
@@ -1028,7 +1028,7 @@ def _character_order_offers(observation: Observation) -> Iterable[AffordanceOffe
                 source=AffordanceSource.NEARBY_CHARACTER,
                 semantic=order,
                 description=_character_order_description(order, entity)
-                + (_group_talk_warning(telemetry) if order == "player_talk_to" else "")
+                + (_who_will_talk(telemetry) if order == "player_talk_to" else "")
                 + _wounds_it_would_treat(telemetry, order, entity.id),
                 operation_kind="perform_character_order",
                 target=AffordanceTarget(
@@ -1459,7 +1459,7 @@ def _dialogue_target_offers(observation: Observation) -> Iterable[AffordanceOffe
             semantic="approach_for_dialogue",
             description=(
                 f"Approach {target['name']!r} to begin dialogue."
-                + _group_talk_warning(telemetry)
+                + _who_will_talk(telemetry)
             ),
             operation_kind="approach_dialogue_target",
             target=AffordanceTarget(

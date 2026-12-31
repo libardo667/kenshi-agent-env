@@ -174,6 +174,45 @@
         "One order, one refusal and one selected person were tried."
       ],
       "durable_reduced_evidence": "game_sources/research/context_menu_orders/live_evidence/20261231-splint-refused.json"
+    },
+    {
+      "id": "selected_people_talk_in_turn",
+      "kind": "live_probe",
+      "observed_on": "2026-12-31",
+      "kenshi_version": "1.0.65 x64 Steam build 13871665",
+      "executable_sha256_at_probe": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+      "installed_dll_sha256_at_probe": "11cd453c808450bd4bec2192076c9aede177f6879a03733fbbf19d84a6ab6d79",
+      "run_bundle": "runs/20261231-carried-01",
+      "pre_dispatch_state": "Ruka, Zill and Slowline were selected, near the barman Carp.",
+      "request": "cmd-0efa43ee407c4b46906958d377b2cb23 approach_dialogue_target on Carp.",
+      "acknowledgement": "Completed when the first conversation opened.",
+      "later_engine_evidence": "All three had the goal Talking at sequence 439. Ruka's trade window with Carp was open at 481. At 486 Zill's goal ended, a new conversation with Carp was open and the trade window was gone.",
+      "final_disposition": "Everybody selected takes the order to talk and they have their conversations in turn. The next one closes what the one before opened.",
+      "evidence_source": "Goals, conversation and open inventories in the run's event log.",
+      "remaining_uncertainty": [
+        "The mod's change that lets one of them talk has not been seen in a live world yet."
+      ],
+      "durable_reduced_evidence": "game_sources/research/context_menu_orders/live_evidence/20261231-carried-01.json"
+    },
+    {
+      "id": "walk_order_dropped_partway",
+      "kind": "live_probe",
+      "observed_on": "2026-12-31",
+      "kenshi_version": "1.0.65 x64 Steam build 13871665",
+      "executable_sha256_at_probe": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+      "installed_dll_sha256_at_probe": "11cd453c808450bd4bec2192076c9aede177f6879a03733fbbf19d84a6ab6d79",
+      "run_bundle": "runs/20261231-carried-01",
+      "pre_dispatch_state": "Ruka, Zill and Slowline were selected in the bar, and the General Shop was locked for the night.",
+      "request": "cmd-144b5850e08747978cf6d9b7594c458e go_to_place on the General Shop.",
+      "acknowledgement": "cancelled/movement_stalled, ten seconds after they stopped.",
+      "later_engine_evidence": "All three had the goal Move order by sequence 365 and none at 374, with nothing sent in between.",
+      "final_disposition": "Kenshi can end an order to walk before the walker is there.",
+      "evidence_source": "Goals in the run's event log.",
+      "remaining_uncertainty": [
+        "Why Kenshi dropped the order is unknown. The same order worked seven times out of seven by hand.",
+        "The mod's change that sends such people on has not been seen in a live world yet."
+      ],
+      "durable_reduced_evidence": "game_sources/research/context_menu_orders/live_evidence/20261231-carried-01.json"
     }
   ]
 }

@@ -233,6 +233,57 @@ namespace KenshiAgentTelemetry
         return allReached;
     }
 
+    std::vector<bool> WhoGotThere(
+        const std::vector<NativeMovementPosition>& positions,
+        float destinationX,
+        float destinationZ,
+        float reach)
+    {
+        const float space = reach + WALK_DESTINATION_TOLERANCE *
+            (static_cast<float>(positions.size()) - 1.0f);
+        std::vector<bool> gotThere(positions.size(), false);
+        bool somebodyThere = false;
+        for (unsigned int index = 0; index < positions.size(); ++index)
+        {
+            const float dx = positions[index].x - destinationX;
+            const float dz = positions[index].z - destinationZ;
+            const float distanceSquared = dx * dx + dz * dz;
+            // Somebody shut outside is not with the group, however near.
+            const bool onTheirSide =
+                positions[index].sameSideOfWall ||
+                distanceSquared <=
+                    WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE;
+            if (onTheirSide && distanceSquared <= reach * reach)
+                somebodyThere = true;
+            gotThere[index] = onTheirSide && distanceSquared <= space * space;
+        }
+        if (!somebodyThere)
+            gotThere.assign(positions.size(), false);
+        return gotThere;
+    }
+
+    bool TakeWalkOnFrom(
+        NativeWalkOnRecord& record,
+        unsigned int member,
+        const NativeMovementPosition& position)
+    {
+        if (record.size() <= member)
+            record.resize(member + 1);
+        std::vector<NativeMovementPosition>& before = record[member];
+        for (unsigned int index = 0; index < before.size(); ++index)
+        {
+            const float dx = position.x - before[index].x;
+            const float dz = position.z - before[index].z;
+            if (dx * dx + dz * dz <
+                WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE)
+            {
+                return false;
+            }
+        }
+        before.push_back(position);
+        return true;
+    }
+
     bool ObserveNativeGroupArrival(
         NativeMovementStallWindow& window,
         const std::vector<NativeMovementPosition>& positions,
@@ -254,30 +305,15 @@ namespace KenshiAgentTelemetry
         {
             return true;
         }
-        const float standingTolerance =
-            reach + WALK_DESTINATION_TOLERANCE *
-                static_cast<float>(positions.size() - 1);
-        bool somebodyThere = false;
+        const std::vector<bool> gotThere =
+            WhoGotThere(positions, destinationX, destinationZ, reach);
         bool gathered = true;
         for (unsigned int index = 0; index < positions.size(); ++index)
         {
-            const float dx = positions[index].x - destinationX;
-            const float dz = positions[index].z - destinationZ;
-            const float distanceSquared = dx * dx + dz * dz;
-            const bool onTheirSide =
-                positions[index].sameSideOfWall ||
-                distanceSquared <=
-                    WALK_DESTINATION_TOLERANCE * WALK_DESTINATION_TOLERANCE;
-            if (onTheirSide && distanceSquared <= reach * reach)
-                somebodyThere = true;
-            // Somebody shut outside is not with the group, however near.
-            if (positions[index].walking || !onTheirSide ||
-                distanceSquared > standingTolerance * standingTolerance)
-            {
+            if (positions[index].walking || !gotThere[index])
                 gathered = false;
-            }
         }
-        if (!somebodyThere || !gathered)
+        if (!gathered)
         {
             window.gathered = false;
             return false;

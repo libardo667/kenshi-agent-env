@@ -2246,6 +2246,7 @@
             g_activeNativeCommand.originX = origin.x;
             g_activeNativeCommand.originZ = origin.z;
             g_activeNativeCommand.destinationX = destination.x;
+            g_activeNativeCommand.destinationY = destination.y;
             g_activeNativeCommand.destinationZ = destination.z;
             g_lastNativeCommandResult = "issued";
             g_lastNativeCommandTarget = target->getKnownName();
@@ -2311,6 +2312,7 @@
             g_activeNativeCommand.originX = origin.x;
             g_activeNativeCommand.originZ = origin.z;
             g_activeNativeCommand.destinationX = destination.x;
+            g_activeNativeCommand.destinationY = destination.y;
             g_activeNativeCommand.destinationZ = destination.z;
             g_lastNativeCommandResult = "issued";
             g_lastNativeCommandTarget = place->getName();
@@ -2377,6 +2379,7 @@
             g_activeNativeCommand.originX = origin.x;
             g_activeNativeCommand.originZ = origin.z;
             g_activeNativeCommand.destinationX = destination.x;
+            g_activeNativeCommand.destinationY = destination.y;
             g_activeNativeCommand.destinationZ = destination.z;
             g_lastNativeCommandResult = "issued";
             g_lastNativeCommandTarget.clear();
@@ -2447,6 +2450,7 @@
             g_activeNativeCommand.originX = origin.x;
             g_activeNativeCommand.originZ = origin.z;
             g_activeNativeCommand.destinationX = destination.x;
+            g_activeNativeCommand.destinationY = destination.y;
             g_activeNativeCommand.destinationZ = destination.z;
             g_lastNativeCommandResult = "issued";
             g_lastNativeCommandTarget.clear();

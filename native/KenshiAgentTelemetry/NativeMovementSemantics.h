@@ -154,6 +154,50 @@ namespace KenshiAgentTelemetry
         float& farthestX,
         float& farthestZ);
 
+    // Who of a group has got there. Nobody has until one of them is within
+    // `reach`; from then on whoever is within the space the group needs has too.
+    std::vector<bool> WhoGotThere(
+        const std::vector<NativeMovementPosition>& positions,
+        float destinationX,
+        float destinationZ,
+        float reach);
+
+    // Where each of a party has been sent on from, during one walk.
+    typedef std::vector<std::vector<NativeMovementPosition> >
+        NativeWalkOnRecord;
+
+    // Whether to send somebody on who stopped short, and notes where they
+    // stopped if so. Never twice from one place: whoever comes to a stop there
+    // again has met something that walking on does not get past.
+    bool TakeWalkOnFrom(
+        NativeWalkOnRecord& record,
+        unsigned int member,
+        const NativeMovementPosition& position);
+
+    // Sends on whoever Kenshi let stop before they got there. It sometimes
+    // drops an order to walk partway: on 2026-12-31 three people on their way
+    // to a shop all stood still halfway with no order left, seconds after they
+    // set off, though the same walk worked seven times out of seven by hand. A
+    // player would click again.
+    template <class PartyT>
+    void SendOnWhoStoppedShort(
+        PartyT& party,
+        NativeWalkOnRecord& record,
+        const std::vector<NativeMovementPosition>& positions,
+        const std::vector<bool>& gotThere)
+    {
+        for (unsigned int index = 0; index < positions.size(); ++index)
+        {
+            if (!positions[index].walking &&
+                !gotThere[index] &&
+                party.IsFreeToWalk(index) &&
+                TakeWalkOnFrom(record, index, positions[index]))
+            {
+                party.SendOn(index);
+            }
+        }
+    }
+
     // Gives a party an order about somebody, and has whoever is not in that
     // person's building yet walk in through its door first. Both steps go into
     // Kenshi's own queue of orders for that one person, so nobody already
@@ -167,6 +211,31 @@ namespace KenshiAgentTelemetry
             if (!party.IsInside(index) && party.TookOrder(index))
                 party.WalkInThenOrder(index);
         }
+    }
+
+    // Has one of a party talk, and the others only come along. Kenshi gives
+    // everybody selected the order to talk, and they take turns: on 2026-12-31
+    // the third of three opened a new conversation with a barman and so shut the
+    // trade window that the second had just got from him.
+    //
+    // Called on every frame after the order. True once there is nothing left to
+    // look after.
+    template <class PartyT>
+    bool LetOnePersonTalk(PartyT& party)
+    {
+        bool anybodyWaits = false;
+        for (unsigned int index = 0; index < party.Size(); ++index)
+            anybodyWaits = anybodyWaits || party.WantsToTalk(index);
+        if (!anybodyWaits)
+            return true;
+        if (!party.IsTalkOpen())
+            return false;
+        for (unsigned int index = 0; index < party.Size(); ++index)
+        {
+            if (party.WantsToTalk(index) && !party.IsTalking(index))
+                party.ComeAlong(index);
+        }
+        return true;
     }
 
     enum NativePlaceVisit

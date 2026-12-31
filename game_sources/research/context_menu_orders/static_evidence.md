@@ -79,6 +79,11 @@ It returns true in these cases, and says the line through
 The lines are translated before they are said. `say_WithARepeatLimiter` drops a
 line that comes too soon after the last one, so the mod listens at its start.
 
+`PlayerInterface::newPlayerTaskSelectedCharacters` hands the order to
+`PlayerInterface::addOrderSelectedCharacters`, declared at `0x7F8BC0` and read at
+`0x7F9280`. That one goes through everybody selected, so an order to talk reaches each
+of them.
+
 The mod used to call the check to find out which orders apply, which made people
 speak and crashed world loading. It no longer calls it. It only listens while
 Kenshi runs it for an order that the mod gives.

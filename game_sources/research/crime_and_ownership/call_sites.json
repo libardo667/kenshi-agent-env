@@ -232,9 +232,9 @@
       "project_call_sites": [
         {
           "path": "native/KenshiAgentTelemetry/KenshiAgentTelemetry.cpp",
-          "line": 1008,
+          "line": 1023,
           "contains": "getBountyExpirationTime",
-          "source_sha256": "4f92d64f5c9656a1531eff09b43028c3930d00cfb49a03b36f57fb35957020e9",
+          "source_sha256": "4986372f3afc0a5dc75a7c9b7663aec673774942ec6a05bee5dfb6c2d42794ec",
           "enclosing_function": "std::string BuildSnapshot("
         }
       ]

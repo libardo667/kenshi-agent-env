@@ -32,6 +32,13 @@ guards knocked out and jailed the whole squad. The agent had not been told that 
 locked.
 [Standings and orders](../game_sources/research/crime_and_ownership/live_evidence/20261231-refusals-01.json).
 
+**Three people and one barman, 31 December 2026** (`20261231-carried-01`). Three selected
+people were sent to talk to a barman and did so in turn, so the third closed the trade
+window that the second had opened. Earlier all three had stopped halfway to a shop, because
+Kenshi dropped the order to walk there. The mod now lets one of them talk and sends on
+whoever is dropped, which has not been seen in a live world yet.
+[Goals and windows](../game_sources/research/context_menu_orders/live_evidence/20261231-carried-01.json).
+
 **Digging, walking and selling, 10 August 2026**
 (`native-mining-local-trade-regression-20260810-r1`). Native productive work created one
 Copper, collection moved it into Slowline's inventory, and walking reduced the distance to

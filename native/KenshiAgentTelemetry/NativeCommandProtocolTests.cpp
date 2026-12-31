@@ -2295,6 +2295,237 @@ namespace
         return 0;
     }
 
+    // People walking down a line to 0. Kenshi drops the order of each at some
+    // points on the way, once each, and nobody gets past a wall.
+    struct FakeWalkers
+    {
+        std::vector<float> at;
+        std::vector<bool> ordered;
+        std::vector<std::vector<float> > dropsAt;
+        float wall;
+        int fighting;
+        int sentOn;
+
+        std::vector<KenshiAgentTelemetry::NativeMovementPosition> Positions()
+            const
+        {
+            std::vector<KenshiAgentTelemetry::NativeMovementPosition>
+                positions(at.size());
+            for (size_t member = 0; member < at.size(); ++member)
+            {
+                positions[member].x = at[member];
+                positions[member].walking = ordered[member];
+            }
+            return positions;
+        }
+
+        std::vector<bool> GotThere() const
+        {
+            return KenshiAgentTelemetry::WhoGotThere(
+                Positions(),
+                0.0f,
+                0.0f,
+                KenshiAgentTelemetry::WALK_DESTINATION_TOLERANCE);
+        }
+
+        bool IsFreeToWalk(unsigned int index) const
+        {
+            return !ordered[index] && static_cast<int>(index) != fighting;
+        }
+
+        void SendOn(unsigned int index)
+        {
+            ordered[index] = true;
+            ++sentOn;
+        }
+
+        void Step()
+        {
+            for (size_t member = 0; member < at.size(); ++member)
+            {
+                if (!ordered[member])
+                    continue;
+                at[member] -= 5.0f;
+                if (at[member] <= wall)
+                {
+                    at[member] = wall;
+                    ordered[member] = false;
+                }
+                std::vector<float>& drops = dropsAt[member];
+                if (!drops.empty() && at[member] <= drops.front())
+                {
+                    drops.erase(drops.begin());
+                    ordered[member] = false;
+                }
+            }
+        }
+
+        void Walk(int frames)
+        {
+            KenshiAgentTelemetry::NativeWalkOnRecord record;
+            for (int frame = 0; frame < frames; ++frame)
+            {
+                KenshiAgentTelemetry::SendOnWhoStoppedShort(
+                    *this, record, Positions(), GotThere());
+                Step();
+            }
+        }
+    };
+
+    FakeWalkers ThreeWalkersFrom(float start, float wall)
+    {
+        FakeWalkers walkers;
+        walkers.at.assign(3, start);
+        walkers.ordered.assign(3, true);
+        walkers.dropsAt.resize(3);
+        walkers.wall = wall;
+        walkers.fighting = -1;
+        walkers.sentOn = 0;
+        return walkers;
+    }
+
+    int TestNativeWalkOnAfterDroppedOrder()
+    {
+        // Wherever each of them is dropped, and up to twice, everybody arrives.
+        for (int first = 295; first >= 15; first -= 10)
+        for (int apart = 0; apart <= 60; apart += 20)
+        for (int again = 15; again <= 45; again += 15)
+        {
+            FakeWalkers walkers = ThreeWalkersFrom(300.0f, 0.0f);
+            for (int member = 0; member < 3; ++member)
+            {
+                const float drop = static_cast<float>(first - member * apart);
+                walkers.dropsAt[member].push_back(drop);
+                if (drop - again > 0.0f)
+                    walkers.dropsAt[member].push_back(drop - again);
+            }
+            walkers.Walk(200);
+            for (unsigned int member = 0; member < 3; ++member)
+            {
+                if (!walkers.GotThere()[member])
+                {
+                    std::ostringstream detail;
+                    detail << "somebody whose order was dropped from " << first
+                           << " on was left standing at " << walkers.at[member];
+                    return Fail(detail.str());
+                }
+            }
+        }
+
+        // Nobody is sent at a wall for ever, or on once they are there.
+        FakeWalkers blocked = ThreeWalkersFrom(300.0f, 100.0f);
+        blocked.Walk(1000);
+        if (blocked.sentOn != 3)
+            return Fail("people at a wall were not sent on exactly once each");
+        FakeWalkers arrived = ThreeWalkersFrom(300.0f, 0.0f);
+        arrived.Walk(1000);
+        if (arrived.sentOn != 0)
+            return Fail("somebody who had arrived was sent on");
+
+        // Nor is anybody called away from a fight.
+        FakeWalkers attacked = ThreeWalkersFrom(300.0f, 0.0f);
+        for (int member = 0; member < 3; ++member)
+            attacked.dropsAt[member].push_back(150.0f);
+        attacked.fighting = 1;
+        attacked.Walk(200);
+        if (attacked.at[1] != 150.0f || attacked.sentOn != 2)
+            return Fail("somebody was sent on out of a fight");
+        return 0;
+    }
+
+    // People on their way to one keeper, who talks to whoever got there last:
+    // each new talk shuts whatever the one before had opened.
+    struct FakeCallers
+    {
+        struct Caller
+        {
+            int arrives;
+            bool talks;
+            bool comesAlong;
+        };
+
+        std::vector<Caller> callers;
+        int talking;
+        int talks;
+
+        FakeCallers() : talking(-1), talks(0) {}
+
+        unsigned int Size() const
+        {
+            return static_cast<unsigned int>(callers.size());
+        }
+        bool WantsToTalk(unsigned int index) const
+        {
+            return callers[index].talks;
+        }
+        bool IsTalkOpen() const { return talking >= 0; }
+        bool IsTalking(unsigned int index) const
+        {
+            return talking == static_cast<int>(index);
+        }
+        void ComeAlong(unsigned int index)
+        {
+            callers[index].talks = false;
+            callers[index].comesAlong = true;
+        }
+        void Frame(int frame)
+        {
+            for (unsigned int index = 0; index < Size(); ++index)
+            {
+                if (callers[index].talks && frame >= callers[index].arrives)
+                {
+                    callers[index].talks = false;
+                    talking = static_cast<int>(index);
+                    ++talks;
+                    return;
+                }
+            }
+        }
+    };
+
+    // Parties of one to three, who arrive in every order or not at all.
+    int TestNativeOnePersonTalks()
+    {
+        const int NEVER = 1000;
+        const int arrivals[] = { 0, 1, 7, NEVER };
+        for (int first = 0; first < 4; ++first)
+        for (int second = 0; second < 4; ++second)
+        for (int third = 0; third < 4; ++third)
+        for (size_t size = 1; size <= 3; ++size)
+        {
+            const int times[] = {
+                arrivals[first], arrivals[second], arrivals[third] };
+            FakeCallers party;
+            bool anybodyArrives = false;
+            for (size_t index = 0; index < size; ++index)
+            {
+                FakeCallers::Caller caller = { times[index], true, false };
+                party.callers.push_back(caller);
+                anybodyArrives = anybodyArrives || times[index] != NEVER;
+            }
+            bool settled = false;
+            for (int frame = 0; frame < 20; ++frame)
+            {
+                if (!settled)
+                    settled = KenshiAgentTelemetry::LetOnePersonTalk(party);
+                party.Frame(frame);
+            }
+            if (party.talks != (anybodyArrives ? 1 : 0))
+                return Fail("a party did not hold exactly one conversation");
+            if (settled != anybodyArrives)
+                return Fail("a party was forgotten before anybody had talked");
+            for (unsigned int index = 0; index < size; ++index)
+            {
+                if (anybodyArrives &&
+                    party.callers[index].comesAlong == party.IsTalking(index))
+                {
+                    return Fail("somebody neither talked nor came along");
+                }
+            }
+        }
+        return 0;
+    }
+
     // Every party of up to three, each inside or outside and gathered or not.
     int TestNativePlaceVisit()
     {
@@ -3021,6 +3252,12 @@ int main(int argc, char** argv)
     const int groupArrivalResult = TestNativeGroupArrival();
     if (groupArrivalResult != 0)
         return groupArrivalResult;
+    const int walkOnResult = TestNativeWalkOnAfterDroppedOrder();
+    if (walkOnResult != 0)
+        return walkOnResult;
+    const int onePersonTalksResult = TestNativeOnePersonTalks();
+    if (onePersonTalksResult != 0)
+        return onePersonTalksResult;
     const int throughDoorResult = TestNativeOrderThroughDoor();
     if (throughDoorResult != 0)
         return throughDoorResult;

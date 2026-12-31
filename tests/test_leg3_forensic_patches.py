@@ -907,7 +907,7 @@ def test_sending_a_group_to_talk_says_that_each_of_them_will(selected: int) -> N
         if offer.target is not None and offer.target.target_id == "entity-trader"
     }
 
-    warning = f"All {selected} people selected will start this conversation"
+    warning = f"One of the {selected} people selected will start this conversation"
     for semantic in ("player_talk_to", "approach_for_dialogue"):
         assert (warning in described[semantic]) is (selected > 1)
     assert "conversation" not in described["stay_close_to_target"]

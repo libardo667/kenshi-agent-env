@@ -112,7 +112,10 @@
         float originX;
         float originZ;
         float destinationX;
+        float destinationY;
         float destinationZ;
+        // Kenshi sometimes drops an order to walk partway.
+        KenshiAgentTelemetry::NativeWalkOnRecord sentOnFrom;
     };
 
     PlayerInterfaceUpdateFunction g_originalPlayerInterfaceUpdate = NULL;
@@ -155,6 +158,10 @@
     // one record through reset(s) until the first loaded-world frame emits it.
     bool g_titleTransitionAcknowledgementPending = false;
     ActiveNativeCommand g_activeNativeCommand;
+    // Who was told to talk to somebody together, until one of them does. It
+    // outlives the command, which can end as soon as Kenshi takes the order up.
+    std::vector<hand> g_sentToTalk;
+    hand g_sentToTalkTo;
     // Body-shift probe only: the last body released out of the active
     // roster, so it can be seized back without searching a roster it left.
     hand g_shiftProbeReleased;
@@ -267,7 +274,9 @@
         g_activeNativeCommand.originX = 0.0f;
         g_activeNativeCommand.originZ = 0.0f;
         g_activeNativeCommand.destinationX = 0.0f;
+        g_activeNativeCommand.destinationY = 0.0f;
         g_activeNativeCommand.destinationZ = 0.0f;
+        g_activeNativeCommand.sentOnFrom.clear();
         KenshiAgentTelemetry::ResetNativeMovementPauseWindow(
             g_activeNativeCommand.pauseWindow);
         KenshiAgentTelemetry::ResetNativeMovementStallWindow(

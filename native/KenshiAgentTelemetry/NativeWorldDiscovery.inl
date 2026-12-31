@@ -2602,6 +2602,11 @@
         selection.task = task;
         selection.target = target;
         KenshiAgentTelemetry::OrderPartyThroughDoor(selection);
+        if (task == PLAYER_TALK_TO)
+        {
+            g_sentToTalk = selectedHandles;
+            g_sentToTalkTo = target->getHandle();
+        }
     }
 
     // Takes out whoever refused the order being followed.

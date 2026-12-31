@@ -31,6 +31,8 @@ live_probe_ids:
   - character_order_goal_adoption
   - task_probability_removal_squin_regression
   - splint_refused_in_kenshis_words
+  - selected_people_talk_in_turn
+  - walk_order_dropped_partway
 crash_ids:
   - problem_check_world_load_crashes
   - task_probability_nearby_character_crash
@@ -82,6 +84,16 @@ Kenshi lists orders that it then refuses. On 2026-12-31 it listed `SPLINT_ORDER`
 somebody with a broken arm, and the selected person had no splint kit. The order came
 back as `order_refused` with that person's own line, "I don't have a splint kit."
 ([evidence](live_evidence/20261231-splint-refused.json)).
+
+An order goes to everybody selected, and Kenshi does not always carry it through. In
+`20261231-carried-01` three people were sent to talk to one barman. They had their
+conversations in turn, and the third closed the trade window that the second had
+opened. In the same run all three lost an order to walk halfway to a shop, with
+nothing sent to them in between ([evidence](live_evidence/20261231-carried-01.json)).
+Why Kenshi dropped that order is unknown. Since then the mod lets one person talk
+while the others come along, and sends on whoever stops short of where they were
+going, never twice from the same spot. Portable tests cover both rules. Neither has
+been seen in a live world yet.
 
 ## Withheld
 
