@@ -2156,7 +2156,8 @@
         return KenshiAgentTelemetry::IsEverybodyAtIt(selection);
     }
 
-    // Whether Kenshi is holding nothing at all for this character.
+    // How the selected people stand, seen from the machine they were sent to,
+    // which may be NULL.
     //
     // An order that does not take leaves the character idle, and the position
     // stall detector then reports it ten seconds later as `movement_stalled` --
@@ -2164,52 +2165,62 @@
     // five stalls in one live run, every one of them had `hasPlayerOrders`
     // false, an empty ordinary-order collection and null activity: nobody was stuck,
     // nobody was walking, there was simply no order left to carry out.
-    bool HoldsNoOrderAtAll(Character* character)
-    {
-        if (character == NULL || !character->isValid())
-            return false;
-        AI* ai = character->getAI();
-        AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
-        if (tasks == NULL)
-            return false;
-        return !tasks->hasPlayerOrders() &&
-               tasks->getCurrentGoal().key() == NULL_TASK;
-    }
-
-    // Why nobody can do anything at the machine they reached, or an empty
-    // string when the machine is not the explanation.
     //
-    // Somebody must actually have got there. A character stuck a long way off
-    // from a full machine is stuck, and saying "full" would hide that.
-    std::string ReachedMachineIdleReason(
+    // Idle with the order still there is another matter. Kenshi leaves people
+    // that way while a machine is full or has no place left, and they set out by
+    // themselves once that changes. Seen live on 2026-12-31.
+    KenshiAgentTelemetry::StoppedPeople SelectedStoppedPeople(
         Building* machine,
-        TaskType orderedTask,
-        const std::vector<hand>& selectedHandles,
-        const std::vector<std::string>& selectedCharacterIds)
+        const std::vector<hand>& selectedHandles)
     {
         const float reachedDistance = 100.0f;
-        KenshiAgentTelemetry::MachineSnapshot snapshot;
-        PopulateMachine(machine, snapshot);
-        const std::string reason = KenshiAgentTelemetry::MachineIdleReason(
-            orderedTask == OPERATE_MACHINERY ||
-                orderedTask == OPERATE_AUTOMATIC_MACHINERY,
-            snapshot,
-            selectedCharacterIds);
-        if (reason.empty())
-            return "";
+        KenshiAgentTelemetry::StoppedPeople people;
+        people.everybodyIdle = !selectedHandles.empty();
+        people.nobodyHoldsAnOrder = !selectedHandles.empty();
         for (std::vector<hand>::const_iterator it = selectedHandles.begin();
              it != selectedHandles.end();
              ++it)
         {
             Character* member = it->getCharacter();
-            if (member != NULL && member->isValid() &&
-                Distance(member->getPosition(), machine->getPosition()) <=
-                    reachedDistance)
+            const bool valid = member != NULL && member->isValid();
+            AI* ai = valid ? member->getAI() : NULL;
+            AITaskSytem* tasks = ai != NULL ? ai->getTaskSystem() : NULL;
+            if (tasks == NULL)
             {
-                return reason;
+                people.everybodyIdle = false;
+                people.nobodyHoldsAnOrder = false;
+                continue;
             }
+            const bool idle = tasks->getCurrentGoal().key() == NULL_TASK;
+            const bool holdsAnOrder = tasks->hasPlayerOrders();
+            people.everybodyIdle = people.everybodyIdle && idle;
+            people.nobodyHoldsAnOrder =
+                people.nobodyHoldsAnOrder && !holdsAnOrder;
+            people.someoneWaits =
+                people.someoneWaits || (idle && holdsAnOrder);
+            people.someoneArrived =
+                people.someoneArrived ||
+                (machine != NULL &&
+                 Distance(member->getPosition(), machine->getPosition()) <=
+                     reachedDistance);
         }
-        return "";
+        return people;
+    }
+
+    // What about `machine`, which may be NULL, leaves nothing to do for people
+    // ordered to work it.
+    const char* SelectedMachineIdleReason(
+        Building* machine,
+        TaskType orderedTask,
+        const std::vector<std::string>& selectedCharacterIds)
+    {
+        KenshiAgentTelemetry::MachineSnapshot snapshot;
+        PopulateMachine(machine, snapshot);
+        return KenshiAgentTelemetry::MachineIdleReason(
+            orderedTask == OPERATE_MACHINERY ||
+                orderedTask == OPERATE_AUTOMATIC_MACHINERY,
+            snapshot,
+            selectedCharacterIds);
     }
 
     bool IsStillWalking(Character* character)
@@ -2688,20 +2699,6 @@
             }
         }
         selectedHandles.swap(took);
-    }
-
-    bool AllSelectedHoldNoOrderAtAll(const std::vector<hand>& selectedHandles)
-    {
-        if (selectedHandles.empty())
-            return false;
-        for (std::vector<hand>::const_iterator it = selectedHandles.begin();
-             it != selectedHandles.end();
-             ++it)
-        {
-            if (!HoldsNoOrderAtAll(it->getCharacter()))
-                return false;
-        }
-        return true;
     }
 
     bool TryGetInventorySectionQuantity(

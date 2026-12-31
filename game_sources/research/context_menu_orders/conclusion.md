@@ -100,9 +100,17 @@ then seen with the same three people and the same barman: one talked, the other 
 came along, and the trade window stayed open. Kenshi has not dropped a walk since, so
 the second has not been seen in a live world yet.
 
-A deposit with room for one took one of the three sent to work there and let the other
-two go. Sending all three again, twice, left that one at work
+A deposit with room for one took one of the three sent to work there. Sending all three
+again, twice, left that one at work
 ([evidence](live_evidence/20261231-group-orders-by-hand.json)).
+
+The others are not let go. Kenshi keeps an order to work a deposit that is taken or full,
+and whoever has it stands waiting, however far away, without a goal. Once the worker was
+sent elsewhere, somebody who had waited about 1,900 units off set out without a new
+order. The same happened when a full deposit was emptied
+([evidence](live_evidence/20261231-waiting-for-a-place-by-hand.json)). The mod reported
+these people as `movement_stalled`. It has since been changed to say that the machine is
+in use or full, which has not been seen in a live world yet.
 
 A refusal can be put right. In `20261231-refused-01` the splint order was refused as
 above, the agent bought a splint kit, and the same order then splinted the arm

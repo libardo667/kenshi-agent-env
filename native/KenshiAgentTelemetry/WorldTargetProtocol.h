@@ -126,6 +126,30 @@ namespace KenshiAgentTelemetry
         const MachineSnapshot& machine,
         const std::vector<std::string>& orderedCharacterIds);
 
+    // How the people who were sent somewhere stand once nobody gets any
+    // further. Kenshi keeps an order that it can give nobody anything to do for,
+    // and they stand waiting, however far away they are, until it can.
+    struct StoppedPeople
+    {
+        StoppedPeople();
+
+        // Somebody got to where they were sent.
+        bool someoneArrived;
+        // Somebody holds the order and has nothing to do for it now.
+        bool someoneWaits;
+        // Nobody has anything to do.
+        bool everybodyIdle;
+        // Nobody holds an order either.
+        bool nobodyHoldsAnOrder;
+    };
+
+    // Why an order ended without getting anywhere. `machineReason` is what
+    // `MachineIdleReason` said. It counts only for people who got there or who
+    // are waiting: somebody stuck on the way to a full machine is stuck.
+    const char* StoppedOrderReason(
+        const char* machineReason,
+        const StoppedPeople& people);
+
     // Writes `"machine":{...}`, or `"machine":null` when there is none.
     void AppendMachine(std::ostream& json, const MachineSnapshot& machine);
 

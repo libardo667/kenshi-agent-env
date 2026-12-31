@@ -221,6 +221,32 @@ namespace KenshiAgentTelemetry
         return "";
     }
 
+    StoppedPeople::StoppedPeople()
+        : someoneArrived(false),
+          someoneWaits(false),
+          everybodyIdle(false),
+          nobodyHoldsAnOrder(false)
+    {
+    }
+
+    const char* StoppedOrderReason(
+        const char* machineReason,
+        const StoppedPeople& people)
+    {
+        if (machineReason[0] != '\0' &&
+            (people.someoneArrived || people.someoneWaits))
+        {
+            return machineReason;
+        }
+        if (people.everybodyIdle)
+        {
+            return people.nobodyHoldsAnOrder
+                ? "order_not_retained"
+                : "order_waiting";
+        }
+        return "movement_stalled";
+    }
+
     MachineSnapshot::MachineSnapshot()
         : present(false),
           needsOperating(false),

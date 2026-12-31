@@ -12,24 +12,31 @@ from .core.telemetry import NativeCommandAcknowledgement, NativeCommandStatus
 
 _MEANINGS: dict[str, str] = {
     "machine_output_full": (
-        "Somebody reached it, but its output is full, so there was nothing to do. "
-        "Take some out before sending anyone back."
+        "Its output is full, so there is nothing to do there until some is taken "
+        "out. Whoever still has the order waits, and sets out without being told "
+        "again once there is room."
     ),
     "machine_inputs_empty": (
-        "Somebody reached it, but it has run out of an input, so there was nothing "
-        "to do. Supply it before sending anyone back."
+        "It has run out of an input, so there is nothing to do there until it is "
+        "supplied."
     ),
     "machine_cannot_produce": (
-        "Somebody reached it, but Kenshi says this machine cannot produce as it is "
-        "set up."
+        "Kenshi says this machine cannot produce as it is set up, so there is "
+        "nothing to do there."
     ),
     "machine_in_use": (
-        "Somebody reached it, but others have every place at it, so there was "
-        "nothing to do. Use another one, or have somebody there do something else."
+        "Others have every place at it for now. Whoever was sent keeps the order, "
+        "waits where they are, and sets out without being told again once there is a "
+        "place, unless they get another order. Another machine may have room now."
+    ),
+    "order_waiting": (
+        "Kenshi keeps this order but has nothing for them to do for it yet, so they "
+        "stand waiting. They carry on with it once they can, unless they get "
+        "another order."
     ),
     "resource_operator_accepted": (
         "Kenshi gave at least one of them a place at it. Anybody it had no place "
-        "for has nothing to do now, so read who is working it."
+        "for keeps the order and stands waiting for one, so read who is working it."
     ),
     "item_partly_transferred": (
         "Only some of them moved. The rest stayed where they were, most likely "

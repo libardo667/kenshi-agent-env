@@ -3229,6 +3229,41 @@ namespace
             return Fail("something nobody can operate was called taken");
         idle.produces = true;
 
+        using KenshiAgentTelemetry::StoppedOrderReason;
+        KenshiAgentTelemetry::StoppedPeople people;
+        if (std::string(StoppedOrderReason("machine_in_use", people)) !=
+            "movement_stalled")
+        {
+            return Fail("somebody stuck on the way was told the machine is taken");
+        }
+        people.someoneArrived = true;
+        if (std::string(StoppedOrderReason("machine_output_full", people)) !=
+            "machine_output_full")
+        {
+            return Fail("somebody at a full machine was called stuck");
+        }
+        if (std::string(StoppedOrderReason("", people)) != "movement_stalled")
+            return Fail("a stop with no known reason was given one");
+        people.someoneArrived = false;
+        people.someoneWaits = true;
+        if (std::string(StoppedOrderReason("machine_in_use", people)) !=
+            "machine_in_use")
+        {
+            return Fail("somebody waiting far away for a place was called stuck");
+        }
+        if (std::string(StoppedOrderReason("", people)) != "movement_stalled")
+            return Fail("one who waits hid another who is stuck");
+        people.everybodyIdle = true;
+        if (std::string(StoppedOrderReason("", people)) != "order_waiting")
+            return Fail("an order Kenshi still holds was called stuck");
+        people.someoneWaits = false;
+        people.nobodyHoldsAnOrder = true;
+        if (std::string(StoppedOrderReason("", people)) !=
+            "order_not_retained")
+        {
+            return Fail("an order Kenshi let go was not reported");
+        }
+
         idle.powerWanted = std::numeric_limits<double>::quiet_NaN();
         std::ostringstream oddJson;
         KenshiAgentTelemetry::AppendMachine(oddJson, idle);

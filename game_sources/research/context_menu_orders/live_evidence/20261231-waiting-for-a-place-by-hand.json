@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "kind": "reduced_live_evidence",
+  "run_id": "20261231-waiting-for-a-place-by-hand",
+  "source": {
+    "note": "No agent took part. The orders were sent with scripts/dispatch_native_command.py, and a script read goals, orders and operators from the telemetry and noted every change."
+  },
+  "provenance": {
+    "source_commit": "eb7426f",
+    "kenshi_executable_sha256": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+    "installed_dll_sha256": "d5c59e29604013615ced870e8fb3d6e8968a51fa0379da4ae18abe7b595935db"
+  },
+  "target": "Small Copper Resource, with room for one and for five Copper",
+  "ordered_while_taken": {
+    "order": "OPERATE_MACHINERY for Slowline, about 1,900 units away, while Zill was working there",
+    "steps": [
+      {
+        "telemetry_sequence": 118,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Operating machine",
+          "Slowline": "Aimless"
+        },
+        "working_it": [
+          "Zill"
+        ]
+      },
+      {
+        "telemetry_sequence": 144,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Operating machine",
+          "Slowline": "Aimless"
+        },
+        "working_it": [
+          "Zill"
+        ],
+        "command_id": "cmd-cf321eaf4358495b89ab49a06483e663",
+        "acknowledgement": "accepted/issued"
+      },
+      {
+        "telemetry_sequence": 164,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Operating machine",
+          "Slowline": "Aimless"
+        },
+        "working_it": [
+          "Zill"
+        ],
+        "command_id": "cmd-cf321eaf4358495b89ab49a06483e663",
+        "acknowledgement": "cancelled/movement_stalled"
+      }
+    ]
+  },
+  "the_place_came_free": {
+    "order": "Zill was sent to walk elsewhere. Slowline got no new order.",
+    "steps": [
+      {
+        "telemetry_sequence": 280,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Operating machine",
+          "Slowline": "Aimless"
+        },
+        "orders": {
+          "Ruka": [],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": [
+            "OPERATE_MACHINERY"
+          ]
+        },
+        "working_it": [
+          "Zill"
+        ]
+      },
+      {
+        "telemetry_sequence": 303,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Move order",
+          "Slowline": "Aimless"
+        },
+        "orders": {
+          "Ruka": [],
+          "Zill": [
+            "MOVE_CUS_ORDERED"
+          ],
+          "Slowline": [
+            "OPERATE_MACHINERY"
+          ]
+        },
+        "working_it": []
+      },
+      {
+        "telemetry_sequence": 304,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Move order",
+          "Slowline": "Operating machine"
+        },
+        "orders": {
+          "Ruka": [],
+          "Zill": [
+            "MOVE_CUS_ORDERED"
+          ],
+          "Slowline": [
+            "OPERATE_MACHINERY"
+          ]
+        },
+        "working_it": []
+      },
+      {
+        "telemetry_sequence": 317,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Aimless",
+          "Slowline": "Operating machine"
+        },
+        "orders": {
+          "Ruka": [],
+          "Zill": [],
+          "Slowline": [
+            "OPERATE_MACHINERY"
+          ]
+        },
+        "working_it": []
+      },
+      {
+        "telemetry_sequence": 322,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Aimless",
+          "Slowline": "Operating machine"
+        },
+        "orders": {
+          "Ruka": [],
+          "Zill": [],
+          "Slowline": [
+            "OPERATE_MACHINERY"
+          ]
+        },
+        "working_it": [
+          "Slowline"
+        ]
+      }
+    ]
+  },
+  "three_for_one_place": {
+    "order": "OPERATE_MACHINERY for all three, sent after the first step. By the last step the output had reached five of five.",
+    "steps": [
+      {
+        "telemetry_sequence": 476,
+        "goals": {
+          "Ruka": "Sleeping",
+          "Zill": "Aimless",
+          "Slowline": "Operating machine"
+        },
+        "orders": {
+          "Ruka": [],
+          "Zill": [],
+          "Slowline": [
+            "OPERATE_MACHINERY"
+          ]
+        },
+        "working_it": [
+          "Slowline"
+        ]
+      },
+      {
+        "telemetry_sequence": 489,
+        "goals": {
+          "Ruka": "Aimless",
+          "Zill": "Aimless",
+          "Slowline": "Operating machine"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": [
+            "OPERATE_MACHINERY"
+          ]
+        },
+        "working_it": [
+          "Slowline"
+        ]
+      },
+      {
+        "telemetry_sequence": 561,
+        "goals": {
+          "Ruka": "Aimless",
+          "Zill": "Aimless",
+          "Slowline": "Aimless"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": []
+        },
+        "working_it": []
+      }
+    ]
+  },
+  "ordered_while_full": {
+    "order": "OPERATE_MACHINERY for Zill alone, sent after this step. It ended as cancelled/movement_stalled at sequence 705.",
+    "steps": [
+      {
+        "telemetry_sequence": 676,
+        "goals": {
+          "Ruka": "Aimless",
+          "Zill": "Aimless",
+          "Slowline": "Aimless"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": []
+        },
+        "working_it": []
+      }
+    ]
+  },
+  "room_was_made": {
+    "order": "Five Copper were taken out shortly before sequence 969. Nobody got a new order to work there.",
+    "steps": [
+      {
+        "telemetry_sequence": 950,
+        "goals": {
+          "Ruka": "Aimless",
+          "Zill": "Aimless",
+          "Slowline": "Looting"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": [
+            "LOOT_TARGET"
+          ]
+        },
+        "working_it": []
+      },
+      {
+        "telemetry_sequence": 969,
+        "goals": {
+          "Ruka": "Aimless",
+          "Zill": "Operating machine",
+          "Slowline": "Looting"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": [
+            "LOOT_TARGET"
+          ]
+        },
+        "working_it": []
+      },
+      {
+        "telemetry_sequence": 971,
+        "goals": {
+          "Ruka": "Operating machine",
+          "Zill": "Operating machine",
+          "Slowline": "Looting"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": [
+            "LOOT_TARGET"
+          ]
+        },
+        "working_it": []
+      },
+      {
+        "telemetry_sequence": 983,
+        "goals": {
+          "Ruka": "Operating machine",
+          "Zill": "Operating machine",
+          "Slowline": "Looting"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": [
+            "LOOT_TARGET"
+          ]
+        },
+        "working_it": [
+          "Zill"
+        ]
+      },
+      {
+        "telemetry_sequence": 992,
+        "goals": {
+          "Ruka": "Aimless",
+          "Zill": "Operating machine",
+          "Slowline": "Looting"
+        },
+        "orders": {
+          "Ruka": [
+            "OPERATE_MACHINERY"
+          ],
+          "Zill": [
+            "OPERATE_MACHINERY"
+          ],
+          "Slowline": [
+            "LOOT_TARGET"
+          ]
+        },
+        "working_it": [
+          "Zill"
+        ]
+      }
+    ]
+  }
+}

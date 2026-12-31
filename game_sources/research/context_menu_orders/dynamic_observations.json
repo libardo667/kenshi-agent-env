@@ -245,12 +245,32 @@
       "request": "OPERATE_MACHINERY for Slowline alone, then twice for all three.",
       "acknowledgement": "cancelled/movement_stalled for Slowline alone, then completed/resource_operator_accepted.",
       "later_engine_evidence": "Zill took the place six seconds in and stayed the only operator while the output rose from 1 to 3. Ruka and Slowline ended without a goal.",
-      "final_disposition": "An order for everybody does not interrupt whoever has the place, and whoever there is no place for is let go.",
+      "final_disposition": "An order for everybody does not interrupt whoever has the place.",
       "evidence_source": "The deposit's operators and output in the telemetry file.",
       "remaining_uncertainty": [
-        "The mod now answers machine_in_use where it said movement_stalled here. That answer has not been seen in a live world yet."
+        "This probe did not read what orders Ruka and Slowline still held. waiting_for_a_place did, and they are kept."
       ],
       "durable_reduced_evidence": "game_sources/research/context_menu_orders/live_evidence/20261231-group-orders-by-hand.json"
+    },
+    {
+      "id": "waiting_for_a_place",
+      "kind": "live_probe",
+      "observed_on": "2026-12-31",
+      "kenshi_version": "1.0.65 x64 Steam build 13871665",
+      "executable_sha256_at_probe": "a596ab4e407c67b58599c54ffb32dc1bf2b64510cdebd3fa9359ef05a576aeb1",
+      "installed_dll_sha256_at_probe": "d5c59e29604013615ced870e8fb3d6e8968a51fa0379da4ae18abe7b595935db",
+      "run_bundle": "No agent run. Orders sent by scripts/dispatch_native_command.py.",
+      "pre_dispatch_state": "Zill was working a Small Copper Resource with room for one. Slowline stood about 1,900 units away.",
+      "request": "cmd-cf321eaf4358495b89ab49a06483e663 OPERATE_MACHINERY for Slowline, then the same for all three, then for Zill alone once the output was full.",
+      "acknowledgement": "cancelled/movement_stalled for Slowline at sequence 164 and for Zill at 705.",
+      "later_engine_evidence": "Slowline stood without a goal but still held the order, and set out at 304 when Zill was sent away, and was working there at 322. Ruka and Zill held theirs from 489 while Slowline worked, and through the time that the deposit was full. Both set out by 971, once five Copper had been taken out. Zill got the place, and Ruka stopped beside it, still holding the order.",
+      "final_disposition": "Kenshi keeps an order to work a machine that is taken or full. Whoever has it waits where they are and sets out without being told again. Whoever filled the deposit no longer held an order.",
+      "evidence_source": "Goals, orders and operators in the telemetry file.",
+      "remaining_uncertainty": [
+        "movement_stalled was a wrong answer here. The mod has since been changed to answer machine_in_use or machine_output_full, which has not been seen in a live world yet.",
+        "Whether an order outlasts a missing input or a save and load was not tried."
+      ],
+      "durable_reduced_evidence": "game_sources/research/context_menu_orders/live_evidence/20261231-waiting-for-a-place-by-hand.json"
     },
     {
       "id": "splint_refusal_led_to_purchase",

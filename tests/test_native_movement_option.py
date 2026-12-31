@@ -1521,10 +1521,11 @@ def test_an_order_that_somebody_refuses_ends_with_their_words() -> None:
 @pytest.mark.parametrize(
     ("reason", "explained"),
     [
-        ("machine_output_full", "its output is full"),
+        ("machine_output_full", "Its output is full"),
         ("machine_inputs_empty", "run out of an input"),
         ("machine_cannot_produce", "cannot produce"),
-        ("machine_in_use", "others have every place"),
+        ("machine_in_use", "Others have every place"),
+        ("order_waiting", "stand waiting"),
         ("movement_stalled", None),
     ],
 )
@@ -1558,7 +1559,7 @@ def test_an_order_that_ended_at_an_idle_machine_says_why(
         assert outcome.status is OptionStatus.FAILED
         assert reason in outcome.reason
         if explained is None:
-            assert "Somebody reached it" not in outcome.reason
+            assert "nothing to do" not in outcome.reason
         else:
             assert explained in outcome.reason
 

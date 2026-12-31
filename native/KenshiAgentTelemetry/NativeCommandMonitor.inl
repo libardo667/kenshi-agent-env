@@ -709,17 +709,15 @@
                     if (state == KenshiAgentTelemetry::
                             RESOURCE_PRODUCTION_TASK_ENDED)
                     {
-                        const std::string idleReason =
-                            ReachedMachineIdleReason(
-                                contextTarget,
-                                g_activeNativeCommand.expectedTask,
-                                selectedHandles,
-                                g_activeNativeCommand.selectedCharacterIds);
+                        const char* idleReason = SelectedMachineIdleReason(
+                            contextTarget,
+                            g_activeNativeCommand.expectedTask,
+                            g_activeNativeCommand.selectedCharacterIds);
                         FinishActiveNativeCommand(
                             "cancelled",
-                            idleReason.empty()
+                            idleReason[0] == '\0'
                                 ? "resource_task_ended_without_output"
-                                : idleReason.c_str());
+                                : idleReason);
                         return;
                     }
                     if (resourceTaskActive)
@@ -781,25 +779,21 @@
                     here.z,
                     GetTickCount()))
             {
-                // Say which of the two silences this was. A character that holds
-                // no order and no goal is not stuck: Kenshi took the order and
-                // let it go, and reporting that as `movement_stalled` sends the
-                // agent to look at pathing for a problem that was never there.
-                // A machine that cannot be worked is a third: whoever reached a
-                // full ore deposit, or one with no place left, is standing
-                // exactly where they were sent.
-                const std::string idleReason = ReachedMachineIdleReason(
-                    g_activeNativeCommand.targetHandle.getBuilding(),
-                    g_activeNativeCommand.expectedTask,
-                    selectedHandles,
-                    g_activeNativeCommand.selectedCharacterIds);
+                // Say which silence this was. Standing still is not always being
+                // stuck: Kenshi may have let the order go, or be holding it
+                // until there is something to do for it. Reporting those as
+                // `movement_stalled` sends the agent to look at pathing for a
+                // problem that was never there.
+                Building* machine =
+                    g_activeNativeCommand.targetHandle.getBuilding();
                 FinishActiveNativeCommand(
                     "cancelled",
-                    !idleReason.empty()
-                        ? idleReason.c_str()
-                        : AllSelectedHoldNoOrderAtAll(selectedHandles)
-                            ? "order_not_retained"
-                            : "movement_stalled");
+                    KenshiAgentTelemetry::StoppedOrderReason(
+                        SelectedMachineIdleReason(
+                            machine,
+                            g_activeNativeCommand.expectedTask,
+                            g_activeNativeCommand.selectedCharacterIds),
+                        SelectedStoppedPeople(machine, selectedHandles)));
             }
             return;
         }
