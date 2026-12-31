@@ -231,6 +231,7 @@ class Win32InputController(InputController):
     MOUSEEVENTF_VIRTUALDESK = 0x4000
     MOUSEEVENTF_ABSOLUTE = 0x8000
     SW_RESTORE = 9
+    LISTENS_AFTER_SECONDS = 0.25
     SM_XVIRTUALSCREEN = 76
     SM_YVIRTUALSCREEN = 77
     SM_CXVIRTUALSCREEN = 78
@@ -559,12 +560,32 @@ class Win32InputController(InputController):
             return False
         return True
 
-    def _focus(self) -> None:
+    def _focus(self) -> bool:
+        """Bring Kenshi to the front, and say whether it was somewhere else."""
+
         hwnd = self._find_window()
+        gained = bool(self.user32.GetForegroundWindow() != hwnd)
         self._focus_handle(hwnd, restore_window=True, strict=True)
         if self._lease_active:
             self._expected_foreground = hwnd
             self._lease_kenshi_foreground = hwnd
+        return gained
+
+    async def _focus_until_it_listens(self, *, safety_override: bool) -> None:
+        """Bring Kenshi to the front, and wait until it hears what is pressed.
+
+        Kenshi takes a few frames after coming to the front. Measured on 31
+        December 2026: a key pressed at once was lost 5 times out of 7, and one
+        pressed a tenth of a second later never in 7.
+        """
+
+        if not self._focus():
+            return
+        await asyncio.sleep(self.LISTENS_AFTER_SECONDS)
+        if self._lease_active and self.user_input_detected() and not safety_override:
+            raise RuntimeError("User input resumed; yielding the planned input turn.")
+        # Somebody may have gone elsewhere meanwhile, and the key is not for there.
+        self._focus()
 
     def focus_window(self) -> None:
         self._focus()
@@ -574,8 +595,8 @@ class Win32InputController(InputController):
 
         Measured on 30 December 2026: a window that had been left alone for hours
         was in front and had focus, yet Kenshi ignored every key until it lost
-        focus and got it back. Windows shows no sign of that beforehand. When
-        Kenshi was listening already, no key was lost by doing this.
+        focus and got it back. Windows shows no sign of that beforehand. Kenshi
+        has to be given time to listen after it comes back.
         """
 
         taskbar = self.user32.FindWindowW("Shell_TrayWnd", None)
@@ -999,7 +1020,7 @@ class Win32InputController(InputController):
         if self._lease_active and self.user_input_detected() and not safety_override:
             raise RuntimeError("User input resumed; yielding the planned input turn.")
         if self.focus_before_input:
-            self._focus()
+            await self._focus_until_it_listens(safety_override=safety_override)
         primitive_count = 1
 
         if isinstance(action, KeyAction):

@@ -1,5 +1,6 @@
 import asyncio
 import ctypes
+import time
 
 import pytest
 
@@ -238,9 +239,14 @@ def test_relative_correction_needs_a_synchronised_starting_point() -> None:
 
 
 class DeafKenshi(Win32InputController):
-    """Kenshi's window as it was found: in front, and deaf until refocused."""
+    """Kenshi's window as it was found: in front, and deaf until refocused.
+
+    Even then it hears nothing for its first few frames, for which a tenth of a
+    second was enough on the laptop.
+    """
 
     KENSHI, TASKBAR = 10, 20
+    FIRST_FRAMES = 0.1
 
     def __init__(self, *, deaf: bool, taskbar: bool = True) -> None:
         self.user32 = self
@@ -250,6 +256,7 @@ class DeafKenshi(Win32InputController):
         self._safety_override_active = False
         self.front = self.KENSHI
         self.deaf = deaf
+        self.came_to_front = -1.0
         self.taskbar = taskbar
         self.heard: list[bool] = []
 
@@ -269,6 +276,7 @@ class DeafKenshi(Win32InputController):
     def SetForegroundWindow(self, hwnd: int) -> bool:
         if self.front != self.KENSHI and hwnd == self.KENSHI:
             self.deaf = False
+            self.came_to_front = time.monotonic()
         self.front = hwnd
         return True
 
@@ -276,7 +284,8 @@ class DeafKenshi(Win32InputController):
         return key_up
 
     def _send(self, inputs: list[object]) -> None:
-        if self.front == self.KENSHI and not self.deaf:
+        listening = time.monotonic() - self.came_to_front >= self.FIRST_FRAMES
+        if self.front == self.KENSHI and not self.deaf and listening:
             self.heard.extend(bool(key_up) for key_up in inputs)
 
 
